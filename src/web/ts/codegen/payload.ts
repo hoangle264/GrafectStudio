@@ -265,9 +265,17 @@ namespace GrafcetStudioCodegenPayload {
         }
         const maxStepNumber = steps.reduce((max, step) => Math.max(max, Number(step.number) || 0), 0);
         const wordCount = maxStepNumber > 16 ? 2 : 1;
-        [diagram.activeWord || 'DM0', diagram.completeWord || 'DM100'].forEach(function(word) {
+        // A tag (label) replaces the word address; activeWord/completeWord then only hold the defaults.
+        const activeTag = String((diagram as any).activeWordTag || '').trim();
+        const completeTag = String((diagram as any).completeWordTag || '').trim();
+        [
+          { tag: activeTag, word: diagram.activeWord || 'DM0' },
+          { tag: completeTag, word: diagram.completeWord || 'DM100' }
+        ].forEach(function(entry) {
           for (let offset = 0; offset < wordCount; offset++) {
-            const key = formatWordAddress(word, offset).toUpperCase();
+            const key = (entry.tag
+              ? (offset > 0 ? entry.tag + '_' + offset : entry.tag)
+              : formatWordAddress(entry.word, offset)).toUpperCase();
             if (usedWords.has(key)) throw new Error('Word address ' + key + ' is used by both "' + usedWords.get(key) + '" and "' + (diagram.name || diagram.id) + '".');
             usedWords.set(key, diagram.name || diagram.id);
           }
