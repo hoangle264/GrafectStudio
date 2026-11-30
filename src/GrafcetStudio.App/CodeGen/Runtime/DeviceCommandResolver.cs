@@ -73,7 +73,7 @@ public static class DeviceCommandResolver
         };
     }
 
-    private static bool TryResolveCommand(DeviceLibraryEntry entry, string commandId, out DeviceCommand command)
+    public static bool TryResolveCommand(DeviceLibraryEntry entry, string commandId, out DeviceCommand command)
     {
         if (entry.Commands.TryGetValue(commandId, out command!)) return true;
 

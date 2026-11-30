@@ -84,6 +84,7 @@ public class CodeGenerationOrchestrator
             payload.EnrichVariables();
             var platform = string.IsNullOrWhiteSpace(payload.Platform) ? message.Platform : payload.Platform;
             var output = _codegen.Generate(platform, payload);
+            output.Warnings.AddRange(GrafcetStudio.CodeGen.Runtime.DeviceActionChecker.Check(payload));
             await _bridge.SendGeneratedCodeAsync(output);
         }
         catch (Exception ex)

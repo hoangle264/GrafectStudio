@@ -157,6 +157,7 @@ public class CodegenFile
 public class CodegenOutput
 {
     [JsonPropertyName("files")] public List<CodegenFile> Files { get; set; } = new();
+    [JsonPropertyName("warnings")] public List<string> Warnings { get; set; } = new();
 }
 
 public class ProjectInfo

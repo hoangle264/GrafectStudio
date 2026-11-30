@@ -163,7 +163,9 @@ function cgGenerateViaHost(platform: string, diagId: string): boolean {
   }
 }
 
-function receiveGeneratedCode(output: { files?: GrafcetStudioProject.CodegenFile[] } | string): void {
+function receiveGeneratedCode(output: { files?: GrafcetStudioProject.CodegenFile[]; warnings?: string[] } | string): void {
+  const warnings = output && typeof output === 'object' && Array.isArray(output.warnings) ? output.warnings : [];
+  if (warnings.length && typeof toast === 'function') toast('Warning: ' + warnings.join(' '));
   const pre = document.getElementById('cg-files');
   const stat = document.getElementById('cg-stat');
   const files = output && typeof output === 'object' && Array.isArray(output.files) ? output.files : null;
