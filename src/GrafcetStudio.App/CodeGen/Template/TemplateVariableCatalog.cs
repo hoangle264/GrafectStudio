@@ -19,6 +19,15 @@ public sealed class TemplateVariableNode
     public string Kind { get; set; } = "null";
     public string? Sample { get; set; }
     public List<TemplateVariableNode> Children { get; } = new();
+    /// <summary>
+    /// List nodes only: the field (e.g. "type") whose string value tells the items apart, or null.
+    /// </summary>
+    public string? Discriminator { get; set; }
+    /// <summary>
+    /// List nodes only: one merged item per discriminator value (Name = the value), so a template branch
+    /// like {{#if (eq type "Alarm")}} can be offered only the fields Alarm items have.
+    /// </summary>
+    public List<TemplateVariableNode> Variants { get; } = new();
 }
 
 /// <summary>
@@ -115,10 +124,12 @@ public static class TemplateVariableCatalog
             case JsonValueKind.Array:
                 node.Kind = "list";
                 if (depth >= MaxDepth) break;
-                foreach (var item in element.EnumerateArray().Take(MaxMergedItems))
+                var items = element.EnumerateArray().Take(MaxMergedItems).ToList();
+                foreach (var item in items)
                 {
                     Merge(node, FromElement(string.Empty, item, depth + 1));
                 }
+                AddVariants(node, items, depth);
                 break;
             case JsonValueKind.String:
                 node.Kind = "string";
@@ -137,6 +148,42 @@ public static class TemplateVariableCatalog
         return node;
     }
 
+    private static readonly string[] DiscriminatorFields = { "type", "format" };
+
+    /// <summary>
+    /// When every item is an object with a string "type" (or "format") field, records one merged node per
+    /// value next to the union, so items of different kinds don't leak fields into each other's suggestions.
+    /// </summary>
+    private static void AddVariants(TemplateVariableNode node, List<JsonElement> items, int depth)
+    {
+        if (items.Count == 0 || items.Any(item => item.ValueKind != JsonValueKind.Object)) return;
+
+        foreach (var field in DiscriminatorFields)
+        {
+            var values = new List<string>();
+            foreach (var item in items)
+            {
+                var property = item.EnumerateObject().FirstOrDefault(p => string.Equals(p.Name, field, StringComparison.OrdinalIgnoreCase));
+                if (property.Value.ValueKind != JsonValueKind.String) { values.Clear(); break; }
+                values.Add(property.Value.GetString() ?? string.Empty);
+            }
+            if (values.Count != items.Count) continue;
+
+            node.Discriminator = field;
+            for (var i = 0; i < items.Count; i++)
+            {
+                var variant = node.Variants.FirstOrDefault(v => string.Equals(v.Name, values[i], StringComparison.Ordinal));
+                if (variant is null)
+                {
+                    variant = new TemplateVariableNode { Name = values[i], Kind = "object" };
+                    node.Variants.Add(variant);
+                }
+                Merge(variant, FromElement(string.Empty, items[i], depth + 1));
+            }
+            return;
+        }
+    }
+
     /// <summary>Folds an array element into the list node, taking the union of children.</summary>
     private static void Merge(TemplateVariableNode target, TemplateVariableNode item)
     {
@@ -152,6 +199,20 @@ public static class TemplateVariableCatalog
             if (existing.Kind == "null") existing.Kind = child.Kind;
             existing.Sample ??= child.Sample;
             Merge(existing, child);
+            MergeVariants(existing, child);
+        }
+    }
+
+    private static void MergeVariants(TemplateVariableNode target, TemplateVariableNode source)
+    {
+        if (source.Discriminator is null) return;
+        if (target.Discriminator is not null && target.Discriminator != source.Discriminator) return;
+        target.Discriminator = source.Discriminator;
+        foreach (var variant in source.Variants)
+        {
+            var existing = target.Variants.FirstOrDefault(v => string.Equals(v.Name, variant.Name, StringComparison.Ordinal));
+            if (existing is null) target.Variants.Add(variant);
+            else Merge(existing, variant);
         }
     }
 

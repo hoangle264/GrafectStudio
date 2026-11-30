@@ -3,7 +3,7 @@ namespace GrafcetStudioTemplateEditor {
   type Preset = { id: string; label: string; path: string; platform?: string; group?: string; description?: string; active?: boolean; note?: string };
   type CatalogEntry = { path: string; platform: string; group: string; description: string; active: boolean; note: string };
   type Suggestion = { label: string; insert: string; cursorToken?: string; detail?: string; range?: { start: number; end: number } };
-  type VarNode = { name: string; kind: string; sample?: string | null; children: VarNode[] };
+  type VarNode = { name: string; kind: string; sample?: string | null; children: VarNode[]; discriminator?: string | null; variants?: VarNode[] };
   type TemplateDiagnostic = { line: number; column: number; message: string; severity: TemplateDiagnosticSeverity };
   type TemplateFilePayload = { requestId?: string; relativePath?: string; content?: string; error?: string; files?: CatalogEntry[]; syntaxError?: string | null; preview?: PreviewResult; variables?: VarNode };
   type PreviewResult = { files: { path: string; content: string }[]; warnings: string[] };
@@ -631,11 +631,26 @@ namespace GrafcetStudioTemplateEditor {
     return descend(base, rest.split('.').filter(Boolean));
   }
 
+  // `{{#if (eq type "Alarm")}}` inside a list scope whose items are told apart by `type`: returns the
+  // node holding only Alarm items' fields, so suggestions in that branch don't mix in other kinds.
+  function narrowedScope(condition: string, current: VarNode): VarNode | null {
+    if (!current.discriminator || !current.variants || !current.variants.length) return null;
+    const m = condition.match(/^\(\s*eq\s+(?:"([^"]*)"|'([^']*)'|(\S+))\s+(?:"([^"]*)"|'([^']*)'|(\S+))\s*\)$/);
+    if (!m) return null;
+    const left = { literal: m[1] ?? m[2], path: m[3] };
+    const right = { literal: m[4] ?? m[5], path: m[6] };
+    const field = (left.path ?? right.path ?? '').replace(/^this\./, '');
+    const value = left.path != null ? right.literal : left.literal;
+    if (value == null || field.toLowerCase() !== current.discriminator.toLowerCase()) return null;
+    return current.variants.find(variant => variant.name === value) || null;
+  }
+
   // Scopes opened by #each/#with blocks that are still open at the end of `text`.
   function scopesAt(text: string): { scopes: VarNode[]; inEach: boolean } | null {
     if (!variableRoot) return null;
     const scopes: VarNode[] = [variableRoot];
-    const blocks: { name: string; scoped: boolean }[] = [];
+    // `restore`: an #if that narrowed the innermost scope in place (#if opens no context, so ../ is unchanged).
+    const blocks: { name: string; scoped: boolean; restore?: VarNode }[] = [];
     const pattern = /\{\{~?([\s\S]*?)~?\}\}/g;
     let match: RegExpExecArray | null;
     while ((match = pattern.exec(text)) !== null) {
@@ -647,11 +662,24 @@ namespace GrafcetStudioTemplateEditor {
         if (scoped) {
           const target = resolveVarPath(open[2].trim().split(/\s+/)[0] || '', scopes);
           scopes.push(target || { name: '', kind: 'null', children: [] });
+          blocks.push({ name: open[1], scoped });
+        } else {
+          const current = scopes[scopes.length - 1];
+          const narrowed = open[1] === 'if' ? narrowedScope(open[2].trim(), current) : null;
+          if (narrowed) scopes[scopes.length - 1] = narrowed;
+          blocks.push({ name: open[1], scoped, restore: narrowed ? current : undefined });
         }
-        blocks.push({ name: open[1], scoped });
       } else if (close) {
         const block = blocks.pop();
+        if (block && block.restore) scopes[scopes.length - 1] = block.restore;
         if (block && block.scoped && scopes.length > 1) scopes.pop();
+      } else if (inner === 'else') {
+        // The else branch of a narrowing #if covers every other kind: go back to the union.
+        const block = blocks[blocks.length - 1];
+        if (block && block.restore) {
+          scopes[scopes.length - 1] = block.restore;
+          block.restore = undefined;
+        }
       }
     }
     return { scopes, inEach: blocks.some(block => block.name === 'each') };

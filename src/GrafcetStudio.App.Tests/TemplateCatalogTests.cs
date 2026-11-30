@@ -188,4 +188,34 @@ public class TemplateVariableCatalogTests
         var root = TemplateVariableCatalog.Build("simple/Error.hbs", Payload());
         Assert.DoesNotContain(root.Children, c => c.Name == "devices");
     }
+
+    [Fact]
+    public void Build_ErrorTemplate_KeepsDeviceGroupFieldsApartPerType()
+    {
+        var payload = Payload();
+        payload.Variables = new List<GrafcetStudio.Domain.Models.DeviceVariable>
+        {
+            new() { Label = "CY01", Format = "Cylinder", SignalAddresses = new Dictionary<string, string> { ["Cmd.CtrlHome"] = "CY01.Cmd.CtrlHome" } },
+            new() { Label = "AL01", Format = "Alarm", SignalAddresses = new Dictionary<string, string> { ["Code"] = "AL01.Code" } }
+        };
+
+        var root = TemplateVariableCatalog.Build("simple/Error.hbs", payload);
+        var groups = root.Children.Single(c => c.Name == "deviceGroups");
+
+        Assert.Equal("type", groups.Discriminator);
+        static List<string> Keys(TemplateVariableNode group) => group.Children.Single(c => c.Name == "devices")
+            .Children.Single(c => c.Name == "signalAddresses").Children.Select(c => c.Name).ToList();
+
+        var alarm = Keys(groups.Variants.Single(v => v.Name == "Alarm"));
+        Assert.Contains("Code", alarm);
+        Assert.DoesNotContain("Cmd.CtrlHome", alarm);
+
+        var cylinder = Keys(groups.Variants.Single(v => v.Name == "Cylinder"));
+        Assert.Contains("Cmd.CtrlHome", cylinder);
+        Assert.DoesNotContain("Code", cylinder);
+
+        // The union stays for code outside a type branch.
+        Assert.Contains("Code", Keys(groups));
+        Assert.Contains("Cmd.CtrlHome", Keys(groups));
+    }
 }
