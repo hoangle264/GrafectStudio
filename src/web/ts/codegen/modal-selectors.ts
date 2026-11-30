@@ -75,21 +75,38 @@ function cgBuildDiagForUnit(unitId: string): void {
 
   diags.forEach(d => {
     const modeName = d.mode || 'Auto';
+    const modeColor = DIAGRAM_MODE_COLORS[modeName] || 'var(--text3)';
+    const isMacroStep = d.diagramType === 'MacroStep';
+    const typeColor = isMacroStep ? 'var(--blue)' : 'var(--amber)';
     const lbl = document.createElement('label');
-    lbl.className = 'cg-diag-chip';
+    lbl.className = 'cg-flow-row';
     lbl.dataset.diagId = d.id;
-    lbl.innerHTML = `<input type="checkbox" value="${d.id}" checked
-      onchange="cgUpdatePreview()">
-      <span>${esc2(d.name || d.id)}</span>
-      <span class="cg-count">[${modeName}]</span>`;
+    lbl.innerHTML = `<input type="checkbox" value="${esc2(d.id)}" checked onchange="cgOnDiagSelectionChanged()">
+      <span class="tree-item-mode-dot" style="background:${modeColor};box-shadow:0 0 5px ${modeColor};"></span>
+      <span class="cg-flow-name">${esc2(d.name || d.id)}</span>
+      <span class="cg-flow-mode">${esc2(modeName)}</span>
+      <span class="tree-item-type-badge cg-flow-type" style="border-color:${typeColor};color:${typeColor};">${isMacroStep ? 'MacroStep' : 'Macro'}</span>`;
     listWrap.appendChild(lbl);
   });
+  cgUpdateDiagCount();
+}
+
+function cgOnDiagSelectionChanged(): void {
+  cgUpdateDiagCount();
+  cgUpdatePreview();
+}
+
+function cgUpdateDiagCount(): void {
+  const count = document.getElementById('cg-diag-count');
+  if (!count) return;
+  const total = document.querySelectorAll('#cg-diag-list input[type=checkbox]').length;
+  count.textContent = cgGetSelectedDiagramIds().length + '/' + total;
 }
 
 function cgSelectAll(val: boolean): void {
   document.querySelectorAll<HTMLInputElement>('#cg-diag-list input[type=checkbox]')
     .forEach(c => { c.checked = val; });
-  cgUpdatePreview();
+  cgOnDiagSelectionChanged();
 }
 
 

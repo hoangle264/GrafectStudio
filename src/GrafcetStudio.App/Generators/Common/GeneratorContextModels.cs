@@ -39,7 +39,7 @@ public sealed record DeviceContext
     public string? address { get; init; }
     public string partialName { get; init; } = string.Empty;
     public string standardPartialName { get; init; } = string.Empty;
-    public IDictionary<string, string> signalAddresses { get; init; } = new Dictionary<string, string>();
+    public IDictionary<string, object> signalAddresses { get; init; } = new Dictionary<string, object>();
     public IList<DeviceSignalContext>? signals { get; init; }
 }
 

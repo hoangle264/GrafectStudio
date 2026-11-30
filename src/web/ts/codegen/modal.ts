@@ -111,11 +111,12 @@ function showGenerateCodeModal(): void {
           <div id="cg-unit-list" class="cg-chip-row"></div>
         </div>
         <div id="cg-unit-diag-section" class="cg-unit-diag-section">
-          <div class="cg-field-label">Diagrams
+          <div class="cg-field-label">Diagrams <span id="cg-diag-count" class="cg-count"></span>
+            <span class="cg-foot-spacer"></span>
             <button class="cg-link-btn" onclick="cgSelectAll(true)">all</button>
             <button class="cg-link-btn muted" onclick="cgSelectAll(false)">none</button>
           </div>
-          <div id="cg-diag-list" class="cg-chip-row"></div>
+          <div id="cg-diag-list" class="cg-flow-list"></div>
         </div>
       </div>
 

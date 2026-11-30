@@ -389,8 +389,12 @@ function buildExportSVGContent(s2: ExportDiagramState & { parallels?: ExportPara
         const qc = ACT_QUAL_COLORS[act.qualifier || 'N'] || '#f5a623';
         const y0 = s.y! + pad + lineH * i + lineH - 4;
         out.push(`<rect x="${s.x! + SW + 2}" y="${s.y! + pad + lineH * i + 1}" width="14" height="${lineH - 3}" rx="2" fill="${qc}" opacity=".18"/>`);
-        out.push(`<text x="${s.x! + SW + 9}" y="${y0 - 1}" text-anchor="middle" fill="${qc}" font-size="9" font-family="monospace" font-weight="bold">${esc(act.qualifier || 'N')}</text>`);
-        const vdisp = act.variable || (act.address ? '@' + act.address : '');
+        // Assignment actions (IEC 60848 stored actions): P -> ↑ on activation, P0 -> ↓ on deactivation
+        const hasValue = act.value != null && String(act.value).trim() !== '';
+        const qlabel = hasValue && act.qualifier === 'P' ? '↑' : hasValue && act.qualifier === 'P0' ? '↓' : (act.qualifier || 'N');
+        out.push(`<text x="${s.x! + SW + 9}" y="${y0 - 1}" text-anchor="middle" fill="${qc}" font-size="9" font-family="monospace" font-weight="bold">${esc(qlabel)}</text>`);
+        const vname = act.variable || (act.address ? '@' + act.address : '');
+        const vdisp = hasValue ? vname + ' := ' + String(act.value).trim() : vname;
         out.push(`<text x="${s.x! + SW + 22}" y="${y0 - 1}" fill="#6a9fc0" font-size="10" font-family="monospace">${esc(vdisp.length > 14 ? vdisp.slice(0, 13) + '…' : vdisp)}</text>`);
         if ((act.qualifier === 'L' || act.qualifier === 'D') && act.time) out.push(`<text x="${s.x! + SW + ACT_W - 3}" y="${y0 - 1}" text-anchor="end" fill="#22d3ee" font-size="8" font-family="monospace">${esc(act.time)}</text>`);
         if (i < al.length - 1) out.push(`<line x1="${s.x! + SW + 1}" y1="${s.y! + pad + lineH * (i + 1)}" x2="${s.x! + SW + ACT_W - 1}" y2="${s.y! + pad + lineH * (i + 1)}" stroke="#1e3050" stroke-width="0.5"/>`);

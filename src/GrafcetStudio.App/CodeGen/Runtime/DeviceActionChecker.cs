@@ -28,22 +28,42 @@ public static class DeviceActionChecker
         var library = LoadLibrary(payload.DeviceLibraryPath, warnings);
         if (library is null) return warnings;
 
-        var unmatched = deviceActions
-            .Where(item => library.ById.TryGetValue(item.Device!.Value.Variable.Format, out var entry)
-                           && !DeviceCommandResolver.TryResolveCommand(entry, item.Device.Value.CommandId, out _))
-            .GroupBy(item => item.Action.Variable, StringComparer.OrdinalIgnoreCase)
+        var resolved = deviceActions
+            .Where(item => library.ById.ContainsKey(item.Device!.Value.Variable.Format))
+            .Select(item =>
+            {
+                var entry = library.ById[item.Device!.Value.Variable.Format];
+                var found = DeviceCommandResolver.TryResolveCommand(entry, item.Device.Value.CommandId, out var command);
+                return (item.Flow, item.Step, item.Action, item.Device, Command: found ? command : null);
+            })
             .ToList();
-        if (unmatched.Count == 0) return warnings;
 
-        var listed = unmatched.Take(MaxListed).Select(group =>
+        // An assignment that matches no command is a plain assignment to a device member: no warning.
+        Report(warnings, resolved.Where(item => item.Command is null && !item.Action.IsAssignment),
+            "action(s) match no command in the device library and produce no output");
+        Report(warnings, resolved.Where(item => item.Command is { IsValueCommand: true } && !item.Action.IsAssignment),
+            "action(s) name a value command (valueSignal) without ':= value' and produce no output");
+        Report(warnings, resolved.Where(item => item.Command is { IsValueCommand: false } && item.Action.IsAssignment),
+            "assignment(s) name a command without valueSignal, so they are written as plain assignments and skip the device template");
+        return warnings;
+    }
+
+    private static void Report(
+        List<string> warnings,
+        IEnumerable<(FlowInfo Flow, Step Step, StepAction Action, (DeviceVariable Variable, string CommandId)? Device, DeviceCommand? Command)> items,
+        string message)
+    {
+        var groups = items.GroupBy(item => item.Action.Variable, StringComparer.OrdinalIgnoreCase).ToList();
+        if (groups.Count == 0) return;
+
+        var listed = groups.Take(MaxListed).Select(group =>
         {
             var format = group.First().Device!.Value.Variable.Format;
             var places = string.Join(", ", group.Select(item => $"{FlowName(item.Flow)}/S{item.Step.Number}").Distinct());
             return $"'{group.Key}' ({format}: {places})";
         });
-        var more = unmatched.Count > MaxListed ? $" and {unmatched.Count - MaxListed} more" : string.Empty;
-        warnings.Add($"{unmatched.Count} action(s) match no command in the device library and produce no output: {string.Join("; ", listed)}{more}.");
-        return warnings;
+        var more = groups.Count > MaxListed ? $" and {groups.Count - MaxListed} more" : string.Empty;
+        warnings.Add($"{groups.Count} {message}: {string.Join("; ", listed)}{more}.");
     }
 
     private static (DeviceVariable Variable, string CommandId)? FindDevice(string? actionVariable, IList<DeviceVariable> variables)

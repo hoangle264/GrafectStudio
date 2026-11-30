@@ -67,6 +67,7 @@ Nen test lan luot `FailIfExists`, `Overwrite`, va `Rename` tren project copy de 
 | --- | --- | --- |
 | Openness permission | Direct push bi access denied hoac `TiaOpennessUnavailable`. | Cai Openness, them user vao group dung version, sign out/sign in hoac restart, chay GrafcetStudio cung user. |
 | Namespace/version mismatch | Import XML bao sai schema/namespace/version. | Export mot FC LAD mau tu TIA version dang test, diff namespace/attribute voi XML sinh boi generator, cap nhat `tiaVersion`/SimaticML builder. |
+| Culture khong co trong project | Import loi `Cannot import multilingual text with culture 'en-SG' ... does not exist within the current project`. | XML sinh ra luon dung `en-US` (khong theo Region cua Windows). Bridge doi text co culture ma project khong co sang editing language cua project truoc khi import; can build lai bridge tren may co dung version TIA de co ban sua nay. |
 | Block overwrite | Import/push loi vi block da ton tai. | Chon `OverwriteMode=Overwrite` khi chap nhan ghi de, hoac `Rename`; voi test an toan dung project copy. |
 | Missing global tags | Compile loi tag khong ton tai. | Tao PLC tag table truoc, doi scope parameter sang local/input/output, hoac them generator tag table o milestone sau. |
 | Wrong device/plc/folder | `DeviceNotFound`, `PlcNotFound`, `TargetFolderNotFound`. | Copy dung ten tu TIA project tree; kiem tra `TargetFolderPath` bat dau tu Program blocks/folder con. |

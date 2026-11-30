@@ -20,6 +20,21 @@ public class DeviceCommandOutput
 
     public bool HasInterlock { get; init; }
 
+    /// <summary>Value command (Devices.json <c>valueSignal</c>): the signal that receives the value.</summary>
+    public string ValueSignal { get; init; } = string.Empty;
+
+    /// <summary>Value command: the resolved address (or label) of <see cref="ValueSignal"/>.</summary>
+    public string ValueAddress { get; init; } = string.Empty;
+
+    /// <summary>Value command: data type from the device library (INT when not set).</summary>
+    public string DataType { get; init; } = string.Empty;
+
+    /// <summary>True for value commands. Templates: <c>{{#if IsValueCommand}}</c>.</summary>
+    public bool IsValueCommand => !string.IsNullOrWhiteSpace(ValueSignal);
+
+    /// <summary>Value command: Keyence move for <see cref="DataType"/> — DMOV for 32-bit types, else MOV.</summary>
+    public string MoveInstruction => DeviceValueFormat.MoveInstruction(DataType);
+
     public string PhysicalOutputRef { get; init; } = string.Empty;
 
     public string AggregationMode { get; init; } = "OR";
@@ -107,6 +122,47 @@ public class DeviceCommandFlowOutput
     public string qualifier { get; init; } = string.Empty;
 
     public string modeFlagAddress { get; init; } = string.Empty;
+
+    /// <summary>Value command: the value this step assigns (raw text, e.g. 5 or DM200).</summary>
+    public string Value { get; init; } = string.Empty;
+
+    /// <summary>Value command: <see cref="Value"/> as a Keyence operand — integer literals get '#' (5 → #5).</summary>
+    public string ValueOperand => DeviceValueFormat.KeyenceOperand(Value);
+
+    /// <summary>Value command: the resolved address (or label) of the value signal.</summary>
+    public string ValueAddress { get; init; } = string.Empty;
+
+    /// <summary>Value command: data type from the device library (INT when not set).</summary>
+    public string DataType { get; init; } = string.Empty;
+
+    /// <summary>Value command: Keyence move for <see cref="DataType"/> — DMOV for 32-bit types, else MOV.</summary>
+    public string MoveInstruction => DeviceValueFormat.MoveInstruction(DataType);
+
+    /// <summary>Value command: "activation" (P), "deactivation" (P0) or "continuous" (N).</summary>
+    public string AssignEvent { get; init; } = string.Empty;
+
+    /// <summary>True when this step assigns a value. Templates: <c>{{#if IsValueCommand}}</c>.</summary>
+    public bool IsValueCommand => !string.IsNullOrWhiteSpace(ValueAddress);
+}
+
+public static class DeviceValueFormat
+{
+    private static readonly HashSet<string> DoubleWordTypes = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "DINT", "UDINT", "DWORD", "REAL", "D", "DW", "32"
+    };
+
+    public static string MoveInstruction(string? dataType)
+        => DoubleWordTypes.Contains((dataType ?? string.Empty).Trim()) ? "DMOV" : "MOV";
+
+    /// <summary>5 → #5, -3 → #-3; registers and expressions stay as written.</summary>
+    public static string KeyenceOperand(string? value)
+    {
+        var text = (value ?? string.Empty).Trim();
+        return long.TryParse(text, System.Globalization.NumberStyles.AllowLeadingSign, System.Globalization.CultureInfo.InvariantCulture, out _)
+            ? "#" + text
+            : text;
+    }
 }
 
 public class DeviceOutputGroup
@@ -119,7 +175,7 @@ public class DeviceOutputGroup
 
     public string? Address { get; init; }
 
-    public IDictionary<string, string> SignalAddresses { get; init; } = new Dictionary<string, string>();
+    public IDictionary<string, object> SignalAddresses { get; init; } = new Dictionary<string, object>();
 
     public IDictionary<string, string> UnitAddresses { get; init; } = new Dictionary<string, string>();
 

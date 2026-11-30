@@ -36,6 +36,21 @@ public class DeviceCommand
     [JsonPropertyName("driveSignal")]
     public string DriveSignal { get; init; } = string.Empty;
 
+    /// <summary>
+    /// Value command: the device signal (register) that receives the value of a
+    /// <c>Dev.Cmd := value</c> step action. A command with a value signal matches only assignments;
+    /// <see cref="DriveSignal"/> is then optional (e.g. a Start bit set after the write).
+    /// </summary>
+    [JsonPropertyName("valueSignal")]
+    public string ValueSignal { get; init; } = string.Empty;
+
+    /// <summary>Value command data type: INT (default, Keyence MOV) or DINT (DMOV), REAL, ...</summary>
+    [JsonPropertyName("dataType")]
+    public string DataType { get; init; } = string.Empty;
+
+    [JsonIgnore]
+    public bool IsValueCommand => !string.IsNullOrWhiteSpace(ValueSignal);
+
     [JsonPropertyName("complete")]
     public DeviceCommandComplete? Complete { get; init; }
 

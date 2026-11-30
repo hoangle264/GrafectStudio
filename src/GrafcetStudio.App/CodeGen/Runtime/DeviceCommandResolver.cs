@@ -23,8 +23,17 @@ public static class DeviceCommandResolver
 
         if (!library.ById.TryGetValue(deviceVar.Format, out var entry)) return null;
         if (!TryResolveCommand(entry, commandId, out var command)) return null;
+        // Value commands (Devices.json "valueSignal") take only "Dev.Cmd := value"; the others only BOOL actions.
+        // An assignment to a plain command stays a plain assignment.
+        if (command.IsValueCommand != action.IsAssignment) return null;
+
         var diagnostics = new List<Diagnostic>();
-        var driveAddr = ResolveSignalRef(deviceVar, command.DriveSignal, action.Variable, diagnostics);
+        var valueAddr = command.IsValueCommand ? ResolveSignalRef(deviceVar, command.ValueSignal, action.Variable, diagnostics) : string.Empty;
+        var driveAddr = string.IsNullOrWhiteSpace(command.DriveSignal) && command.IsValueCommand
+            ? string.Empty
+            : ResolveSignalRef(deviceVar, command.DriveSignal, action.Variable, diagnostics);
+        // A value command without a drive bit is keyed by its value register.
+        var outputRef = string.IsNullOrWhiteSpace(driveAddr) ? valueAddr : driveAddr;
         var feedbackSignals = new List<FeedbackSignalResult>();
         var interlockAddress = string.Empty;
         if (command.Complete is not null)
@@ -47,13 +56,13 @@ public static class DeviceCommandResolver
             Status = "ok",
             ActionSymbol = action.Variable,
             Qualifier = action.Qualifier.ToString(),
-            Execute = new ExecuteSignalResult { PhysicalAddress = driveAddr, SignalName = command.DriveSignal },
+            Execute = new ExecuteSignalResult { PhysicalAddress = outputRef, SignalName = string.IsNullOrWhiteSpace(command.DriveSignal) ? command.ValueSignal : command.DriveSignal },
             FeedbackSignals = feedbackSignals,
             OutputBindings = new List<OutputBinding>
             {
                 new()
                 {
-                    PhysicalOutputRef = driveAddr,
+                    PhysicalOutputRef = outputRef,
                     SourceExecuteBitRef = stepExecAddress,
                     ActionSymbol = action.Variable,
                     Qualifier = action.Qualifier.ToString(),
@@ -66,6 +75,11 @@ public static class DeviceCommandResolver
                     InterlockAddress = interlockAddress,
                     InterlockLabel = command.Interlock?.Label ?? string.Empty,
                     InterlockRequiredState = command.Interlock?.RequiredState ?? string.Empty,
+                    Value = action.AssignValue,
+                    ValueSignal = command.ValueSignal,
+                    ValueAddress = valueAddr,
+                    DataType = command.DataType,
+                    AssignEvent = action.AssignEvent,
                     FeedbackSignals = feedbackSignals.ToList()
                 }
             },

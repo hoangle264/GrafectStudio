@@ -73,7 +73,8 @@ function buildStepTable(s: TuiDiagramState): string {
   const rows = data.rows.map(row=>{
     const acts = row.actions.length ? row.actions.map(a=>{
       const q=a.qualifier||'N';
-      const vdisp = a.variable||(a.address?a.address:'');
+      const vname = a.variable||(a.address?a.address:'');
+      const vdisp = a.value!=null && String(a.value).trim()!=='' ? vname+' := '+String(a.value).trim() : vname;
       const addrPart = a.address&&a.address!==a.variable ? `<span class="et-c-text3 et-sm"> @${esc(a.address)}</span>` : '';
       const timePart = a.time ? `<span class="et-c-cyan et-sm"> ${esc(a.time)}</span>` : '';
       return `<div class="et-act-row"><span class="et-badge ${etQualClass(q)}">${esc(q)}</span><span class="et-c-text">${esc(vdisp)}</span>${addrPart}${timePart}</div>`;
@@ -246,8 +247,9 @@ function etExportCSV(): void {
     const acts = getStepActionsStatic(step);
     if(!acts.length) stepsRows.push([String(step.number).padStart(2,'0'),step.id,step.label||'',step.initial?'YES':'NO','','','','']);
     else acts.forEach((act,ai)=>{
-      stepsRows.push(ai===0?[String(step.number).padStart(2,'0'),step.id,step.label||'',step.initial?'YES':'NO',act.qualifier||'N',act.variable||'',act.address||'',act.time||'']
-                            :['','','','',act.qualifier||'N',act.variable||'',act.address||'',act.time||'']);
+      const vtext = act.value!=null && String(act.value).trim()!=='' ? (act.variable||'')+' := '+String(act.value).trim() : act.variable||'';
+      stepsRows.push(ai===0?[String(step.number).padStart(2,'0'),step.id,step.label||'',step.initial?'YES':'NO',act.qualifier||'N',vtext,act.address||'',act.time||'']
+                            :['','','','',act.qualifier||'N',vtext,act.address||'',act.time||'']);
     });
   });
   downloadCSV(stepsRows, safe+'_steps.csv');

@@ -9,6 +9,7 @@ declare function saveProject(): void;
 declare function gvtFlushFocusedAddressInput(): void;
 declare function cgResolveHostPlatform(target: string): string;
 declare function cgGetDefaultUnitId(): string;
+declare function cgGetSelectedDiagramIds(): string[];
 declare function cgShouldPushSiemensTia(): boolean;
 declare function cgGetSiemensTiaConfig(): {
   projectPath: string;
@@ -63,7 +64,11 @@ function resolveStepAddress(step: GrafcetStudioProject.Step, flow: GrafcetStudio
 function cgBuildCSharpPayload(platform: string, unitId?: string): MhCodegenPayload {
   if (typeof gvtFlushFocusedAddressInput === 'function') gvtFlushFocusedAddressInput();
   if (activeDiagramId && typeof flushState === 'function') flushState();
-  const payload = cgGetPayloadApi()!.buildCSharpPayload(cgBuildPayloadContext(), platform, unitId || cgGetDefaultUnitId() || '');
+  // The Scope step's diagram checkboxes narrow a single-unit run; without the list, the whole unit is generated.
+  const diagramIds = unitId !== '__all__' && document.getElementById('cg-diag-list') && typeof cgGetSelectedDiagramIds === 'function'
+    ? cgGetSelectedDiagramIds()
+    : undefined;
+  const payload = cgGetPayloadApi()!.buildCSharpPayload(cgBuildPayloadContext(), platform, unitId || cgGetDefaultUnitId() || '', diagramIds);
   if ((platform === 'siemens-lad' || platform === 'siemens-db') && typeof cgGetSiemensTiaConfig === 'function') {
     // Preview and push both emit SimaticML for the TIA version picked in the modal.
     payload.tiaVersion = Number(cgGetSiemensTiaConfig().tiaVersion.replace(/^V/i, '')) || undefined;

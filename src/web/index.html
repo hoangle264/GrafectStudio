@@ -264,6 +264,7 @@
                                 <span class="act-ql-chip"><b>P</b> Pulse&#8593;</span>
                                 <span class="act-ql-chip"><b>L</b> Time-limit</span>
                                 <span class="act-ql-chip"><b>D</b> Delayed</span>
+                                <span class="act-ql-chip" title="Assignment: P = once on activation (↑), P0 = once on deactivation (↓), N = every scan while active"><b>:=</b> P/P0/N</span>
                             </div>
                         </div>
                             </div>
@@ -370,6 +371,7 @@
                                 <div class="pg-row" id="dp-complete-word-wrap"><label class="pg-name">Complete word</label><div class="pg-val"><input class="pg-input mono" id="dp-complete-word" type="text" placeholder="DM100 or DoneWord" oninput="dpLiveUpdate()"></div></div>
                                 </div>
                                 <div class="pg-row"><label class="pg-name">Show on canvas</label><div class="pg-val"><input type="checkbox" class="pg-check" id="dp-show-step-addr" checked onchange="dpToggleStepAddress(this.checked)"></div></div>
+                                <div class="pg-row"><label class="pg-name" title="How step actions are drawn on the canvas. Hover a step's actions to see the full list.">Action display</label><div class="pg-val"><select class="pg-input" id="dp-action-display" onchange="dpSetActionDisplay(this.value)"><option value="packed">Compact (3 rows)</option><option value="chain">Chain boxes to the right</option><option value="count">Count only</option></select></div></div>
                         </div>
                     </div>
                     <div class="pg-cat" data-pg-cat="flow-preview">

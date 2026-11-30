@@ -90,6 +90,11 @@ public static class OutputBindingPlanner
                     InterlockAddress = binding.InterlockAddress,
                     InterlockLabel = binding.InterlockLabel,
                     InterlockRequiredState = binding.InterlockRequiredState,
+                    Value = binding.Value,
+                    ValueSignal = binding.ValueSignal,
+                    ValueAddress = binding.ValueAddress,
+                    DataType = binding.DataType,
+                    AssignEvent = binding.AssignEvent,
                     FeedbackSignals = binding.FeedbackSignals.ToList()
                 };
 
@@ -160,7 +165,8 @@ public static class OutputBindingPlanner
     private static bool IsSameSource(OutputBindingSource left, OutputBindingSource right)
         => string.Equals(left.SourceExecuteBitRef, right.SourceExecuteBitRef, StringComparison.OrdinalIgnoreCase)
            && string.Equals(left.ActionSymbol, right.ActionSymbol, StringComparison.OrdinalIgnoreCase)
-           && string.Equals(left.CommandId, right.CommandId, StringComparison.OrdinalIgnoreCase);
+           && string.Equals(left.CommandId, right.CommandId, StringComparison.OrdinalIgnoreCase)
+           && string.Equals(left.Value, right.Value, StringComparison.OrdinalIgnoreCase);
 }
 
 

@@ -34,13 +34,15 @@ interface TdCodePreviewSource {
   boolAddressMode?: string;
 }
 
+// Diagram mode dot colors; shared with the codegen Scope list.
+const DIAGRAM_MODE_COLORS: Record<string, string> = {Auto:'#39d353',Origin:'#f5a623',Manual:'#4fa3e3',Error:'#e35a4f',Drivers:'#a78bfa'};
+
 function makeDiagItem(d: TdDiagramMeta): HTMLElement {
   const item = document.createElement('div');
   item.className = 'tree-item' + (d.id===activeDiagramId?' active':'');
   item.dataset.id = d.id; item.dataset.type = 'diagram';
 
-  const MODE_COLORS: Record<string, string> = {Auto:'#39d353',Origin:'#f5a623',Manual:'#4fa3e3',Error:'#e35a4f',Drivers:'#a78bfa'};
-  const modeColor = MODE_COLORS[d.mode]||'var(--text3)';
+  const modeColor = DIAGRAM_MODE_COLORS[d.mode]||'var(--text3)';
   const typeLbl = d.diagramType==='MacroStep'?'MS':'M';
   const typeColor = d.diagramType==='MacroStep'?'var(--blue)':'var(--amber)';
 
@@ -86,6 +88,10 @@ function renameUnit(id: string): void {
 function confirmUnit(): void {
   const val = (document.getElementById('modal-unit-name') as HTMLInputElement).value.trim();
   if(!val) return;
+  if(unitModalMode?.startsWith('structFolder:')){
+    if(confirmStructFolderName(unitModalMode, val)) closeModal('modal-unit');
+    return;
+  }
   let result: GrafcetStudioTree.MutationResult<GrafcetStudioProject.Unit> | null = null;
   if(unitModalMode==='add'){
     result = treeGetApi().addUnit(treeGetContext(), val);
@@ -290,6 +296,7 @@ function openDiagPropsPanel(id: string): void {
   (document.getElementById('dp-complete-word') as HTMLInputElement).value = d.completeWordTag || d.completeWord || 'DM100';
   dpUpdateAddressFields();
   (document.getElementById('dp-show-step-addr') as HTMLInputElement).checked = !d.hideStepAddress;
+  (document.getElementById('dp-action-display') as HTMLSelectElement).value = String(d.actionDisplay || 'packed');
   // Header badge
   dpUpdateBadge(d.mode||'Auto');
   document.getElementById('dp-title')!.textContent = d.name;
@@ -484,6 +491,16 @@ function dpToggleStepAddress(show: boolean): void {
   const d = project.diagrams.find(x=>x.id===diagPropsId);
   if(!d) return;
   d.hideStepAddress = !show;
+  saveProject();
+  if (activeDiagramId === d.id) render();
+}
+
+// Display-only like the step address toggle: how the canvas draws step actions
+function dpSetActionDisplay(mode: string): void {
+  const d = project.diagrams.find(x=>x.id===diagPropsId);
+  if(!d) return;
+  if (mode === 'chain' || mode === 'count') d.actionDisplay = mode;
+  else delete d.actionDisplay;
   saveProject();
   if (activeDiagramId === d.id) render();
 }

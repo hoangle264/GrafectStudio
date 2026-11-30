@@ -9,7 +9,6 @@ using SimaticML.Blocks.FlagNet;
 using SimaticML.Enums;
 using System;
 using System.Collections.Generic;
-using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text.Json.Serialization;
@@ -69,8 +68,8 @@ public sealed class SiemensLadDslGenerator : ICodeGenerator
         {
             var variableMap = BuildVariables(block, network);
             var segment = new SimaticLADSegment();
-            segment.Title[CultureInfo.CurrentCulture] = network.Title;
-            segment.Comment[CultureInfo.CurrentCulture] = network.Comment;
+            segment.Title[SimaticMLAPI.CULTURE] = network.Title;
+            segment.Comment[SimaticMLAPI.CULTURE] = network.Comment;
 
             var expression = BuildExpression(network.Expression, variableMap, network);
             var output = BuildOutput(network.Output, variableMap, network);
@@ -86,6 +85,8 @@ public sealed class SiemensLadDslGenerator : ICodeGenerator
         var refs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         LogicExpressionUtilities.CollectRefs(network.Expression, refs);
         if (!string.IsNullOrWhiteSpace(network.Output?.Ref)) refs.Add(network.Output.Ref);
+        var moveSource = network.Output?.Source?.Trim();
+        if (!string.IsNullOrWhiteSpace(moveSource) && CreateLiteral(moveSource) is null) refs.Add(moveSource);
 
         return refs.ToDictionary(reference => reference, reference => CreateVariable(block, reference), StringComparer.OrdinalIgnoreCase);
     }
@@ -170,11 +171,32 @@ public sealed class SiemensLadDslGenerator : ICodeGenerator
 
         return output.Type?.Trim().ToLowerInvariant() switch
         {
+            "move" => new MovePart { IN = CreateMoveSource(output.Source, variables), OUT = { variable } },
             "coil" => new CoilPart { Operand = variable },
             "set_coil" => new SetCoilPart { Operand = variable },
             "reset_coil" => new ResetCoilPart { Operand = variable },
             var unsupported => throw new InvalidOperationException($"Network '{network.Id}' line {network.OperationLine}: instruction '{unsupported?.ToUpperInvariant()}' is parsed from LAD text but XML generation is not implemented yet.")
         };
+    }
+
+    private static SimaticVariable CreateMoveSource(string? source, IReadOnlyDictionary<string, SimaticVariable> variables)
+    {
+        var text = (source ?? string.Empty).Trim();
+        if (variables.TryGetValue(text, out var tag)) return tag;
+        return CreateLiteral(text) ?? new SimaticGlobalVariable(text);
+    }
+
+    /// <summary>5 / -3 → Int (DInt when out of range), 1.5 → Real, TRUE/FALSE → Bool, 16#FF / T#5s / INT#5 → typed constant.</summary>
+    internal static SimaticVariable? CreateLiteral(string text)
+    {
+        if (string.Equals(text, "TRUE", StringComparison.OrdinalIgnoreCase) || string.Equals(text, "FALSE", StringComparison.OrdinalIgnoreCase))
+            return new SimaticLiteralConstant(SimaticDataType.BOOLEAN, text.ToUpperInvariant());
+        if (long.TryParse(text, System.Globalization.NumberStyles.AllowLeadingSign, System.Globalization.CultureInfo.InvariantCulture, out var integer))
+            return new SimaticLiteralConstant(integer is >= short.MinValue and <= short.MaxValue ? SimaticDataType.INT : SimaticDataType.DINT, text);
+        if (double.TryParse(text, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out _) && text.Any(char.IsDigit))
+            return new SimaticLiteralConstant(SimaticDataType.REAL, text);
+        if (text.Contains('#') && !text.StartsWith('#') && !text.StartsWith('"')) return new SimaticTypedConstant(text);
+        return null;
     }
 
     private static SiemensLadTemplate LoadTemplate(string? templateRootPath, GeneratorContext context)
@@ -342,6 +364,9 @@ public static class SiemensLadTextTemplateParser
                 case "RESET_COIL":
                     SetOutput(current, keyword, rest, path, lineNumber);
                     break;
+                case "MOVE" when HasMoveOperands(rest):
+                    SetMoveOutput(current, rest, path, lineNumber);
+                    break;
                 case "TON":
                 case "TOF":
                 case "MOVE":
@@ -385,6 +410,33 @@ public static class SiemensLadTextTemplateParser
         if (current.Output is not null) throw Error(path, current.Id, lineNumber, "network already has an output/instruction line.");
         var reference = ParseRefOperand(rest, path, current.Id, lineNumber, keyword);
         current.Output = new SiemensLadOutput { Type = keyword.ToLowerInvariant(), Ref = reference };
+        current.OperationLine = lineNumber;
+    }
+
+    private static bool HasMoveOperands(string rest)
+        => SplitTokens(rest).Any(token => token.StartsWith("SRC=", StringComparison.OrdinalIgnoreCase) || token.StartsWith("DST=", StringComparison.OrdinalIgnoreCase));
+
+    // MOVE SRC=<literal-or-tag> DST=<tag>
+    private static void SetMoveOutput(SiemensLadNetwork current, string rest, string path, int lineNumber)
+    {
+        if (current.Output is not null) throw Error(path, current.Id, lineNumber, "network already has an output/instruction line.");
+        string? source = null, destination = null;
+        foreach (var token in SplitTokens(rest))
+        {
+            var separator = token.IndexOf('=');
+            var key = separator > 0 ? token[..separator].ToUpperInvariant() : string.Empty;
+            var value = separator > 0 ? token[(separator + 1)..] : string.Empty;
+            switch (key)
+            {
+                case "SRC": source = value; break;
+                case "DST": destination = value; break;
+                default: throw Error(path, current.Id, lineNumber, $"MOVE expects SRC=<value> DST=<tag>, got '{token}'.");
+            }
+        }
+
+        if (string.IsNullOrWhiteSpace(source)) throw Error(path, current.Id, lineNumber, "MOVE SRC must not be empty.");
+        if (string.IsNullOrWhiteSpace(destination)) throw Error(path, current.Id, lineNumber, "MOVE DST must not be empty.");
+        current.Output = new SiemensLadOutput { Type = "move", Ref = destination, Source = source };
         current.OperationLine = lineNumber;
     }
 
@@ -520,6 +572,8 @@ public sealed class SiemensLadOutput
 {
     [JsonPropertyName("type")] public string Type { get; set; } = "coil";
     [JsonPropertyName("ref")] public string Ref { get; set; } = string.Empty;
+    /// <summary>MOVE only: the source literal or tag.</summary>
+    [JsonPropertyName("source")] public string? Source { get; set; }
 }
 
 

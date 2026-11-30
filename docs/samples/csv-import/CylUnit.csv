@@ -1,0 +1,5 @@
+Label,Valve.CoilA,Valve.CoilB,Limit.LSH,Limit.LSL,Lock
+CY_Clamp,@MR1000,@MR1001,@MR1002,@MR1003,@MR1004
+CY_Push,@MR1010,@MR1011,@MR1012,@MR1013,
+CY_Lift,@MR1020,,@MR1022,,
+CY_Spare,,,,,

@@ -505,7 +505,7 @@ function aiChatRenderFlowPreview(data: GrafcetStudioAIContracts.CreateFlowPropos
     return ids.length ? ids.map(stepName).join(', ') : '?';
   };
   const stepRows = steps.map(function(s) {
-    const actions = (s.actions || []).map(function(a) { return (a.qualifier || 'N') + ' ' + a.variable; }).join('; ');
+    const actions = (s.actions || []).map(function(a) { return (a.qualifier || 'N') + ' ' + a.variable + (a.value != null && String(a.value).trim() !== '' ? ' := ' + String(a.value).trim() : ''); }).join('; ');
     return [(s.initial ? '>> ' : '') + 'S' + (s.number ?? '?'), s.label || '', actions || '-'];
   });
   const transitionRows = (flow.transitions || []).map(function(t) {

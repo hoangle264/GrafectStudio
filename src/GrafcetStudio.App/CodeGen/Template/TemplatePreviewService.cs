@@ -57,6 +57,7 @@ public static class TemplatePreviewService
         payload.EnrichVariables();
         result.Files.AddRange(service.Generate("Keyence", payload).Files);
         result.Warnings.AddRange(GrafcetStudio.CodeGen.Runtime.DeviceActionChecker.Check(payload));
+        result.Warnings.AddRange(GrafcetStudio.CodeGen.Runtime.AssignmentActionChecker.Check(payload));
         return result;
     }
 

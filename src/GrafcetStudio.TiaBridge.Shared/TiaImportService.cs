@@ -59,7 +59,19 @@ internal sealed class TiaImportService
                         $"TIA block folder was not found: '{request.TargetFolderPath}'. Create the folder or adjust the target folder path.");
                 }
 
-                ImportBlock(blockFolder, request.XmlPath, request.OverwriteMode, request.BlockName);
+                var importXmlPath = MatchProjectLanguages(project, request.XmlPath);
+                try
+                {
+                    ImportBlock(blockFolder, importXmlPath, request.OverwriteMode, request.BlockName);
+                }
+                finally
+                {
+                    if (!string.Equals(importXmlPath, request.XmlPath, StringComparison.OrdinalIgnoreCase))
+                    {
+                        TryDeleteFile(importXmlPath);
+                    }
+                }
+
                 return Success($"Imported Siemens block XML '{request.BlockName}' into '{request.TargetFolderPath}'.", request.XmlPath);
             }
         }
@@ -250,6 +262,53 @@ internal sealed class TiaImportService
         }
 
         return null;
+    }
+
+    /// <summary>
+    /// Returns the XML to import: the original file, or a temporary copy in which texts whose culture the
+    /// project does not have (e.g. en-SG taken from the Windows region) were moved to its editing language.
+    /// </summary>
+    private static string MatchProjectLanguages(Project project, string xmlPath)
+    {
+        List<string> projectCultures;
+        string? targetCulture;
+        try
+        {
+            var languages = project.LanguageSettings;
+            projectCultures = languages.ActiveLanguages.Select(language => language.Culture.Name).ToList();
+            targetCulture = (languages.EditingLanguage ?? languages.ReferenceLanguage)?.Culture.Name ?? projectCultures.FirstOrDefault();
+        }
+        catch (EngineeringException error) when (error is not EngineeringSecurityException)
+        {
+            WriteDebug($"Could not read the project languages, importing the XML unchanged: {error.Message}");
+            return xmlPath;
+        }
+
+        if (string.IsNullOrWhiteSpace(targetCulture))
+        {
+            return xmlPath;
+        }
+
+        var normalizedPath = SimaticMLCultureNormalizer.NormalizeFile(xmlPath, projectCultures, targetCulture!, out var unknownCultures);
+        if (normalizedPath is null)
+        {
+            return xmlPath;
+        }
+
+        WriteDebug($"The project has no language {string.Join(", ", unknownCultures)}; importing those texts as '{targetCulture}'.");
+        return normalizedPath;
+    }
+
+    private static void TryDeleteFile(string path)
+    {
+        try
+        {
+            File.Delete(path);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            WriteDebug($"Could not delete temporary file '{path}': {error.Message}");
+        }
     }
 
     private static void ImportBlock(object blockFolder, string xmlPath, TiaBridgeOverwriteMode overwriteMode, string blockName)

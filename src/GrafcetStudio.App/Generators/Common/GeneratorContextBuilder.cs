@@ -68,7 +68,7 @@ public static class GeneratorContextBuilder
                 address = variable.Address,
                 partialName = $"device_{kind}",
                 standardPartialName = ResolveStandardDevicePartial(kind),
-                signalAddresses = variable.SignalAddresses,
+                signalAddresses = SignalAddressTree.Build(variable.SignalAddresses),
                 signals = deviceType?.Signals.Select(signal => new DeviceSignalContext
                 {
                     id = signal.Id,
@@ -126,6 +126,7 @@ public static class GeneratorContextBuilder
             .Where(item => !string.IsNullOrEmpty(item.Id))
             .GroupBy(item => item.Id, StringComparer.OrdinalIgnoreCase)
             .ToDictionary(group => group.Key, group => group.First(), StringComparer.OrdinalIgnoreCase);
+        var enrichedById = stepsById.ToDictionary(pair => pair.Key, pair => EnrichStepActions(pair.Value, variables, library), StringComparer.OrdinalIgnoreCase);
         var resolvedSteps = sequence.Select((entry, index) =>
         {
             var step = EnrichStepActions(entry.Step, variables, library);
@@ -146,6 +147,7 @@ public static class GeneratorContextBuilder
                 PreviousStep = previousStep,
                 NextStep = nextStep,
                 NextStepValue = isNumericStep ? ResolveNextStepValue(entry.OutTransition, nextStep, stepsById) : 0,
+                NextActivationAssignments = ResolveNextActivationAssignments(entry.OutTransition, isLastStep ? null : nextStep, enrichedById),
                 InTransition = entry.InTransition,
                 OutTransition = entry.OutTransition,
                 BranchType = entry.BranchType
@@ -216,6 +218,27 @@ public static class GeneratorContextBuilder
         var targetId = outTransition?.ToStepIds?.FirstOrDefault();
         if (targetId != null && stepsById.TryGetValue(targetId, out var target) && target.StepValue > 0) return target.StepValue;
         return nextStep?.StepValue ?? 0;
+    }
+
+    /// <summary>
+    /// IEC 60848: a step activates when its in-transition clears, so the "P  Var := value" actions of the
+    /// out-transition's target steps (else the next step in sequence) run at that same moment.
+    /// </summary>
+    private static IList<StepAction> ResolveNextActivationAssignments(Transition? outTransition, Step? nextStep, IDictionary<string, Step> stepsById)
+    {
+        var targets = (outTransition?.ToStepIds ?? new List<string>())
+            .Select(id => stepsById.TryGetValue(id, out var target) ? target : null)
+            .Where(target => target is not null)
+            .Select(target => target!)
+            .ToList();
+        if (targets.Count == 0 && nextStep is not null)
+            targets.Add(!string.IsNullOrEmpty(nextStep.Id) && stepsById.TryGetValue(nextStep.Id, out var enriched) ? enriched : nextStep);
+
+        // Device value commands are emitted by the device template, not as plain assignments.
+        return targets
+            .SelectMany(target => target.Actions)
+            .Where(action => action.AssignEvent == "activation" && !action.IsDeviceCommand)
+            .ToList();
     }
 
     private static Step? BuildSyntheticNextStep(Step lastStep)
@@ -290,6 +313,7 @@ public static class GeneratorContextBuilder
             Address = action.Address,
             Qualifier = action.Qualifier,
             TimeMs = action.TimeMs,
+            Value = action.Value,
             Complete = completion,
             SensorRef = feedback is null ? action.SensorRef : BuildSensorRef(action.Variable, feedback.SignalName),
             DeviceCommandResolutionAttempted = true,

@@ -1,3 +1,4 @@
+using GrafcetStudio.App.Generators.Common;
 using GrafcetStudio.CodeGen.Runtime;
 using GrafcetStudio.CodeGen.Runtime.Models;
 using GrafcetStudio.Domain.Models;
@@ -67,7 +68,7 @@ internal static class DeviceOutputGroupBuilder
             DeviceFormat = firstSource.DeviceFormat,
             DeviceKind = deviceKind,
             Address = variable?.Address,
-            SignalAddresses = variable?.SignalAddresses ?? new Dictionary<string, string>(),
+            SignalAddresses = SignalAddressTree.Build(variable?.SignalAddresses),
             UnitAddresses = new Dictionary<string, string>(unitAddresses, StringComparer.OrdinalIgnoreCase),
             Signals = signals,
             Commands = commands
@@ -120,6 +121,9 @@ internal static class DeviceOutputGroupBuilder
             InterlockLabel = interlockLabel,
             InterlockRequiredState = interlockRequiredState,
             HasInterlock = !string.IsNullOrWhiteSpace(interlockExpression),
+            ValueSignal = FirstNonEmpty(commandGroup.Select(item => item.Source.ValueSignal)),
+            ValueAddress = FirstNonEmpty(commandGroup.Select(item => item.Source.ValueAddress)),
+            DataType = FirstNonEmpty(commandGroup.Select(item => item.Source.DataType)),
             PhysicalOutputRef = physicalOutputRef,
             AggregationMode = aggregationMode,
             SourceSteps = commandBindings
@@ -147,6 +151,9 @@ internal static class DeviceOutputGroupBuilder
         };
     }
 
+    private static string FirstNonEmpty(IEnumerable<string?> values)
+        => values.FirstOrDefault(value => !string.IsNullOrWhiteSpace(value)) ?? string.Empty;
+
     public static DeviceVariable? FindUnitVariable(IList<DeviceVariable> variables, string unitLabel)
     {
         if (string.IsNullOrWhiteSpace(unitLabel)) return null;
@@ -162,7 +169,7 @@ internal static class DeviceOutputGroupBuilder
     {
         var commands = sources
             .Where(source => !string.IsNullOrWhiteSpace(source.SourceExecuteBitRef) || !string.IsNullOrWhiteSpace(source.SourceDoneBitRef))
-            .GroupBy(source => $"{source.FlowType}\u001F{source.FlowId}\u001F{source.FlowName}\u001F{source.CommandId}\u001F{source.ActionLabel}\u001F{source.SourceStep}\u001F{source.SourceExecuteBitRef}\u001F{source.SourceDoneBitRef}\u001F{source.ActionSymbol}\u001F{source.Qualifier}", StringComparer.OrdinalIgnoreCase)
+            .GroupBy(source => $"{source.FlowType}\u001F{source.FlowId}\u001F{source.FlowName}\u001F{source.CommandId}\u001F{source.ActionLabel}\u001F{source.SourceStep}\u001F{source.SourceExecuteBitRef}\u001F{source.SourceDoneBitRef}\u001F{source.ActionSymbol}\u001F{source.Qualifier}\u001F{source.Value}", StringComparer.OrdinalIgnoreCase)
             .Select(commandGroup =>
             {
                 var source = commandGroup.First();
@@ -183,7 +190,11 @@ internal static class DeviceOutputGroupBuilder
                     SourceDoneBit = source.SourceDoneBitRef ?? string.Empty,
                     actionSymbol = source.ActionSymbol ?? string.Empty,
                     qualifier = source.Qualifier ?? string.Empty,
-                    modeFlagAddress = modeFlagAddress
+                    modeFlagAddress = modeFlagAddress,
+                    Value = source.Value ?? string.Empty,
+                    ValueAddress = source.ValueAddress ?? string.Empty,
+                    DataType = source.DataType ?? string.Empty,
+                    AssignEvent = source.AssignEvent ?? string.Empty
                 };
             })
             .OrderBy(item => item.IsAuto)
@@ -209,6 +220,10 @@ internal static class DeviceOutputGroupBuilder
                 actionSymbol = command.actionSymbol,
                 qualifier = command.qualifier,
                 modeFlagAddress = command.modeFlagAddress,
+                Value = command.Value,
+                ValueAddress = command.ValueAddress,
+                DataType = command.DataType,
+                AssignEvent = command.AssignEvent,
                 Index = index,
                 Number = index + 1,
                 TotalCount = commands.Count,
@@ -289,7 +304,8 @@ internal static class DeviceOutputGroupBuilder
                         Done = source.SourceDoneBitRef.ToUpperInvariant(),
                         Action = source.ActionSymbol.ToUpperInvariant(),
                         Command = source.CommandId.ToUpperInvariant(),
-                        Interlock = source.InterlockSignal.ToUpperInvariant()
+                        Interlock = source.InterlockSignal.ToUpperInvariant(),
+                        Value = source.Value.ToUpperInvariant()
                     })
                     .Select(sourceGroup => sourceGroup.First())
                     .ToList()

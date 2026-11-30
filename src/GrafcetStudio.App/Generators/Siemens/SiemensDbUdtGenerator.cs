@@ -5,7 +5,6 @@ using SimaticML.Enums;
 using SimaticML.nBlockAttributeList;
 using System;
 using System.Collections.Generic;
-using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Xml;
@@ -96,7 +95,7 @@ public sealed class SiemensDbUdtGenerator : ICodeGenerator
             var member = udt.AttributeList.NONE.AddMember(name, MapDataType(m.Type));
             if (!string.IsNullOrWhiteSpace(m.Comment))
             {
-                member.AddComment(CultureInfo.CurrentCulture, m.Comment);
+                member.AddComment(SimaticMLAPI.CULTURE, m.Comment);
             }
         }
 
@@ -176,7 +175,7 @@ public sealed class SiemensDbUdtGenerator : ICodeGenerator
                 }
                 else
                 {
-                    child.AddComment(CultureInfo.CurrentCulture, $"Nesting depth limit {StructLimits.MaxNestingDepth} reached; nested members were not expanded.");
+                    child.AddComment(SimaticMLAPI.CULTURE, $"Nesting depth limit {StructLimits.MaxNestingDepth} reached; nested members were not expanded.");
                 }
                 continue;
             }

@@ -12,6 +12,10 @@
     <ProjectReference Include="..\GrafcetStudio.TiaBridge.Contracts\GrafcetStudio.TiaBridge.Contracts.csproj" />
   </ItemGroup>
   <ItemGroup>
+    <!-- Bridge code that does not touch Siemens.Engineering, compiled here so it is tested without TIA Openness. -->
+    <Compile Include="..\GrafcetStudio.TiaBridge.Shared\SimaticMLCultureNormalizer.cs" Link="TiaBridge\SimaticMLCultureNormalizer.cs" />
+  </ItemGroup>
+  <ItemGroup>
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.11.1" />
     <PackageReference Include="xunit" Version="2.9.2" />
     <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2">

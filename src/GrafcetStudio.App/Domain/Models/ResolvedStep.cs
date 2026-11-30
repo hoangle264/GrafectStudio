@@ -77,6 +77,38 @@ public class ResolvedStep
 
     public IList<StepAction> Actions => Step.Actions;
 
+    /// <summary>BOOL actions only (assignments excluded). Templates: <c>{{#each OutputActions}}</c>.</summary>
+    public IList<StepAction> OutputActions => Step.Actions.Where(action => !action.IsAssignment).ToList();
+
+    /// <summary>
+    /// <c>P  Var := value</c> — IEC 60848 stored action on activation (↑). The step activates when its
+    /// in-transition clears, so templates usually emit these through the previous step's
+    /// <see cref="NextActivationAssignments"/>; initial steps need them on the first scan.
+    /// </summary>
+    public IList<StepAction> ActivationAssignments => Assignments("activation");
+
+    /// <summary><c>P0  Var := value</c> — IEC 60848 stored action on deactivation (↓): runs when this step's out-transition clears.</summary>
+    public IList<StepAction> DeactivationAssignments => Assignments("deactivation");
+
+    /// <summary><c>N  Var := value</c> — IEC 61131-3: assigned every scan while the step is active.</summary>
+    public IList<StepAction> ContinuousAssignments => Assignments("continuous");
+
+    /// <summary>
+    /// Activation assignments of the step(s) this step's out-transition activates. Emit them together
+    /// with the transition clearing (e.g. right after <c>stepVar := NextStepValue</c>).
+    /// </summary>
+    public IList<StepAction> NextActivationAssignments { get; init; } = new List<StepAction>();
+
+    public IList<StepAction> outputActions => OutputActions;
+    public IList<StepAction> activationAssignments => ActivationAssignments;
+    public IList<StepAction> deactivationAssignments => DeactivationAssignments;
+    public IList<StepAction> continuousAssignments => ContinuousAssignments;
+    public IList<StepAction> nextActivationAssignments => NextActivationAssignments;
+
+    // Device value commands (Devices.json "valueSignal") are emitted by the device template instead.
+    private IList<StepAction> Assignments(string assignEvent)
+        => Step.Actions.Where(action => action.AssignEvent == assignEvent && !action.IsDeviceCommand).ToList();
+
     public string? PreviousStepId => PreviousStep?.Id;
 
     public int? PreviousStepNumber => PreviousStep?.Number;

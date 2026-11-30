@@ -112,7 +112,8 @@ public class RobotRapidPromptBuilder
             {
                 var qualifier = act.Qualifier.ToString();
                 var qualifierText = !string.IsNullOrWhiteSpace(qualifier) && !string.Equals(qualifier, "N", StringComparison.OrdinalIgnoreCase) ? $"Qualifier: {qualifier}, " : string.Empty;
-                sb.AppendLine($"  - {qualifierText}Variable: {act.Variable}, Address: {act.TargetAddress}, TimeMs: {act.TimeMs}");
+                var assignText = act.IsAssignment ? $", Assign: {act.Variable} := {act.AssignValue}" : string.Empty;
+                sb.AppendLine($"  - {qualifierText}Variable: {act.Variable}, Address: {act.TargetAddress}, TimeMs: {act.TimeMs}{assignText}");
             }
         }
         sb.AppendLine();

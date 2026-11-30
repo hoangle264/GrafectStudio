@@ -407,6 +407,7 @@ namespace GrafcetStudioCodegenPayload {
           variable: action.variable || '',
           address: action.address || null,
           qualifier: action.qualifier || 'N',
+          value: action.value != null && String(action.value).trim() !== '' ? String(action.value).trim() : null,
           timeMs: Number(action.timeMs || action.time || 0)
         }))
       };
@@ -617,14 +618,34 @@ namespace GrafcetStudioCodegenPayload {
     };
   }
 
-  export function buildCSharpUnitPayload(context: PayloadContext, platform: string, unitId: string): CodegenPayload {
+  // Keeps only the picked diagrams, plus every MacroStep flow they call: the generator rejects a
+  // macro step whose target flow is missing from the payload.
+  function filterUnitDiagrams(context: PayloadContext, unitDiagrams: DiagramMeta[], diagramIds: string[]): DiagramMeta[] {
+    const byId = new Map(unitDiagrams.map(diagram => [diagram.id, diagram] as [string, DiagramMeta]));
+    const included = new Set<string>();
+    const queue = diagramIds.filter(id => byId.has(id));
+    while (queue.length) {
+      const id = queue.shift()!;
+      if (included.has(id)) continue;
+      included.add(id);
+      const data = context.loadDiagramData(id);
+      ((data && data.state && data.state.steps) || []).forEach(step => {
+        if (step.kind === 'macro' && step.macroFlowId && byId.has(step.macroFlowId)) queue.push(step.macroFlowId);
+      });
+    }
+    return unitDiagrams.filter(diagram => included.has(diagram.id));
+  }
+
+  export function buildCSharpUnitPayload(context: PayloadContext, platform: string, unitId: string, diagramIds?: string[]): CodegenPayload {
     const units = context.project.units || [];
     const selectedUnit = unitId && unitId !== '__none__'
       ? units.find(unit => unit.id === unitId)
       : null;
-    const unitDiagrams = (context.project.diagrams || []).filter(diagram =>
+    const allUnitDiagrams = (context.project.diagrams || []).filter(diagram =>
       unitId === '__none__' ? !diagram.unitId : diagram.unitId === unitId
     );
+    const unitDiagrams = diagramIds ? filterUnitDiagrams(context, allUnitDiagrams, diagramIds) : allUnitDiagrams;
+    if (diagramIds && !unitDiagrams.length) throw new Error('No diagram selected for this unit.');
     validateUnitAddressConfig(context, unitDiagrams);
 
     const flowResults = unitDiagrams.map(diagram => buildCSharpFlow(context, diagram.id, platform));
@@ -656,19 +677,20 @@ namespace GrafcetStudioCodegenPayload {
     return buildCSharpPayloadCore(context, platform, null, flowResults);
   }
 
-  export function buildCSharpPayload(context: PayloadContext, platform: string, unitId?: string): CodegenPayload {
+  // diagramIds limits a single-unit payload to those diagrams; it is ignored for '__all__'.
+  export function buildCSharpPayload(context: PayloadContext, platform: string, unitId?: string, diagramIds?: string[]): CodegenPayload {
     if (context.syncVariableSignalAddressesFromDeviceTypes && context.syncVariableSignalAddressesFromDeviceTypes()) {
       if (context.saveProject) context.saveProject();
     }
     if (unitId === '__all__') return buildCSharpProjectPayload(context, platform);
     const resolvedUnitId = unitId || (context.getDefaultUnitId ? context.getDefaultUnitId() : '') || '';
-    return buildCSharpUnitPayload(context, platform, resolvedUnitId);
+    return buildCSharpUnitPayload(context, platform, resolvedUnitId, diagramIds);
   }
 
   export interface CodegenPayloadApi {
-    buildCSharpPayload(context: PayloadContext, platform: string, unitId?: string): CodegenPayload;
+    buildCSharpPayload(context: PayloadContext, platform: string, unitId?: string, diagramIds?: string[]): CodegenPayload;
     buildCSharpFlow(context: PayloadContext, diagramId: string, platform?: string): FlowBuildResult;
-    buildCSharpUnitPayload(context: PayloadContext, platform: string, unitId: string): CodegenPayload;
+    buildCSharpUnitPayload(context: PayloadContext, platform: string, unitId: string, diagramIds?: string[]): CodegenPayload;
     buildCSharpProjectPayload(context: PayloadContext, platform: string): CodegenPayload;
     validateUnitAddressConfig(context: PayloadContext, unitDiagrams: DiagramMeta[]): void;
     resolveStepAddress(step: Step, flow: DiagramMeta, platform?: string): ResolvedStepAddress;

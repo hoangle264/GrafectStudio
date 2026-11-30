@@ -32,6 +32,7 @@
     <PackageReference Include="System.Text.Json" Version="8.0.5" />
     <Compile Include="$(MSBuildThisFileDirectory)Program.cs" Link="Shared\Program.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)TiaImportService.cs" Link="Shared\TiaImportService.cs" Condition="'$(TiaOpennessDir)' != ''" />
+    <Compile Include="$(MSBuildThisFileDirectory)SimaticMLCultureNormalizer.cs" Link="Shared\SimaticMLCultureNormalizer.cs" Condition="'$(TiaOpennessDir)' != ''" />
   </ItemGroup>
 
   <ItemGroup Condition="'$(TiaOpennessDir)' != ''">

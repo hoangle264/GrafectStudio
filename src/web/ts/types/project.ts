@@ -56,7 +56,14 @@ namespace GrafcetStudioProject {
     plcName?: string;
     blocks?: PlcBlock[];
     sharedFlowStruct?: SharedFlowStructSchema;
+    structFolders?: StructFolder[];  // one level under Structure > User; tree grouping only, never read by code generation
     [key: string]: unknown;
+  }
+
+  export interface StructFolder {
+    id: string;
+    name: string;
+    open?: boolean;
   }
 
   export interface UnitFolder {
@@ -162,6 +169,8 @@ namespace GrafcetStudioProject {
     variable: string;
     address?: string | null;
     qualifier: ActionQualifier;
+    // assignment action "variable := value" (P: on activation, P0: on deactivation, N: every scan)
+    value?: string | null;
     timeMs: number;
     // UI-only, not serialized to C#
     time?: number | string;
@@ -182,6 +191,7 @@ namespace GrafcetStudioProject {
     signals: DeviceSignal[];
     categoryId?: string;
     open?: boolean;
+    folderId?: string;        // StructFolder.id; tree grouping only
     [key: string]: unknown;
   }
 
@@ -258,6 +268,8 @@ namespace GrafcetStudioProject {
     boolAddressMode?: BoolAddressMode;
     baseMr?: string | null;
     hideStepAddress?: boolean;   // true => canvas hides the address inside steps
+    // Canvas only: 'packed' (default, max 3 rows) | 'chain' (one box per action, chained right) | 'count' (badge)
+    actionDisplay?: 'packed' | 'chain' | 'count';
     activeWord?: string;
     completeWord?: string;
     activeWordTag?: string;

@@ -1,3 +1,4 @@
+;sdkf
 ;{{DeviceLabel}}
 {{#each Commands~}}
 ;{{CommandId}}
@@ -16,9 +17,11 @@ AND   {{SourceDoneBit}}
 {{/if}}
 {{/if}}
 {{/each}}
-{{#if (eq CommandId "CoilA")~}}
-SET  {{../SignalAddresses.bControl}}    ;coil A
+{{#if (eq CommandId "Cmd.CtrlWork")~}}
+SET  {{PhysicalOutputRef}}    ;work
+RES  {{../SignalAddresses.Cmd.CtrlHome}}
 {{else~}}
-RES  {{../SignalAddresses.bControl}}    ;coil B
+SET  {{PhysicalOutputRef}}    ;home
+RES  {{../SignalAddresses.Cmd.CtrlWork}}
 {{/if}}
 {{/each}}

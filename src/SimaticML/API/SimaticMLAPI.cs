@@ -30,7 +30,10 @@ namespace SimaticML.API
         public const string HEADER_FAMILY = "SPIN_SRL"; //DO NOT USE SPACE
         public const string UDA_BLOCK_PROPERTIES = "GENERATED_BY_XMLREADER";
 
-        public static CultureInfo CULTURE { get; set; } = CultureInfo.CurrentCulture;
+        // Culture of every Title/Comment text. TIA rejects an import whose texts use a culture that is not
+        // a language of the target project, so this must not follow the Windows region (e.g. en-SG):
+        // en-US is the project language an English TIA Portal starts with.
+        public static CultureInfo CULTURE { get; set; } = CultureInfo.GetCultureInfo("en-US");
         public static uint TIA_VERSION { get; set; } = 17;
 
         public static string GET_SECTIONS_NAMESPACE()

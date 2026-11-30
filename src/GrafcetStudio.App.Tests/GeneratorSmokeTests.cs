@@ -9,6 +9,8 @@ using GrafcetStudio.Domain.Enums;
 using Xunit;
 using Xunit.Abstractions;
 using GrafcetStudio.App.Generators.Common;
+using GrafcetStudio.TiaBridge;
+using System.Globalization;
 using System.IO;
 using System.Text.Json;
 
@@ -1671,6 +1673,96 @@ public class GeneratorSmokeTests
         {
             if (Directory.Exists(templateRoot)) Directory.Delete(templateRoot, true);
         }
+    }
+
+    [Fact]
+    public void SiemensGenerators_WriteEnUsTextsWhateverTheWindowsRegion()
+    {
+        // TIA rejected ST_Sq1.xml from a PC set to English (Singapore): "Cannot import multilingual text with culture 'en-SG'".
+        var originalCulture = CultureInfo.CurrentCulture;
+        var templateRoot = Path.Combine(Path.GetTempPath(), "grafcetstudio-siemens-lad-culture-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(templateRoot);
+        File.WriteAllText(Path.Combine(templateRoot, "siemens-lad.hbs"), """
+        TIA_VERSION 20
+        BLOCK_NAME Main_Culture_LAD
+
+        NETWORK n1
+        TITLE N1
+        COMMENT Network comment
+        EXPR M0.0
+        COIL REF M0.1
+        END
+        """);
+
+        try
+        {
+            CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("en-SG");
+            var payload = BuildSharedFlowStructPayload();
+            payload.TemplateRootPath = templateRoot;
+            payload.TiaVersion = 20;
+
+            var files = new SiemensDbUdtGenerator().GenerateFiles(payload)
+                .Concat(new SiemensLadDslGenerator(new SequenceResolver()).GenerateFiles(payload))
+                .ToList();
+
+            Assert.Contains(files, file => file.Path == "ST_Sq1.xml");
+            Assert.All(files, file =>
+            {
+                Assert.Contains("<Culture>en-US</Culture>", file.Content);
+                Assert.DoesNotContain("en-SG", file.Content);
+            });
+            Assert.Contains("Lang=\"en-US\"", files.First(file => file.Path == "UDT_FlowData.xml").Content);
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = originalCulture;
+            if (Directory.Exists(templateRoot)) Directory.Delete(templateRoot, true);
+        }
+    }
+
+    [Fact]
+    public void SiemensDbUdtGenerator_TextsFollowAProjectInAnotherLanguageAfterBridgeNormalize()
+    {
+        var files = new SiemensDbUdtGenerator().GenerateFiles(BuildSharedFlowStructPayload()).ToList();
+
+        Assert.NotEmpty(files);
+        foreach (var file in files)
+        {
+            var xmlPath = Path.Combine(Path.GetTempPath(), "grafcetstudio-culture-" + Guid.NewGuid().ToString("N") + ".xml");
+            File.WriteAllText(xmlPath, file.Content);
+            string? normalizedPath = null;
+            try
+            {
+                normalizedPath = SimaticMLCultureNormalizer.NormalizeFile(xmlPath, ["de-DE"], "de-DE", out var unknown);
+
+                Assert.Equal(["en-US"], unknown);
+                Assert.NotNull(normalizedPath);
+                Assert.Equal(file.Content, File.ReadAllText(xmlPath));
+                var normalized = File.ReadAllText(normalizedPath);
+                Assert.DoesNotContain("en-US", normalized);
+                Assert.Contains("<Culture>de-DE</Culture>", normalized);
+                Assert.Equal((byte)'<', File.ReadAllBytes(normalizedPath)[0]);
+                Assert.Equal(file.Content.Split('\n').Length, normalized.Split('\n').Length);
+            }
+            finally
+            {
+                File.Delete(xmlPath);
+                if (normalizedPath is not null) File.Delete(normalizedPath);
+            }
+        }
+    }
+
+    private static CodegenPayload BuildSharedFlowStructPayload()
+    {
+        var payload = BuildPayload();
+        payload.Flows[0].Name = "Sq1";
+        payload.SharedFlowStruct = new SharedFlowStructSchema
+        {
+            Enabled = true,
+            StructTypeName = "UDT_FlowData",
+            Members = new List<SharedFlowStructMember> { new() { Name = "StartCmd", Type = "BOOL", Comment = "Start command" } }
+        };
+        return payload;
     }
 
     [Fact]

@@ -220,72 +220,254 @@ function buildStepEl(s) {
 
 }
 
+// Canvas step actions, per diagram `actionDisplay` (hover always shows the full list;
+// SVG/PDF export keeps its own full one-row-per-action box):
+//  - 'packed' (default): actions with the same qualifier share a row as chips; the box
+//    never grows past the step height: at most ACT_MAX_ROWS rows, the last one
+//    becoming "+N more…" when the step has more.
+//  - 'chain': one box per action, chained to the right of the step (IEC 60848 style).
+//  - 'count': a small count badge.
+const ACT_MAX_ROWS = 3;
+const ACT_BOX_W = ACT_W;
+const ACT_CHAIN_MIN_W = 70;
+const ACT_TXT_X = 22;           // text start, right of the qualifier column
+const ACT_CHIP_GAP = 8;
+const ACT_CHIP_PAD = 3;
+const ACT_FONT = '9px "JetBrains Mono", Consolas, monospace';
+
+let _actMeasureCtx = null;
+function actTextWidth(text) {
+  if(_actMeasureCtx===null){
+    try { _actMeasureCtx = document.createElement('canvas').getContext('2d') || false; }
+    catch(e){ _actMeasureCtx = false; }
+    if(_actMeasureCtx) _actMeasureCtx.font = ACT_FONT;
+  }
+  return _actMeasureCtx ? _actMeasureCtx.measureText(text).width : text.length*5.4;
+}
+
+function actionDisplayText(act) {
+  if(actHasValue(act)) return actAssignmentText(act);
+  return act.variable||(act.address?'@'+act.address:'');
+}
+
+// Device struct paths keep the instance and the signal: CY01.Command.ctlrWokr -> CY01.ctlrWokr
+function actionShortText(act) {
+  if(actHasValue(act)) return actAssignmentText(act);
+  const v=act.variable||'';
+  if(v){
+    const parts=v.split('.');
+    return parts.length>=3 ? parts[0]+'.'+parts[parts.length-1] : v;
+  }
+  return act.address ? '@'+act.address : '—';
+}
+
+function actTruncate(text, maxW) {
+  if(actTextWidth(text)<=maxW) return text;
+  let t=text;
+  while(t.length>1 && actTextWidth(t+'…')>maxW) t=t.slice(0,-1);
+  return t+'…';
+}
+
+// -> [{qualifier, time, chips:[text], count}] : one entry per visual row.
+function packStepActionRows(acts) {
+  const groups=[], byKey=new Map();
+  acts.forEach(act=>{
+    const q=act.qualifier||'N';
+    const label=actQualifierLabel(act);
+    const time=ACT_TIME_NEEDED.has(q) && act.time ? act.time : '';
+    const key=label+'|'+time;
+    let grp=byKey.get(key);
+    if(!grp){ grp={qualifier:q, label, time, items:[]}; byKey.set(key,grp); groups.push(grp); }
+    grp.items.push(actionShortText(act));
+  });
+
+  const rows=[];
+  groups.forEach(grp=>{
+    const grpRows=[]; // first-fit: a short chip may fill a gap left in an earlier row
+    grp.items.forEach(text=>{
+      const w=actTextWidth(text)+ACT_CHIP_PAD*2;
+      const fit=grpRows.find(r=>r.used+ACT_CHIP_GAP+w<=r.avail);
+      if(fit){
+        fit.chips.push(text); fit.count++; fit.used+=ACT_CHIP_GAP+w;
+        return;
+      }
+      const first=!grpRows.length;
+      const timeW=first && grp.time ? actTextWidth(grp.time)+6 : 0;
+      const avail=ACT_BOX_W-ACT_TXT_X-4-timeW;
+      const row={qualifier:grp.qualifier, label:grp.label, time:first?grp.time:'', chips:[actTruncate(text, avail-ACT_CHIP_PAD*2)], count:1, used:Math.min(w, avail), avail};
+      grpRows.push(row);
+      rows.push(row);
+    });
+  });
+  return rows;
+}
+
+function stepActionsTooltip(acts) {
+  return acts.map(a=>{
+    const q=actQualifierLabel(a).padEnd(3,' ');
+    const t=a.time && ACT_TIME_NEEDED.has(a.qualifier) ? '  ('+a.time+')' : '';
+    return q+(actionDisplayText(a)||'—')+t;
+  }).join('\n');
+}
+
 function buildStepActionBox(g, s) {
   const acts = getStepActions(s); // [{qualifier,variable,time}]
   if(!acts.length) return;
 
-  const lineH=15, pad=6;
-  const aH=Math.max(SH, acts.length*lineH+pad*2);
+  const ag=svgE('g'); ag.setAttribute('class','s-acts');
+  const tip=svgE('title'); tip.textContent=stepActionsTooltip(acts);
+  ag.appendChild(tip);
+  g.appendChild(ag);
+
+  const diag=(project.diagrams||[]).find(d=>d.id===activeDiagramId);
+  const mode=diag && diag.actionDisplay;
+  if(mode==='count'){ buildStepActionBadge(ag, s, acts); return; }
+  if(mode==='chain'){ buildStepActionChain(ag, s, acts); return; }
+
+  let rows=packStepActionRows(acts);
+  let hidden=0;
+  if(rows.length>ACT_MAX_ROWS){
+    rows.slice(ACT_MAX_ROWS-1).forEach(r=>{ hidden+=r.count; });
+    rows=rows.slice(0,ACT_MAX_ROWS-1);
+  }
+  const rowCount=rows.length+(hidden?1:0);
+
+  const lineH=15;
+  const pad=Math.min(6,(SH-rowCount*lineH)/2);
+  const bx=s.x+SW;
   const ab=svgE('rect'); ab.setAttribute('class','s-act-box');
-  ab.setAttribute('x',s.x+SW); ab.setAttribute('y',s.y);
-  ab.setAttribute('width',ACT_W); ab.setAttribute('height',aH);
-  g.appendChild(ab);
+  ab.setAttribute('x',bx); ab.setAttribute('y',s.y);
+  ab.setAttribute('width',ACT_BOX_W); ab.setAttribute('height',SH);
+  ag.appendChild(ab);
 
   const vsep=svgE('line');
-  vsep.setAttribute('x1',s.x+SW+18);vsep.setAttribute('y1',s.y+2);
-  vsep.setAttribute('x2',s.x+SW+18);vsep.setAttribute('y2',s.y+aH-2);
+  vsep.setAttribute('x1',bx+18);vsep.setAttribute('y1',s.y+2);
+  vsep.setAttribute('x2',bx+18);vsep.setAttribute('y2',s.y+SH-2);
   vsep.setAttribute('stroke','#1e3a5a');vsep.setAttribute('stroke-width','1');
-  g.appendChild(vsep);
+  ag.appendChild(vsep);
 
-  acts.forEach((act,i)=>{
-    const y0=s.y+pad+lineH*i+lineH-4;
-    const qColor=ACT_QUAL_COLORS[act.qualifier]||'#f5a623';
+  rows.forEach((row,i)=>{
+    const top=s.y+pad+lineH*i;
+    const ty=top+lineH-5;
+    const qColor=ACT_QUAL_COLORS[row.qualifier]||'#f5a623';
     const qBg=svgE('rect');
-    qBg.setAttribute('x',s.x+SW+2);qBg.setAttribute('y',s.y+pad+lineH*i+1);
+    qBg.setAttribute('x',bx+2);qBg.setAttribute('y',top+1);
     qBg.setAttribute('width',14);qBg.setAttribute('height',lineH-3);
     qBg.setAttribute('rx','2');qBg.setAttribute('fill',qColor);qBg.setAttribute('opacity','.18');
-    g.appendChild(qBg);
+    ag.appendChild(qBg);
 
     const qt=svgE('text');
-    qt.setAttribute('x',s.x+SW+9);qt.setAttribute('y',y0-1);
+    qt.setAttribute('x',bx+9);qt.setAttribute('y',ty);
     qt.setAttribute('text-anchor','middle');qt.setAttribute('font-size','9');
     qt.setAttribute('font-family','JetBrains Mono,Consolas,monospace');qt.setAttribute('font-weight','bold');
     qt.setAttribute('fill',qColor);
-    qt.textContent=act.qualifier||'N';
-    g.appendChild(qt);
+    qt.textContent=row.label||row.qualifier;
+    ag.appendChild(qt);
 
-    const varTxt=svgE('text'); varTxt.setAttribute('class','s-act-txt');
-    varTxt.setAttribute('x',s.x+SW+22);varTxt.setAttribute('y',y0-1);
-    varTxt.setAttribute('font-size','10');
-    const vdisp=act.variable||(act.address?'@'+act.address:'');
-    varTxt.textContent=vdisp.length>14?vdisp.slice(0,13)+'...':vdisp;
-    g.appendChild(varTxt);
+    let cx=bx+ACT_TXT_X;
+    row.chips.forEach(text=>{
+      const w=actTextWidth(text)+ACT_CHIP_PAD*2;
+      if(row.chips.length>1){
+        const cb=svgE('rect'); cb.setAttribute('class','s-act-chip');
+        cb.setAttribute('x',cx);cb.setAttribute('y',top+2);
+        cb.setAttribute('width',w);cb.setAttribute('height',lineH-4);cb.setAttribute('rx','2');
+        ag.appendChild(cb);
+      }
+      const t=svgE('text'); t.setAttribute('class','s-act-txt');
+      t.setAttribute('x',cx+ACT_CHIP_PAD);t.setAttribute('y',ty);
+      t.textContent=text;
+      ag.appendChild(t);
+      cx+=w+ACT_CHIP_GAP;
+    });
 
-    if((act.qualifier==='L'||act.qualifier==='D')&&act.time){
+    if(row.time){
       const tt=svgE('text');
-      tt.setAttribute('x',s.x+SW+ACT_W-3);tt.setAttribute('y',y0-1);
+      tt.setAttribute('x',bx+ACT_BOX_W-3);tt.setAttribute('y',ty);
       tt.setAttribute('text-anchor','end');tt.setAttribute('font-size','8');
       tt.setAttribute('fill','#22d3ee');tt.setAttribute('font-family','JetBrains Mono,Consolas,monospace');
-      tt.textContent=act.time;
-      g.appendChild(tt);
+      tt.textContent=row.time;
+      ag.appendChild(tt);
     }
 
-    if(i<acts.length-1){
+    if(i<rowCount-1){
       const rl=svgE('line');
-      rl.setAttribute('x1',s.x+SW+1);rl.setAttribute('y1',s.y+pad+lineH*(i+1));
-      rl.setAttribute('x2',s.x+SW+ACT_W-1);rl.setAttribute('y2',s.y+pad+lineH*(i+1));
+      rl.setAttribute('x1',bx+1);rl.setAttribute('y1',top+lineH);
+      rl.setAttribute('x2',bx+ACT_BOX_W-1);rl.setAttribute('y2',top+lineH);
       rl.setAttribute('stroke','#1e3050');rl.setAttribute('stroke-width','0.5');
-      g.appendChild(rl);
+      ag.appendChild(rl);
     }
   });
 
-  if(aH>SH){
-    const extLine=svgE('line');
-    extLine.setAttribute('x1',s.x);extLine.setAttribute('y1',s.y+aH);
-    extLine.setAttribute('x2',s.x+SW);extLine.setAttribute('y2',s.y+aH);
-    extLine.setAttribute('stroke','#2a3a55');extLine.setAttribute('stroke-width','1');
-    g.appendChild(extLine);
+  if(hidden){
+    const more=svgE('text'); more.setAttribute('class','s-act-more');
+    more.setAttribute('x',bx+ACT_TXT_X);more.setAttribute('y',s.y+pad+lineH*rows.length+lineH-5);
+    more.textContent='+'+hidden+' more…';
+    ag.appendChild(more);
   }
+}
+
+// Chain mode: one box per action, side by side to the right of the step, each sized
+// to its full name (ACT_CHAIN_MIN_W..ACT_W); qualifier column on the left, time below the name.
+function buildStepActionChain(ag, s, acts) {
+  let bx=s.x+SW;
+  acts.forEach(act=>{
+    const q=act.qualifier||'N';
+    const name=actionDisplayText(act)||'—';
+    const time=ACT_TIME_NEEDED.has(q) && act.time ? act.time : '';
+    const textW=Math.max(actTextWidth(name), time?actTextWidth(time):0);
+    const w=Math.round(Math.min(ACT_W, Math.max(ACT_CHAIN_MIN_W, ACT_TXT_X+textW+8)));
+
+    const ab=svgE('rect'); ab.setAttribute('class','s-act-box');
+    ab.setAttribute('x',bx); ab.setAttribute('y',s.y);
+    ab.setAttribute('width',w); ab.setAttribute('height',SH);
+    ag.appendChild(ab);
+
+    const qColor=ACT_QUAL_COLORS[q]||'#f5a623';
+    const qBg=svgE('rect');
+    qBg.setAttribute('x',bx+2);qBg.setAttribute('y',s.y+2);
+    qBg.setAttribute('width',14);qBg.setAttribute('height',SH-4);
+    qBg.setAttribute('rx','2');qBg.setAttribute('fill',qColor);qBg.setAttribute('opacity','.18');
+    ag.appendChild(qBg);
+
+    const qt=svgE('text');
+    qt.setAttribute('x',bx+9);qt.setAttribute('y',s.y+SH/2+3);
+    qt.setAttribute('text-anchor','middle');qt.setAttribute('font-size','9');
+    qt.setAttribute('font-family','JetBrains Mono,Consolas,monospace');qt.setAttribute('font-weight','bold');
+    qt.setAttribute('fill',qColor);
+    qt.textContent=actQualifierLabel(act);
+    ag.appendChild(qt);
+
+    const nt=svgE('text'); nt.setAttribute('class','s-act-txt');
+    nt.setAttribute('x',bx+ACT_TXT_X);nt.setAttribute('y',time?s.y+SH/2-1:s.y+SH/2+3);
+    nt.textContent=actTruncate(name, w-ACT_TXT_X-6);
+    ag.appendChild(nt);
+
+    if(time){
+      const tt=svgE('text');
+      tt.setAttribute('x',bx+ACT_TXT_X);tt.setAttribute('y',s.y+SH/2+11);
+      tt.setAttribute('font-size','8');
+      tt.setAttribute('fill','#22d3ee');tt.setAttribute('font-family','JetBrains Mono,Consolas,monospace');
+      tt.textContent=time;
+      ag.appendChild(tt);
+    }
+    bx+=w;
+  });
+}
+
+// Count mode (per diagram): a small count badge next to the step instead of the list.
+function buildStepActionBadge(ag, s, acts) {
+  const label=acts.length+(acts.length===1?' action':' actions');
+  const h=SH, w=label.length*6+16;
+  const x=s.x+SW, y=s.y+(SH-h)/2;
+  const bb=svgE('rect'); bb.setAttribute('class','s-act-box');
+  bb.setAttribute('x',x); bb.setAttribute('y',y);
+  bb.setAttribute('width',w); bb.setAttribute('height',h); bb.setAttribute('rx','2');
+  ag.appendChild(bb);
+  const bt=svgE('text'); bt.setAttribute('class','s-act-txt');
+  bt.setAttribute('x',x+w/2); bt.setAttribute('y',y+h/2+3.5);
+  bt.setAttribute('text-anchor','middle'); bt.setAttribute('font-size','10');
+  bt.textContent=label;
+  ag.appendChild(bt);
 }
 
 function buildTransEl(t) {

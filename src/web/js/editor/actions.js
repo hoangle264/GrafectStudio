@@ -11,6 +11,54 @@ const ACT_QUAL_COLORS = {
 };
 const ACT_TIME_NEEDED = new Set(['L','D','SD','DS','SL']);
 
+// ═══════════════════════════════════════════════════════════
+//  ASSIGNMENT ACTIONS — "State := 5"
+//  IEC 60848 stored actions: P = on activation (↑), P0 = on deactivation (↓).
+//  IEC 61131-3: N = assigned every scan while the step is active.
+// ═══════════════════════════════════════════════════════════
+const ACT_ASSIGN_QUALIFIERS = new Set(['N','P','P0']);
+const ACT_ASSIGN_RE = /^\s*([^:=\s][^:=]*?)\s*:=\s*(.*?)\s*;?\s*$/;
+
+// "State := 5" -> {target:'State', value:'5'}; null when the text is not an assignment.
+function parseActAssignment(text) {
+  const m = ACT_ASSIGN_RE.exec(String(text||''));
+  return m ? { target: m[1], value: m[2] } : null;
+}
+
+function actHasValue(act) {
+  return !!act && act.value != null && String(act.value).trim() !== '';
+}
+
+function actAssignmentText(act) {
+  return (act.variable || (act.address ? '@'+act.address : '')) + ' := ' + String(act.value).trim();
+}
+
+// Qualifier column label: assignments on activation/deactivation use the IEC 60848 arrows.
+function actQualifierLabel(act) {
+  const q = act.qualifier || 'N';
+  if(actHasValue(act)){
+    if(q === 'P') return '↑';
+    if(q === 'P0') return '↓';
+  }
+  return q;
+}
+
+// Returns a problem description for an assignment action, or '' when it is fine.
+function actAssignmentIssue(act) {
+  if(!actHasValue(act)) return '';
+  const q = act.qualifier || 'N';
+  const target = String(act.variable || act.address || '').trim();
+  if(!target) return 'Assignment has no target variable.';
+  if(!ACT_ASSIGN_QUALIFIERS.has(q))
+    return `Qualifier ${q} cannot assign a value. Use P (on activation), P0 (on deactivation) or N (every scan).`;
+  if(q === 'N'){
+    const esc = target.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    if(new RegExp('(^|[^A-Za-z0-9_.])' + esc + '($|[^A-Za-z0-9_])').test(String(act.value)))
+      return `N runs every scan, so "${target} := ${String(act.value).trim()}" changes ${target} on every scan. Use P to assign once on activation.`;
+  }
+  return '';
+}
+
 // Get actions as [{qualifier,variable,address,time}] array.
 function getStepActions(s) {
   if(!s) return [];
@@ -127,11 +175,11 @@ function makeActRow(act, idx, stepId) {
   });
   row.appendChild(qSel);
 
-  // Variable input with datalist
+  // Variable input with datalist; "Var := value" makes an assignment action
   const vInp = document.createElement('input');
   vInp.type='text'; vInp.className='act-var';
-  vInp.value = act.variable || act.address || '';
-  vInp.placeholder = 'variable / address';
+  vInp.value = actHasValue(act) ? actAssignmentText(act) : (act.variable || act.address || '');
+  vInp.placeholder = 'variable / address / Var := value';
   vInp.setAttribute('list','var-datalist');
   vInp.setAttribute('autocomplete','off');
   vInp.addEventListener('input', ()=>saveActRow(stepId));
@@ -157,7 +205,14 @@ function makeActRow(act, idx, stepId) {
 
   // Attach refs for saveActRow
   row._qSel=qSel; row._vInp=vInp; row._timeInp=timeInp;
+  markActRowIssue(row, act);
   return row;
+}
+
+function markActRowIssue(row, act) {
+  const issue = actAssignmentIssue(act);
+  row.classList.toggle('act-invalid', !!issue);
+  if(row._vInp) row._vInp.title = issue || (actHasValue(act) ? 'Assignment: ' + actAssignmentText(act) : '');
 }
 
 function saveActRow(stepId) {
@@ -165,20 +220,25 @@ function saveActRow(stepId) {
   if(!s) return;
   const rows = document.querySelectorAll('#act-list .act-row');
   const acts = [];
+  const vars=getVars();
   rows.forEach(row=>{
     const q=row._qSel?.value||'N';
-    const v=row._vInp?.value||'';
+    const text=row._vInp?.value||'';
     const t=row._timeInp?.value||'';
+    const assign=parseActAssignment(text);
+    const v=assign ? assign.target : text;
     // Resolve address: check if v is a label or address from var table
-    const vars=getVars();
     const byLabel=vars.find(x=>x.label&&x.label===v);
     const byAddr=vars.find(x=>x.address&&x.address===v);
-    acts.push({
+    const act={
       qualifier:q,
       variable: byLabel?byLabel.label : byAddr?byAddr.label||v : v,
       address:  byLabel?byLabel.address : byAddr?byAddr.address : '',
       time:     t
-    });
+    };
+    if(assign) act.value=assign.value;
+    markActRowIssue(row, act);
+    acts.push(act);
   });
   s.actions = acts;
   afterChange();

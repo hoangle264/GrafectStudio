@@ -47,6 +47,7 @@ function makeDevicesSection(): HTMLElement {
     ${treeIcon('structure','structure')}
     <span class="tree-dev-title">Structure</span>
     <span class="tree-dev-count">${totalTypes}</span>
+    <button class="tree-dev-add-btn" onclick="addStructFolder();event.stopPropagation()" title="Add folder">${treeIcon('folder','unit')}</button>
     <button class="tree-dev-add-btn" onclick="openDeviceTypeModal(null);event.stopPropagation()" title="Add Struct Data">+</button>`;
 
   const body = document.createElement('div');
@@ -73,11 +74,33 @@ const SYSTEM_STRUCT_HINTS: Record<string, string> = {
 };
 const FLOW_STRUCT_HINT = 'Shared struct for every flow. Creates ST_<FlowName> automatically.';
 
-function makeDevGroupLabel(text: string): HTMLElement {
-  const e = document.createElement('div');
-  e.className = 'tree-dev-group';
-  e.textContent = text;
-  return e;
+// Collapsible "System" / "User" groups; open state is a per-viewer UI preference.
+function devGroupOpen(key: string): boolean {
+  return localStorage.getItem('gf2-struct-group-open-' + key) !== '0';
+}
+function devSetGroupOpen(key: string, open: boolean): void {
+  localStorage.setItem('gf2-struct-group-open-' + key, open ? '1' : '0');
+}
+
+/** Appends a group label + body to container and returns the body to fill. */
+function makeDevGroup(container: HTMLElement, text: string, key: string, count: number): { label: HTMLElement; body: HTMLElement } {
+  const isOpen = devGroupOpen(key);
+  const label = document.createElement('div');
+  label.className = 'tree-dev-group';
+  label.innerHTML = `
+    <span class="tree-dev-toggle ${isOpen?'':'closed'}">${treeIcon('chevron')}</span>
+    <span class="tree-dev-group-name">${esc2(text)}</span>
+    <span class="tree-dev-group-count">${count}</span>`;
+  const body = document.createElement('div');
+  body.className = 'tree-dev-group-body' + (isOpen ? '' : ' hidden');
+  label.addEventListener('click', () => {
+    const hidden = body.classList.toggle('hidden');
+    label.querySelector('.tree-dev-toggle')?.classList.toggle('closed', hidden);
+    devSetGroupOpen(key, !hidden);
+  });
+  container.appendChild(label);
+  container.appendChild(body);
+  return { label, body };
 }
 
 function renderDevicesList(container?: HTMLElement | null): void {
@@ -86,23 +109,166 @@ function renderDevicesList(container?: HTMLElement | null): void {
   container.innerHTML = '';
   const devs = project.devices||[];
 
-  container.appendChild(makeDevGroupLabel('System'));
+  const system = makeDevGroup(container, 'System', 'system', Object.keys(SYSTEM_STRUCT_HINTS).length + 1);
   Object.keys(SYSTEM_STRUCT_HINTS).forEach(name => {
     const dev = devs.find(d => d.name === name);
-    container!.appendChild(dev ? makeDevTypeRow(dev, SYSTEM_STRUCT_HINTS[name]) : makeMissingSystemStructRow(name));
+    system.body.appendChild(dev ? makeDevTypeRow(dev, SYSTEM_STRUCT_HINTS[name]) : makeMissingSystemStructRow(name));
   });
-  container.appendChild(makeFlowStructRow());
+  system.body.appendChild(makeFlowStructRow());
 
-  container.appendChild(makeDevGroupLabel('User'));
   const userDevs = devs.filter(d => !treeGetApi().isSystemStruct(d.name));
-  if(!userDevs.length){
+  const user = makeDevGroup(container, 'User', 'user', userDevs.length);
+  // Dropping a struct on the "User" label takes it out of its folder.
+  devMakeStructDropTarget(user.label, '');
+  // Folders first, then structs at the root. A folderId that no longer exists counts as root.
+  const folders = devStructFolders();
+  const folderIds = new Set(folders.map(f => f.id));
+  folders.forEach(f => user.body.appendChild(makeStructFolderItem(f, userDevs.filter(d => d.folderId === f.id))));
+  const rootDevs = userDevs.filter(d => !d.folderId || !folderIds.has(d.folderId));
+  if(!rootDevs.length && !folders.length){
     const e=document.createElement('div');
     e.className='tree-dev-empty';
     e.textContent='no struct data defined';
-    container.appendChild(e);
+    user.body.appendChild(e);
     return;
   }
-  userDevs.forEach(dev => container!.appendChild(makeDevTypeRow(dev)));
+  rootDevs.forEach(dev => user.body.appendChild(makeDevTypeRow(dev)));
+}
+
+// -- Struct folders (one level under User; tree organization only, code generation ignores them) --
+type DevStructFolder = GrafcetStudioProject.StructFolder;
+const DEV_DRAG_MIME = 'application/x-grafcet-struct';
+
+function devStructFolders(): DevStructFolder[] {
+  return project.structFolders || [];
+}
+
+function makeStructFolderItem(f: DevStructFolder, devs: DevDeviceType[]): HTMLElement {
+  const wrap = document.createElement('div');
+  wrap.className = 'tree-dev-folder';
+  const isOpen = f.open !== false;
+  const head = document.createElement('div');
+  head.className = 'tree-dev-type-head tree-dev-folder-head';
+  head.innerHTML = `
+    <span class="tree-dev-toggle ${isOpen?'':'closed'}">${treeIcon('chevron')}</span>
+    ${treeIcon('folder','unit')}
+    <span class="tree-dev-type-name">${esc2(f.name)}</span>
+    <span class="tree-dev-type-meta">${devs.length}</span>
+    <div class="tree-dev-type-acts">
+      <button class="tree-dev-btn" onclick="openDeviceTypeModal(null,'${f.id}');event.stopPropagation()" title="Add struct data in this folder">+</button>
+      <button class="tree-dev-btn" onclick="renameStructFolder('${f.id}');event.stopPropagation()" title="Rename">✎</button>
+      <button class="tree-dev-btn del" onclick="removeStructFolder('${f.id}',event)" title="Delete folder (structs move to User)">✕</button>
+    </div>`;
+  head.addEventListener('click', () => toggleStructFolderOpen(f.id));
+  devMakeStructDropTarget(head, f.id);
+  const children = document.createElement('div');
+  children.className = 'tree-dev-folder-children' + (isOpen ? '' : ' hidden');
+  if (!devs.length) {
+    const e = document.createElement('div');
+    e.className = 'tree-dev-empty';
+    e.textContent = 'empty';
+    children.appendChild(e);
+  } else {
+    devs.forEach(d => children.appendChild(makeDevTypeRow(d)));
+  }
+  wrap.appendChild(head); wrap.appendChild(children);
+  return wrap;
+}
+
+/** Makes a row accept dropped user structs; folderId '' means the User root. */
+function devMakeStructDropTarget(el: HTMLElement, folderId: string): void {
+  const accepts = (e: DragEvent) => !!e.dataTransfer && Array.from(e.dataTransfer.types).indexOf(DEV_DRAG_MIME) >= 0;
+  el.addEventListener('dragover', e => {
+    if (!accepts(e)) return;
+    e.preventDefault();
+    if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
+    el.classList.add('drop-target');
+  });
+  el.addEventListener('dragleave', () => el.classList.remove('drop-target'));
+  el.addEventListener('drop', e => {
+    el.classList.remove('drop-target');
+    if (!accepts(e)) return;
+    e.preventDefault();
+    moveStructToFolder(e.dataTransfer!.getData(DEV_DRAG_MIME), folderId);
+  });
+}
+
+function moveStructToFolder(devId: string, folderId: string): void {
+  const dev = (project.devices || []).find(d => d.id === devId);
+  if (!dev || treeGetApi().isSystemStruct(dev.name)) return;
+  const folder = folderId ? devStructFolders().find(f => f.id === folderId) : undefined;
+  if (folderId && !folder) return;
+  if ((dev.folderId || '') === folderId) return;
+  runUndoableProjectChange('Moved "' + dev.name + '" to ' + (folder ? folder.name : 'User'), () => {
+    if (folder) { dev.folderId = folder.id; folder.open = true; } else delete dev.folderId;
+    devSetGroupOpen('user', true);
+    saveProject(); renderTree();
+  });
+}
+
+// Folder names go through the shared name modal (#modal-unit); confirmUnit() hands 'structFolder:*' modes back here.
+function addStructFolder(): void {
+  unitModalMode = 'structFolder:add';
+  document.getElementById('modal-unit-title')!.textContent = 'ADD STRUCT FOLDER';
+  const used = new Set(devStructFolders().map(f => f.name.toLowerCase()));
+  let n = devStructFolders().length + 1;
+  while (used.has(('Folder' + n).toLowerCase())) n++;
+  (document.getElementById('modal-unit-name') as HTMLInputElement).value = 'Folder' + n;
+  showModal('modal-unit');
+  setTimeout(() => (document.getElementById('modal-unit-name') as HTMLInputElement).select(), 60);
+}
+
+function renameStructFolder(folderId: string): void {
+  const f = devStructFolders().find(x => x.id === folderId);
+  if (!f) return;
+  unitModalMode = 'structFolder:rename:' + folderId;
+  document.getElementById('modal-unit-title')!.textContent = 'RENAME STRUCT FOLDER';
+  (document.getElementById('modal-unit-name') as HTMLInputElement).value = f.name;
+  showModal('modal-unit');
+}
+
+/** Applies the name modal for a 'structFolder:*' mode. Returns false to keep the modal open. */
+function confirmStructFolderName(mode: string, name: string): boolean {
+  const folders = devStructFolders();
+  const parts = mode.split(':');
+  const renameId = parts[1] === 'rename' ? parts[2] : '';
+  if (folders.some(f => f.id !== renameId && f.name.toLowerCase() === name.toLowerCase())) {
+    notifyError('Folder "' + name + '" already exists in Structure.');
+    return false;
+  }
+  if (renameId) {
+    const f = folders.find(x => x.id === renameId);
+    if (!f) return true;
+    f.name = name;
+  } else {
+    project.structFolders = folders.concat([{ id: 'sfld-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6), name, open: true }]);
+    localStorage.setItem('gf2-devices-open', '1');
+    devSetGroupOpen('user', true);
+    toast('Folder added: ' + name);
+  }
+  saveProject(); renderTree();
+  return true;
+}
+
+async function removeStructFolder(folderId: string, e?: Event): Promise<void> {
+  if (e) e.stopPropagation();
+  const f = devStructFolders().find(x => x.id === folderId);
+  if (!f) return;
+  const inside = (project.devices || []).filter(d => d.folderId === folderId);
+  const detail = inside.length ? ` ${inside.length} struct(s) move to User.` : '';
+  if (!(await confirmDialog('Delete folder', `Delete folder "${f.name}"?${detail}`, 'Delete', true))) return;
+  runUndoableProjectChange(`Deleted folder "${f.name}"`, () => {
+    inside.forEach(d => { delete d.folderId; });
+    project.structFolders = devStructFolders().filter(x => x.id !== folderId);
+    saveProject(); renderTree();
+  });
+}
+
+function toggleStructFolderOpen(folderId: string): void {
+  const f = devStructFolders().find(x => x.id === folderId);
+  if (!f) return;
+  f.open = f.open === false;
+  saveProject(); renderTree();
 }
 
 function makeMissingSystemStructRow(name: string): HTMLElement {
@@ -161,8 +327,9 @@ function makeDevTypeRow(dev: DevDeviceType, systemHint?: string): HTMLElement {
   const head = document.createElement('div');
   head.className = 'tree-dev-type-head';
   if (systemHint) head.title = systemHint;
+  // No chevron: a struct row opens its tab on click and never expands in the tree.
   head.innerHTML = `
-    <span class="tree-dev-toggle ${isOpen?'':'closed'}">${treeIcon('chevron')}</span>
+    <span class="tree-dev-toggle"></span>
     <span class="tree-dev-dot"></span>
     <span class="tree-dev-type-name">${esc2(dev.name)}</span>
     ${systemHint
@@ -205,7 +372,16 @@ function makeDevTypeRow(dev: DevDeviceType, systemHint?: string): HTMLElement {
     if(typeof openStructTab === 'function') openStructTab(dev.id);
     else openDeviceTypeModal(dev.id);
   });
-
+  // User structs can be dragged onto a folder row (or the User label) to regroup them.
+  if (!systemHint) {
+    head.draggable = true;
+    head.addEventListener('dragstart', e => {
+      e.dataTransfer?.setData(DEV_DRAG_MIME, dev.id);
+      if (e.dataTransfer) e.dataTransfer.effectAllowed = 'move';
+      head.classList.add('dragging');
+    });
+    head.addEventListener('dragend', () => head.classList.remove('dragging'));
+  }
 
   wrap.appendChild(head); wrap.appendChild(children);
   return wrap;
@@ -336,9 +512,22 @@ function plcPingTest(): void {
 // -- Device type modal -------------------------------------
 let _devModalDevId: string | null = null;
 
-function openDeviceTypeModal(devId: string | null): void {
+function openDeviceTypeModal(devId: string | null, folderId?: string): void {
   _devModalDevId=devId;
   const dev=devId?(project.devices||[]).find(d=>d.id===devId):null;
+
+  // Folder picker: only when folders exist and this is not a system struct.
+  const folders = devStructFolders();
+  const selFolderId = dev ? (dev.folderId || '') : (folderId || '');
+  const folderField = folders.length && !(dev && treeGetApi().isSystemStruct(dev.name))
+    ? `<div class="dlg-col-fixed">
+          <div class="dev-field-lbl">Folder</div>
+          <select id="dev-modal-folder" class="dlg-input">
+            <option value="">- none -</option>
+            ${folders.map(f => `<option value="${f.id}" ${selFolderId===f.id?'selected':''}>${esc2(f.name)}</option>`).join('')}
+          </select>
+        </div>`
+    : '';
 
   let el=document.getElementById('modal-device-type');
   if(el) el.remove();
@@ -367,6 +556,7 @@ function openDeviceTypeModal(devId: string | null): void {
             ${typeOptions}
           </select>
         </div>
+        ${folderField}
       </div>
       <div class="dlg-section-bar">
         <span class="dlg-section-title">Signals</span>
@@ -491,6 +681,12 @@ function confirmDeviceType(): void {
     signals
   });
   if (!result.ok) { notifyError(result.message || 'Unable to save struct data.'); return; }
+  const folderSel = document.getElementById('dev-modal-folder') as HTMLSelectElement | null;
+  if (folderSel && result.value) {
+    const fid = folderSel.value;
+    if (fid && !treeGetApi().isSystemStruct(result.value.name) && devStructFolders().some(f => f.id === fid)) result.value.folderId = fid;
+    else delete result.value.folderId;
+  }
   saveProject(); renderTree();
   closeModal('modal-device-type');
   toast('Struct Data: '+name);
@@ -556,12 +752,16 @@ function handleStructImport(event: Event): void {
       if (!project.devices) project.devices = [];
       const existingIdx = project.devices.findIndex(d => d.name === incoming.name);
       if (existingIdx >= 0) {
-        // Same name → replace, keep existing id
-        const keepId = project.devices[existingIdx].id;
-        project.devices[existingIdx] = { ...incoming, id: keepId };
+        // Same name → replace, keep existing id and tree folder
+        const prev = project.devices[existingIdx];
+        const next = { ...incoming, id: prev.id };
+        if (prev.folderId) next.folderId = prev.folderId; else delete next.folderId;
+        project.devices[existingIdx] = next;
       } else {
-        // New name → add
-        project.devices.push({ ...incoming, id: 'dev-' + Date.now() });
+        // New name → add; a folderId from another project means nothing here
+        const next = { ...incoming, id: 'dev-' + Date.now() };
+        if (!devStructFolders().some(f => f.id === next.folderId)) delete next.folderId;
+        project.devices.push(next);
       }
       saveProject();
       renderTree();
