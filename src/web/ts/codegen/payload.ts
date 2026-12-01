@@ -242,25 +242,31 @@ namespace GrafcetStudioCodegenPayload {
     });
   }
 
-  export function validateUnitAddressConfig(context: PayloadContext, unitDiagrams: DiagramMeta[]): void {
+  // reservedDiagrams: flows excluded from codegen. They are not generated, so their content is not
+  // validated, but they keep their step addresses: a generated flow may not reuse them.
+  export function validateUnitAddressConfig(context: PayloadContext, unitDiagrams: DiagramMeta[], reservedDiagrams: DiagramMeta[] = []): void {
     const boolFlows: BoolFlowRange[] = [];
     const usedWords = new Map<string, string>();
-    (unitDiagrams || []).forEach(function(diagram) {
+    const reservedIds = new Set((reservedDiagrams || []).map(diagram => diagram.id));
+    const label = (diagram: DiagramMeta): string =>
+      (diagram.name || diagram.id) + (reservedIds.has(diagram.id) ? ' (excluded from codegen)' : '');
+    (unitDiagrams || []).concat(reservedDiagrams || []).forEach(function(diagram) {
       if (context.ensureFlowAddressConfig) context.ensureFlowAddressConfig(diagram, true);
       const data = context.loadDiagramData(diagram.id);
       const steps = ((data && data.state && data.state.steps) || []);
-      validateStepNumbers(steps, diagram.name || diagram.id);
+      const reserved = reservedIds.has(diagram.id);
+      if (!reserved) validateStepNumbers(steps, diagram.name || diagram.id);
 
       if (diagram.addressMode === 'numeric') {
-        validateNumericFlow(diagram, data && data.state);
+        if (!reserved) validateNumericFlow(diagram, data && data.state);
         const key = resolveStepVar(diagram).toUpperCase();
-        if (usedWords.has(key)) throw new Error('Step register ' + key + ' is used by both "' + usedWords.get(key) + '" and "' + (diagram.name || diagram.id) + '".');
-        usedWords.set(key, diagram.name || diagram.id);
+        if (usedWords.has(key)) throw new Error('Step register ' + key + ' is used by both "' + usedWords.get(key) + '" and "' + label(diagram) + '".');
+        usedWords.set(key, label(diagram));
         return;
       }
 
       if (diagram.addressMode === 'word') {
-        if (steps.some(step => Number(step.number) > 32)) {
+        if (!reserved && steps.some(step => Number(step.number) > 32)) {
           throw new Error('Flow "' + (diagram.name || diagram.id) + '" uses word mode but has step.number > 32.');
         }
         const maxStepNumber = steps.reduce((max, step) => Math.max(max, Number(step.number) || 0), 0);
@@ -276,8 +282,8 @@ namespace GrafcetStudioCodegenPayload {
             const key = (entry.tag
               ? (offset > 0 ? entry.tag + '_' + offset : entry.tag)
               : formatWordAddress(entry.word, offset)).toUpperCase();
-            if (usedWords.has(key)) throw new Error('Word address ' + key + ' is used by both "' + usedWords.get(key) + '" and "' + (diagram.name || diagram.id) + '".');
-            usedWords.set(key, diagram.name || diagram.id);
+            if (usedWords.has(key)) throw new Error('Word address ' + key + ' is used by both "' + usedWords.get(key) + '" and "' + label(diagram) + '".');
+            usedWords.set(key, label(diagram));
           }
         });
         return;
@@ -286,10 +292,10 @@ namespace GrafcetStudioCodegenPayload {
       const range = getFlowAddressRange(diagram, steps);
       boolFlows.forEach(function(existing) {
         if (range && existing.range && range.start <= existing.range.end && existing.range.start <= range.end) {
-          throw new Error('MR range overlap between "' + existing.name + '" and "' + (diagram.name || diagram.id) + '".');
+          throw new Error('MR range overlap between "' + existing.name + '" and "' + label(diagram) + '".');
         }
       });
-      boolFlows.push({ name: diagram.name || diagram.id, range });
+      boolFlows.push({ name: label(diagram), range });
     });
   }
 
@@ -618,6 +624,40 @@ namespace GrafcetStudioCodegenPayload {
     };
   }
 
+  export function isExcludedFromCodegen(diagram: DiagramMeta | null | undefined): boolean {
+    return !!diagram && diagram.excludeFromCodegen === true;
+  }
+
+  function unitDisplayName(context: PayloadContext, unitId: string): string {
+    if (!unitId || unitId === '__none__') return 'No unit';
+    const unit = (context.project.units || []).find(item => item.id === unitId);
+    return unit ? (unit.name || unit.id) : unitId;
+  }
+
+  // A unit whose flows are all excluded has nothing to generate.
+  function assertUnitHasGeneratedFlows(context: PayloadContext, unitId: string, unitDiagrams: DiagramMeta[]): void {
+    if (unitDiagrams.length && unitDiagrams.every(isExcludedFromCodegen)) {
+      throw new Error('Unit "' + unitDisplayName(context, unitId) + '" has no flow to generate: every flow is excluded from codegen.');
+    }
+  }
+
+  // A generated flow (a Macro or an orchestrator) may not call a flow that is excluded from codegen:
+  // the macro step would point at a flow the generator never sees.
+  function assertNoCallsToExcludedFlows(context: PayloadContext, generatedDiagrams: DiagramMeta[]): void {
+    const byId = new Map((context.project.diagrams || []).map(diagram => [diagram.id, diagram] as [string, DiagramMeta]));
+    generatedDiagrams.forEach(diagram => {
+      const data = context.loadDiagramData(diagram.id);
+      ((data && data.state && data.state.steps) || []).forEach(step => {
+        if (step.kind !== 'macro' || !step.macroFlowId) return;
+        const target = byId.get(step.macroFlowId);
+        if (!isExcludedFromCodegen(target)) return;
+        const caller = (diagram.category === 'orchestrator' ? 'Orchestrator flow "' : 'Flow "') + (diagram.name || diagram.id) + '"';
+        const stepName = 'S' + (step.number != null ? step.number : step.id);
+        throw new Error(caller + ' (' + stepName + ') calls flow "' + (target!.name || target!.id) + '", which is excluded from codegen.');
+      });
+    });
+  }
+
   // Keeps only the picked diagrams, plus every MacroStep flow they call: the generator rejects a
   // macro step whose target flow is missing from the payload.
   function filterUnitDiagrams(context: PayloadContext, unitDiagrams: DiagramMeta[], diagramIds: string[]): DiagramMeta[] {
@@ -644,9 +684,13 @@ namespace GrafcetStudioCodegenPayload {
     const allUnitDiagrams = (context.project.diagrams || []).filter(diagram =>
       unitId === '__none__' ? !diagram.unitId : diagram.unitId === unitId
     );
-    const unitDiagrams = diagramIds ? filterUnitDiagrams(context, allUnitDiagrams, diagramIds) : allUnitDiagrams;
+    assertUnitHasGeneratedFlows(context, unitId, allUnitDiagrams);
+    const generatedDiagrams = allUnitDiagrams.filter(diagram => !isExcludedFromCodegen(diagram));
+    const excludedDiagrams = allUnitDiagrams.filter(isExcludedFromCodegen);
+    const unitDiagrams = diagramIds ? filterUnitDiagrams(context, generatedDiagrams, diagramIds) : generatedDiagrams;
     if (diagramIds && !unitDiagrams.length) throw new Error('No diagram selected for this unit.');
-    validateUnitAddressConfig(context, unitDiagrams);
+    assertNoCallsToExcludedFlows(context, unitDiagrams);
+    validateUnitAddressConfig(context, unitDiagrams, excludedDiagrams);
 
     const flowResults = unitDiagrams.map(diagram => buildCSharpFlow(context, diagram.id, platform));
     const unit = {
@@ -669,11 +713,19 @@ namespace GrafcetStudioCodegenPayload {
       flowsByUnit.set(key, list);
     });
 
+    flowsByUnit.forEach((unitDiagrams, unitId) => assertUnitHasGeneratedFlows(context, unitId, unitDiagrams));
+
+    const generatedDiagrams = allDiagrams.filter(diagram => !isExcludedFromCodegen(diagram));
+    assertNoCallsToExcludedFlows(context, generatedDiagrams);
     flowsByUnit.forEach(unitDiagrams => {
-      validateUnitAddressConfig(context, unitDiagrams);
+      validateUnitAddressConfig(
+        context,
+        unitDiagrams.filter(diagram => !isExcludedFromCodegen(diagram)),
+        unitDiagrams.filter(isExcludedFromCodegen)
+      );
     });
 
-    const flowResults = allDiagrams.map(diagram => buildCSharpFlow(context, diagram.id, platform));
+    const flowResults = generatedDiagrams.map(diagram => buildCSharpFlow(context, diagram.id, platform));
     return buildCSharpPayloadCore(context, platform, null, flowResults);
   }
 
@@ -692,7 +744,8 @@ namespace GrafcetStudioCodegenPayload {
     buildCSharpFlow(context: PayloadContext, diagramId: string, platform?: string): FlowBuildResult;
     buildCSharpUnitPayload(context: PayloadContext, platform: string, unitId: string, diagramIds?: string[]): CodegenPayload;
     buildCSharpProjectPayload(context: PayloadContext, platform: string): CodegenPayload;
-    validateUnitAddressConfig(context: PayloadContext, unitDiagrams: DiagramMeta[]): void;
+    validateUnitAddressConfig(context: PayloadContext, unitDiagrams: DiagramMeta[], reservedDiagrams?: DiagramMeta[]): void;
+    isExcludedFromCodegen(diagram: DiagramMeta | null | undefined): boolean;
     resolveStepAddress(step: Step, flow: DiagramMeta, platform?: string): ResolvedStepAddress;
     resolveStepValue(step: Step): number;
   }
@@ -703,6 +756,7 @@ namespace GrafcetStudioCodegenPayload {
     buildCSharpUnitPayload,
     buildCSharpProjectPayload,
     validateUnitAddressConfig,
+    isExcludedFromCodegen,
     resolveStepAddress,
     resolveStepValue
   };
