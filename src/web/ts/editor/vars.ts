@@ -114,7 +114,19 @@ namespace GrafcetStudioVars {
     return devSigs.map(function(sig) { return Object.assign({}, sig, { path: unitPaths[sig.id] || sig.path || sig.id }); });
   }
 
-  export function gvtGetSigList(context: VarsContext, variable: ProjectVariable): DeviceSignal[] {
+  /**
+   * Signals of a variable's type. Pass the same `cache` across one render/scan so each type is expanded once;
+   * the cached arrays are shared, so callers must not mutate them.
+   */
+  export function gvtGetSigList(context: VarsContext, variable: ProjectVariable, cache?: Map<string, DeviceSignal[]>): DeviceSignal[] {
+    if (!cache) return computeSigList(context, variable);
+    const key = variable.format || '';
+    let hit = cache.get(key);
+    if (!hit) { hit = computeSigList(context, variable); cache.set(key, hit); }
+    return hit;
+  }
+
+  function computeSigList(context: VarsContext, variable: ProjectVariable): DeviceSignal[] {
     const devType = (context.project.devices || []).find(device => device.name === (variable.format || ''));
     const devSigs = devType ? (devType.signals || []) : [];
     if (variable.format === 'Cylinder' && !devSigs.length) return CYL_SIGNALS;
@@ -177,7 +189,7 @@ namespace GrafcetStudioVars {
     gvtGetUnitAddr(cfg: UnitConfig | null | undefined, path: string): string;
     gvtSetUnitAddr(cfg: UnitConfig, path: string, value: string): void;
     gvtGetUnitSigList(context: VarsContext): DeviceSignal[];
-    gvtGetSigList(context: VarsContext, variable: ProjectVariable): DeviceSignal[];
+    gvtGetSigList(context: VarsContext, variable: ProjectVariable, cache?: Map<string, DeviceSignal[]>): DeviceSignal[];
     gvtGetExcelSignalAddress(variable: ProjectVariable | null | undefined, sig: DeviceSignal | null | undefined): string;
     getVars(context: VarsContext): ProjectVariable[];
     gvtResolveEntry(context: VarsContext, source: string, key: string | number): ResolveEntryResult;

@@ -22,10 +22,6 @@ function ioAutoMatchEntries(): void {
   ioGetApi().ioAutoMatchEntries(ioGetContext());
   saveProject();
 }
-function ioBuildCandidateOptions(direction: string): string[] {
-  return ioGetApi().ioBuildCandidateOptions(ioGetContext(), direction);
-}
-
 function ioResolveVariableAddressTarget(appVariable: string): IuiAddressTarget | null {
   const target = ioGetApi().ioResolveVariableAddressTarget(ioGetContext(), appVariable);
   if (!target) return null;
@@ -73,26 +69,54 @@ function renderIOMappingTable(filter?: string): void {
     if (eff === 'Unmatched') return e.status === 'unmatched';
     return true;
   });
-  tbody.innerHTML = '';
   if (!rows.length) {
     tbody.innerHTML = '<tr><td colspan="8" class="vt-empty">No IO mapping rows</td></tr>';
     return;
   }
+  // Collect variables and index them once per render; per-row scans made large projects take seconds.
+  const api = ioGetApi();
+  const context = ioGetContext();
+  const candidates = api.ioCollectCandidateVariables(context);
+  const resolveAddress = api.ioCreateAddressResolver(context);
+  ioOptionsHtmlByDirection = Object.create(null);
+  const html: string[] = [];
   rows.forEach(function (p) {
     const e: IuiIOMappingEntry = byId[p.id] || { physicalIOId: p.id, appVariable: '', status: 'unmatched', matchScore: 0 };
-    const tr = document.createElement('tr');
-    const opts = ioBuildCandidateOptions(p.direction);
-    const mappedAddress = ioResolveVariableAddressTarget(e.appVariable)?.get() || '';
-    const manualCell = e.status === 'unmatched'
-      ? '<select id="iomap-sel-' + p.id + '" class="dp-select iomap-select"><option value=""></option>' + opts.map(function (o) { return '<option value="' + esc2(o) + '">' + esc2(o) + '</option>'; }).join('') + '</select>'
-      : '<span class="iomap-var">' + esc2(e.appVariable || '') + '</span><span class="iomap-address">' + esc2(mappedAddress || p.plcAddress || '') + '</span>';
+    const direction = p.direction || '';
+    let manualCell: string;
+    if (e.status === 'unmatched') {
+      if (!(direction in ioOptionsHtmlByDirection)) {
+        ioOptionsHtmlByDirection[direction] = api.ioFilterCandidateOptions(candidates, direction)
+          .map(function (o) { return '<option value="' + esc2(o) + '">' + esc2(o) + '</option>'; }).join('');
+      }
+      // Options are filled on first focus/click (ioFillManualSelect): one full list per row made the DOM huge.
+      manualCell = '<select id="iomap-sel-' + p.id + '" class="dp-select iomap-select" data-dir="' + esc2(direction) + '"><option value=""></option></select>';
+    } else {
+      const mappedAddress = (e.appVariable && resolveAddress(e.appVariable)?.get()) || '';
+      manualCell = '<span class="iomap-var">' + esc2(e.appVariable || '') + '</span><span class="iomap-address">' + esc2(mappedAddress || p.plcAddress || '') + '</span>';
+    }
     const statusClass = e.status === 'unmatched' ? 'iomap-status-unmapped' : 'iomap-status-mapped';
     const action = e.status === 'unmatched'
       ? '<button class="panel-head-btn btn-cyan" onclick="ioConfirmManual(\'' + p.id + '\')">Map</button>'
       : '<button class="panel-head-btn" onclick="ioUnmapEntry(\'' + p.id + '\')">Unmap</button>';
-    tr.innerHTML = '<td>' + esc2(p.deviceTag || '') + '</td><td class="vt-cell addr">' + esc2(p.plcAddress || '') + '</td><td>' + esc2(p.direction || '') + '</td><td>' + esc2(p.description || '') + '</td><td>' + manualCell + '</td><td><span class="iomap-status ' + statusClass + '">' + esc2(e.status || 'unmatched') + '</span></td><td>' + esc2(String(e.matchScore ?? 0)) + '</td><td class="iomap-actions">' + action + '</td>';
-    tbody.appendChild(tr);
+    html.push('<tr><td>' + esc2(p.deviceTag || '') + '</td><td class="vt-cell addr">' + esc2(p.plcAddress || '') + '</td><td>' + esc2(p.direction || '') + '</td><td>' + esc2(p.description || '') + '</td><td>' + manualCell + '</td><td><span class="iomap-status ' + statusClass + '">' + esc2(e.status || 'unmatched') + '</span></td><td>' + esc2(String(e.matchScore ?? 0)) + '</td><td class="iomap-actions">' + action + '</td></tr>');
   });
+  tbody.innerHTML = html.join('');
+  if (!tbody.dataset.iomapLazy) {
+    tbody.dataset.iomapLazy = '1';
+    tbody.addEventListener('mousedown', ioFillManualSelect, true);
+    tbody.addEventListener('focusin', ioFillManualSelect);
+  }
+}
+
+// Candidate <option> HTML per direction, from the last renderIOMappingTable.
+let ioOptionsHtmlByDirection: Record<string, string> = Object.create(null);
+
+function ioFillManualSelect(ev: Event): void {
+  const sel = ev.target as HTMLSelectElement | null;
+  if (!sel || sel.tagName !== 'SELECT' || !sel.classList.contains('iomap-select') || sel.dataset.filled) return;
+  sel.dataset.filled = '1';
+  sel.insertAdjacentHTML('beforeend', ioOptionsHtmlByDirection[sel.dataset.dir || ''] || '');
 }
 
 async function clearIOMappingImport(): Promise<void> {
@@ -119,13 +143,14 @@ function exportIOCode(): void {
 
   const inputLines: string[] = [];
   const outputLines: string[] = [];
+  const resolveAddress = ioGetApi().ioCreateAddressResolver(ioGetContext());
 
   (io.physicalIOs || []).forEach(function (p) {
     const e = byId[p.id] || { appVariable: '' } as IuiIOMappingEntry;
     if (!e.appVariable) return;
 
     const plcAddr = p.plcAddress || '';
-    const appAddr = ioResolveVariableAddressTarget(e.appVariable)?.get() || e.appVariable || '';
+    const appAddr = resolveAddress(e.appVariable)?.get() || e.appVariable || '';
 
     if (p.direction === 'Input') {
       inputLines.push('LD ' + plcAddr);

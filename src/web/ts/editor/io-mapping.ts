@@ -38,11 +38,13 @@ namespace GrafcetStudioIOMapping {
 
   export function ioCollectCandidateVariables(context: IOMappingContext): CandidateVariable[] {
     const out: CandidateVariable[] = [];
+    const sigCache = new Map<string, DeviceSignal[]>();
+    let unitSigs: DeviceSignal[] | null = null;
     context.varsApi.gvtGetEntries(context.varsContext).forEach(function(entry) {
       const variable = entry.data || {};
       const sigs = entry.source === 'unit'
-        ? context.varsApi.gvtGetUnitSigList(context.varsContext)
-        : context.varsApi.gvtGetSigList(context.varsContext, variable as ProjectVariable);
+        ? (unitSigs || (unitSigs = context.varsApi.gvtGetUnitSigList(context.varsContext)))
+        : context.varsApi.gvtGetSigList(context.varsContext, variable as ProjectVariable, sigCache);
       const base = String((variable as ProjectVariable | UnitConfig).label || '').trim();
       const directionalSigs = sigs.filter(function(sig) {
         return sig.varType === 'Input' || sig.varType === 'Output';
@@ -84,8 +86,13 @@ namespace GrafcetStudioIOMapping {
     return io.entries;
   }
   export function ioBuildCandidateOptions(context: IOMappingContext, direction: string): string[] {
+    return ioFilterCandidateOptions(ioCollectCandidateVariables(context), direction);
+  }
+
+  /** Variable names offered for a physical IO of `direction`; collect candidates once and filter per direction. */
+  export function ioFilterCandidateOptions(candidates: CandidateVariable[], direction: string): string[] {
     const seen = new Set<string>();
-    return ioCollectCandidateVariables(context)
+    return candidates
       .filter(function(candidate) { return !candidate.direction || candidate.direction === direction; })
       .map(function(candidate) { return candidate.appVariable; })
       .filter(function(appVariable) {
@@ -123,12 +130,32 @@ namespace GrafcetStudioIOMapping {
   }
 
   export function ioResolveVariableAddressTarget(context: IOMappingContext, appVariable: string): AddressTarget | null {
-    const parts = String(appVariable || '').split('.');
-    const label = parts.shift();
-    const sigName = parts.join('.');
+    const label = String(appVariable || '').split('.')[0];
     if (!label) return null;
-    const entry = findEntryByLabel(context.varsApi.gvtGetEntries(context.varsContext), label);
+    return resolveAddressTarget(context, findEntryByLabel(context.varsApi.gvtGetEntries(context.varsContext), label), appVariable, undefined);
+  }
+
+  /**
+   * Resolver for many lookups against the same variable list (e.g. one table render):
+   * indexes entries by label and expands each struct type once.
+   */
+  export function ioCreateAddressResolver(context: IOMappingContext): (appVariable: string) => AddressTarget | null {
+    const byLabel = new Map<string, VarEntry>();
+    context.varsApi.gvtGetEntries(context.varsContext).forEach(function(entry) {
+      const label = String((entry.data as ProjectVariable | UnitConfig)?.label || '');
+      if (!byLabel.has(label)) byLabel.set(label, entry); // first match wins, as in findEntryByLabel
+    });
+    const sigCache = new Map<string, DeviceSignal[]>();
+    return function(appVariable: string) {
+      const label = String(appVariable || '').split('.')[0];
+      if (!label) return null;
+      return resolveAddressTarget(context, byLabel.get(label) || null, appVariable, sigCache);
+    };
+  }
+
+  function resolveAddressTarget(context: IOMappingContext, entry: VarEntry | null, appVariable: string, sigCache: Map<string, DeviceSignal[]> | undefined): AddressTarget | null {
     if (!entry) return null;
+    const sigName = String(appVariable || '').split('.').slice(1).join('.');
     const variable = entry.data || {};
     if (!sigName) {
       return {
@@ -138,7 +165,7 @@ namespace GrafcetStudioIOMapping {
     }
     const sigList = entry.source === 'unit'
       ? context.varsApi.gvtGetUnitSigList(context.varsContext)
-      : context.varsApi.gvtGetSigList(context.varsContext, variable as ProjectVariable);
+      : context.varsApi.gvtGetSigList(context.varsContext, variable as ProjectVariable, sigCache);
     const sig = sigList.find(function(item) { return item.name === sigName; });
     if (!sig) return null;
     return {
@@ -181,7 +208,9 @@ namespace GrafcetStudioIOMapping {
     ioCollectCandidateVariables(context: IOMappingContext): CandidateVariable[];
     ioAutoMatchEntries(context: IOMappingContext): IOMappingEntry[];
     ioBuildCandidateOptions(context: IOMappingContext, direction: string): string[];
+    ioFilterCandidateOptions(candidates: CandidateVariable[], direction: string): string[];
     ioResolveVariableAddressTarget(context: IOMappingContext, appVariable: string): AddressTarget | null;
+    ioCreateAddressResolver(context: IOMappingContext): (appVariable: string) => AddressTarget | null;
     ioSetEntryMapped(context: IOMappingContext, physicalIOId: string, appVariable: string): IOMappingEntry | null;
     ioUnmapEntry(context: IOMappingContext, physicalIOId: string): IOMappingEntry | null;
   }
@@ -191,7 +220,9 @@ namespace GrafcetStudioIOMapping {
     ioCollectCandidateVariables,
     ioAutoMatchEntries,
     ioBuildCandidateOptions,
+    ioFilterCandidateOptions,
     ioResolveVariableAddressTarget,
+    ioCreateAddressResolver,
     ioSetEntryMapped,
     ioUnmapEntry
   };
