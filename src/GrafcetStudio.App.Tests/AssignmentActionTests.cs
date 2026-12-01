@@ -329,6 +329,27 @@ public class AssignmentActionTests
     }
 
     [Fact]
+    public void DevicePartialSuggestions_ComeFromDeviceOutputGroups()
+    {
+        var path = WriteServoLibrary();
+        try
+        {
+            var root = TemplateVariableCatalog.Build("devices/servo.hbs", BuildServoPayload(path));
+
+            Assert.Contains(root.Children, child => child.Name == "DeviceLabel" && child.Sample == "SV1");
+            var commands = Assert.Single(root.Children, child => child.Name == "Commands");
+            Assert.Contains(commands.Children, child => child.Name == "IsValueCommand");
+            Assert.Contains(commands.Children, child => child.Name == "ValueAddress");
+            var flowCommands = Assert.Single(commands.Children, child => child.Name == "FlowCommands");
+            Assert.Contains(flowCommands.Children, child => child.Name == "ValueOperand");
+            Assert.Contains(flowCommands.Children, child => child.Name == "StepVar");
+            // ValueOperand exists only per step: offering it at the Commands level would render empty.
+            Assert.DoesNotContain(commands.Children, child => child.Name == "ValueOperand");
+        }
+        finally { File.Delete(path); }
+    }
+
+    [Fact]
     public void DeviceActionChecker_ReportsValueCommandMisuse()
     {
         var path = WriteServoLibrary();

@@ -62,9 +62,26 @@ public static class TemplateVariableCatalog
         var context = GeneratorContextBuilder.Build(payload, new SequenceResolver());
         var tree = FromElement("", JsonSerializer.SerializeToElement(context, ContextJson), 0);
 
-        if (folder is "devices" or "custom-devices") return Descend(tree, "devices") ?? tree;
+        if (folder is "devices" or "custom-devices") return DevicePartialScope(context, name) ?? Descend(tree, "devices") ?? tree;
         if (name == "step-body") return Descend(tree, "flows", "steps") ?? tree;
         return tree;
+    }
+
+    /// <summary>
+    /// Device partials are rendered with one <see cref="DeviceOutputGroup"/> each ({{renderDevice}} over
+    /// deviceOutputGroups), so they see Commands / FlowCommands / ValueOperand, not the "devices" entries.
+    /// Groups of the file's own kind (servo.hbs → servo) are preferred; null when no step calls a device
+    /// command, and the caller falls back to "devices".
+    /// </summary>
+    private static TemplateVariableNode? DevicePartialScope(GeneratorContext context, string fileName)
+    {
+        var groups = context.deviceOutputGroups;
+        if (groups.Count == 0) return null;
+
+        var kind = GeneratorContextBuilder.NormalizeDeviceKind(fileName);
+        var sameKind = groups.Where(group => string.Equals(group.DeviceKind, kind, StringComparison.OrdinalIgnoreCase)).ToList();
+        var chosen = sameKind.Count > 0 ? sameKind : groups.ToList();
+        return FromElement("", JsonSerializer.SerializeToElement(chosen, ContextJson), 0);
     }
 
     private static string? TryGenerateModel(string folder, string name, CodegenPayload payload)
