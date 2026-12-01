@@ -39,7 +39,8 @@ const DIAGRAM_MODE_COLORS: Record<string, string> = {Auto:'#39d353',Origin:'#f5a
 
 function makeDiagItem(d: TdDiagramMeta): HTMLElement {
   const item = document.createElement('div');
-  item.className = 'tree-item' + (d.id===activeDiagramId?' active':'');
+  const excluded = d.excludeFromCodegen === true;
+  item.className = 'tree-item' + (d.id===activeDiagramId?' active':'') + (excluded?' excluded':'');
   item.dataset.id = d.id; item.dataset.type = 'diagram';
 
   const modeColor = DIAGRAM_MODE_COLORS[d.mode]||'var(--text3)';
@@ -48,7 +49,7 @@ function makeDiagItem(d: TdDiagramMeta): HTMLElement {
 
   item.innerHTML = `
     <span class="tree-item-mode-dot" style="background:${modeColor};box-shadow:0 0 5px ${modeColor};" title="${esc2(d.mode||'Program')}"></span>
-    <span class="tree-item-name">${esc2(d.name)}</span>
+    <span class="tree-item-name"${excluded?' title="Excluded from codegen"':''}>${esc2(d.name)}</span>
     <span class="tree-item-type-badge" style="border-color:${typeColor};color:${typeColor};">${typeLbl}</span>
     <div class="tree-item-actions">
       <button class="tree-item-btn" onclick="openDiagPropsPanel('${d.id}');event.stopPropagation()" title="Properties">⚙</button>
@@ -287,6 +288,7 @@ function openDiagPropsPanel(id: string): void {
   dpSetMode(d.mode||'Auto');
   dpSetOrchestrator(!!(d.category === 'orchestrator'));
   dpRenderOrchestratorElements(d.orchestratorConfig);
+  (document.getElementById('dp-exclude-codegen') as HTMLInputElement).checked = d.excludeFromCodegen === true;
   // Type chips
   dpSetType(d.diagramType||'Macro');
   dpSetAddressMode(d.addressMode||'bool');
@@ -527,6 +529,8 @@ function saveDiagPropsPanel(): void {
   d.diagramType = dpGetCurrentType();
   const address = dpReadAddressConfig();
   if (!dpValidateAddressConfig(address)) return;
+  if ((document.getElementById('dp-exclude-codegen') as HTMLInputElement).checked) d.excludeFromCodegen = true;
+  else delete d.excludeFromCodegen;
   d.addressMode = address.addressMode as TdAddressMode;
   d.boolAddressMode = address.boolAddressMode as TdBoolAddressMode;
   d.baseMr = address.baseMr;
