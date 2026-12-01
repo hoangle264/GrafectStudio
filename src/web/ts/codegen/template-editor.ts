@@ -790,13 +790,22 @@ namespace GrafcetStudioTemplateEditor {
     box.querySelector('.active')?.scrollIntoView({ block: 'nearest' });
   }
 
+  // Replaces the expression being typed: from its "{{" to its own "}}". A "}}" counts only when it is on
+  // the cursor's line and before the next "{{"; otherwise (e.g. "{{#I" typed with no "}}" yet) it belongs
+  // to a later expression and the range stops at the cursor, so the text in between is kept.
   function replaceRangeForSuggestion(input: HTMLTextAreaElement): { start: number; end: number } {
     const cursor = input.selectionStart || 0;
+    const selectionEnd = Math.max(cursor, input.selectionEnd || cursor);
     const before = input.value.slice(0, cursor);
     const markerIndex = before.lastIndexOf('{{');
-    if (markerIndex < 0) return { start: cursor, end: input.selectionEnd || cursor };
-    const closingIndex = input.value.indexOf('}}', cursor);
-    return { start: markerIndex, end: closingIndex >= 0 ? closingIndex + 2 : input.selectionEnd || cursor };
+    if (markerIndex < 0 || markerIndex < before.lastIndexOf('}}')) return { start: cursor, end: selectionEnd };
+    const after = input.value.slice(cursor);
+    const lineBreak = after.search(/\r?\n/);
+    const line = lineBreak >= 0 ? after.slice(0, lineBreak) : after;
+    const closingIndex = line.indexOf('}}');
+    const nextOpenIndex = line.indexOf('{{');
+    const ownClose = closingIndex >= 0 && (nextOpenIndex < 0 || closingIndex < nextOpenIndex);
+    return { start: markerIndex, end: ownClose ? Math.max(selectionEnd, cursor + closingIndex + 2) : selectionEnd };
   }
 
   function insertSuggestion(index: number): void {
