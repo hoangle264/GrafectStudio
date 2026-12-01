@@ -583,6 +583,14 @@ function gvtResolveEntry(source: string, key: string | number): GrafcetStudioVar
 }
 
 function gvtEditVar(source: string, key: string | number, field: string, value: unknown): void {
+  if (field === 'label') {
+    value = String(value ?? '').trim();
+    if (!isValidTagName(value)) {
+      notifyError('Invalid variable name "' + value + '": use only ' + TAG_NAME_RULE + '.');
+      renderGlobalVarTable();
+      return;
+    }
+  }
   const hit = varsGetApi().gvtEditVar(varsGetContext(), source, key, field, value);
   if(!hit.item) return;
   saveProject();

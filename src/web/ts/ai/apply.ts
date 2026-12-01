@@ -112,6 +112,7 @@
     const errors: string[] = [];
     if (!projectState || typeof projectState !== 'object') errors.push('Project state is not available.');
     if (!candidateLabel) errors.push('Variable label is required.');
+    else if (!isValidTagName(trimString(variable.label))) errors.push('Invalid variable label "' + trimString(variable.label) + '": use only ' + TAG_NAME_RULE + '.');
     const seenProposedAddresses: Record<string, true> = Object.create(null);
     candidateAddresses.forEach(function(address) {
       if (seenProposedAddresses[address]) errors.push('Proposed variable contains duplicate address "' + address + '".');

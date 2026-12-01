@@ -534,6 +534,7 @@ namespace GrafcetStudioCodegenPayload {
     unit: UnitInfo | null | undefined,
     flowsWithVariables: FlowBuildResult[]
   ): CodegenPayload {
+    assertValidIoMappingNames(context, platform);
     const allVars: DeviceVariable[] = [];
     const seenVars = new Set<string>();
     const addVar = (variable: DeviceVariable): void => {
@@ -622,6 +623,35 @@ namespace GrafcetStudioCodegenPayload {
       ioMapping: JSON.parse(JSON.stringify((context.project && context.project.ioMapping) || { physicalIOs: [], entries: [] })),
       unitConfig: JSON.parse(JSON.stringify((context.project && context.project.unitConfig) || {}))
     };
+  }
+
+  // Keyence IOMapping.mnm writes each mapped row as "name -> OUT address" (or the reverse) and parses
+  // the left side as an expression, so a name or address with a space breaks codegen. List every
+  // bad row at once instead of failing on the first generated line. A mapped value may itself be an
+  // expression ("A & !B"), so each operand is checked, not the whole string.
+  function isValidMappingOperand(value: string): boolean {
+    const parts = value.split(/[&|()!]/).map(part => part.trim()).filter(Boolean);
+    return parts.length > 0 && parts.every(part => isValidTagName(part.replace(/\^[PF]$/i, '')));
+  }
+
+  function assertValidIoMappingNames(context: PayloadContext, platform: string): void {
+    if (String(platform || '').toLowerCase() !== 'keyence') return;
+    const io = context.project && context.project.ioMapping;
+    if (!io) return;
+    const byId = new Map((io.physicalIOs || []).map(p => [p.id, p] as [string, GrafcetStudioProject.PhysicalIO]));
+    const problems: string[] = [];
+    (io.entries || []).forEach(entry => {
+      const appVariable = String(entry && entry.appVariable || '').trim();
+      const physical = entry && byId.get(entry.physicalIOId);
+      if (!appVariable || !physical) return;
+      const address = String(physical.plcAddress || '').trim();
+      const row = (physical.deviceTag || physical.id) + (address ? ' (' + address + ')' : '');
+      if (!isValidMappingOperand(appVariable)) problems.push(row + ': variable "' + appVariable + '"');
+      if (address && !isValidMappingOperand(address)) problems.push(row + ': PLC address "' + address + '"');
+    });
+    if (problems.length) {
+      throw new Error('IO Mapping has names the Keyence generator cannot use (use only ' + TAG_NAME_RULE + '): ' + problems.join('; ') + '.');
+    }
   }
 
   export function isExcludedFromCodegen(diagram: DiagramMeta | null | undefined): boolean {

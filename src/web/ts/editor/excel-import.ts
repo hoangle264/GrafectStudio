@@ -211,6 +211,10 @@ namespace GrafcetStudioExcelImport {
       if (!columns[0] || !columns[0].trim()) return;
 
       const id = columns[0].trim();
+      if (!isValidTagName(id)) {
+        errors.push('Row ' + (rowIndex + 1) + ' [' + id + ']: invalid name; use only ' + TAG_NAME_RULE + '.');
+        return;
+      }
       // The file is the source of truth: leaves without a column or with an empty cell end up blank.
       const signalMap: Record<string, string> = {};
       leafKeys.forEach(function(key) { signalMap[key] = ''; });
@@ -300,6 +304,7 @@ namespace GrafcetStudioExcelImport {
       const where = 'Row ' + (rowIndex + 1) + ' [' + label + ']: ';
       const key = label.toLowerCase();
       const dataType = cell(columns, 'type') || 'BOOL';
+      if (!isValidTagName(label)) { errors.push(where + 'invalid name; use only ' + TAG_NAME_RULE + '.'); return; }
       if (reserved.has(key)) { errors.push(where + 'name is already used by a struct instance.'); return; }
       if (seen.has(key)) { errors.push(where + 'label appears more than once in the file.'); return; }
       if (structNames.has(dataType.toLowerCase())) { errors.push(where + 'type "' + dataType + '" is a Struct Data type; import it as Struct Data.'); return; }

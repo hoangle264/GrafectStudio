@@ -136,4 +136,17 @@ public class KeyenceMnemonicExpressionEmitterTests
         Assert.Contains("Invalid Keyence mnemonic expression", ex.Message);
         Assert.Contains("position 1", ex.Message);
     }
+
+    [Fact]
+    public void ConvertPseudoExpressions_InvalidLine_ErrorNamesFileAndLine()
+    {
+        var rendered = ";MODULE:U1\nR000 -> OUT Cyl1.LSL\nLamp_1 ON -> OUT R500";
+
+        var ex = Assert.Throws<GrafcetStudio.App.Expressions.LogicExpressionParseException>(
+            () => MnemonicEmitter.ConvertPseudoExpressions(rendered, new List<DeviceVariable>(), "Devices/IOMapping.mnm"));
+
+        Assert.Contains("Devices/IOMapping.mnm, line 3", ex.Message);
+        Assert.Contains("\"Lamp_1 ON -> OUT R500\"", ex.Message);
+        Assert.Contains("Invalid Keyence mnemonic expression at position 7", ex.Message);
+    }
 }
