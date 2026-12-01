@@ -143,7 +143,7 @@
                     <button class="panel-head-btn" onclick="gvtOpenPlcBlockManager()" title="Manage PLC DB/UDT blocks">PLC Blocks</button>
                     <button class="panel-head-btn" onclick="gvtClearAllVariables()" title="Delete all variables and unit stations">Clear Data</button> </div>
                 <div class="gvt-toolbar"> 
-                    <input id="gvt-search" type="text" placeholder="🔍 Filter..." class="gvt-search-input" oninput="renderGlobalVarTable()"> 
+                    <input id="gvt-search" type="text" placeholder="🔍 Filter..." class="gvt-search-input" oninput="gvtOnSearchInput()"> 
                     <span id="gvt-count" class="muted-mini">0 struct data</span> 
                     <button class="panel-head-btn" onclick="gvtSetAllExpanded(true)" title="Expand all struct variables">▼ Expand all</button>
                     <button class="panel-head-btn" onclick="gvtSetAllExpanded(false)" title="Collapse all struct variables">▶ Collapse all</button>
@@ -355,6 +355,7 @@
                         <div class="pg-body">
                                 <div class="pg-row"><label class="pg-name">Mode</label><div class="pg-val"><div class="pg-chips"><span class="dp-mode-chips" id="dp-mode-chips"><button class="dp-chip dp-chip-auto" data-mode="Auto" onclick="dpSetMode('Auto')">Auto</button><button class="dp-chip dp-chip-origin" data-mode="Origin" onclick="dpSetMode('Origin')">Origin</button></span></div></div></div>
                                 <div class="pg-row"><label class="pg-name">Type</label><div class="pg-val"><div class="pg-chips"><span class="dp-type-chips"><button class="dp-type-chip" id="dp-type-main" onclick="dpSetType('Macro')" title="Runnable flow"><span class="dp-chip-title">Macro</span></button><button class="dp-type-chip" id="dp-type-sub" onclick="dpSetType('MacroStep')" title="Called by a Macro"><span class="dp-chip-title">MacroStep</span></button></span></div></div></div>
+                                <div class="pg-row"><label class="pg-name" for="dp-exclude-codegen" title="Leave this flow out of code generation. It keeps its step addresses, so other flows cannot reuse them.">Exclude from codegen</label><div class="pg-val"><input type="checkbox" class="pg-check" id="dp-exclude-codegen"></div></div>
                         </div>
                     </div>
                     <div class="pg-cat" data-pg-cat="flow-address">

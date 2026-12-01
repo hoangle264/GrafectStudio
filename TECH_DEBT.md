@@ -71,6 +71,39 @@ Thiết kế gencode orchestrator thật (từ `OrchestratorConfig.Elements`), t
 
 ---
 
+## [TD-006] Save Properties đặt lại flow orchestrator thành `normal`
+
+| Trường | Nội dung |
+|---|---|
+| **Ngày ghi nhận** | 2026-12-01 |
+| **Mức độ** | 🟠 Trung bình — flow orchestrator âm thầm mất vai trò orchestrator sau một lần lưu thuộc tính, không có cảnh báo |
+| **Module liên quan** | [`tree-diagrams-ui.ts:425`](src/web/ts/editor/tree-diagrams-ui.ts#L425) — `dpIsOrchestrator`, [`tree-diagrams-ui.ts:527`](src/web/ts/editor/tree-diagrams-ui.ts#L527) — `saveDiagPropsPanel`, [`index.html`](src/web/index.html) — panel thuộc tính flow (`dp-panel`) |
+
+### Vấn đề
+
+`index.html` không còn ô `dp-orchestrator-toggle` và `dp-orchestrator-elements`. Vì vậy `dpIsOrchestrator()` luôn trả về `false`. Khi bấm **Save Properties**, `saveDiagPropsPanel` ghi:
+
+- `d.category = 'normal'`
+- `d.orchestratorConfig = undefined`
+
+Kết quả là mọi flow orchestrator bị chuyển thành flow thường và mất `orchestratorConfig`, kể cả khi người dùng chỉ đổi tên hay địa chỉ. Các chỗ dựa vào `category === 'orchestrator'` đều bị ảnh hưởng: `MultiFileGenerator` (có sinh file Orchestrator hay không), `SystemControlGenerator.GenerateOrchestrator`, và nội dung lỗi của Exclude from codegen ("Orchestrator flow ... calls flow ...").
+
+### Phương án đề xuất khi xử lý
+
+Chọn một trong hai:
+
+1. Thêm lại ô bật/tắt orchestrator và ô danh sách elements vào nhóm Behavior của panel thuộc tính flow.
+2. Nếu orchestrator không còn chỉnh trên panel nữa: khi không có ô toggle thì `saveDiagPropsPanel` giữ nguyên `category` và `orchestratorConfig`, không ghi đè.
+
+Thêm một test: lưu thuộc tính một flow orchestrator thì `category` và `orchestratorConfig` không đổi.
+
+### Điều kiện để ưu tiên xử lý
+
+- Trước khi dùng flow orchestrator trong project thật (liên quan [TD-005])
+- Khi người dùng báo flow orchestrator "biến mất" khỏi output sau khi sửa thuộc tính
+
+---
+
 *File này được duy trì thủ công. Khi một mục được xử lý xong, chuyển nó sang mục `## Đã Xử Lý` bên dưới và ghi ngày hoàn thành.*
 
 ## Đã Xử Lý

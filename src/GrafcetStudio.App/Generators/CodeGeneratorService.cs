@@ -56,7 +56,7 @@ public class CodeGeneratorService : ICodeGeneratorService
             !string.IsNullOrWhiteSpace(rendered) &&
             (rendered.Contains("->") || rendered.Contains("-&gt;")))
         {
-            rendered = Keyence.MnemonicEmitter.ConvertPseudoExpressions(rendered, payload.Variables);
+            rendered = Keyence.MnemonicEmitter.ConvertPseudoExpressions(rendered, payload.Variables, path);
         }
 
         return rendered;

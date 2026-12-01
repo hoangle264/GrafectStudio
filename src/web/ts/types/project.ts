@@ -100,6 +100,8 @@ namespace GrafcetStudioProject {
     completeWord?: string;
     activeWordTag?: string;
     completeWordTag?: string;
+    // true => the flow is left out of code generation; it still holds its step addresses
+    excludeFromCodegen?: boolean;
     [key: string]: unknown;
   }
 

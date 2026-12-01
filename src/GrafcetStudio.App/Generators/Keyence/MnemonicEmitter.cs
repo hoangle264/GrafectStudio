@@ -1,3 +1,4 @@
+using GrafcetStudio.App.Expressions;
 using GrafcetStudio.Domain.Models;
 using GrafcetStudio.Domain.Resolution;
 using System;
@@ -48,22 +49,34 @@ public static class MnemonicEmitter
         };
     }
 
-    public static string ConvertPseudoExpressions(string rendered, IList<DeviceVariable> vars)
+    public static string ConvertPseudoExpressions(string rendered, IList<DeviceVariable> vars, string? sourceName = null)
     {
         if (string.IsNullOrWhiteSpace(rendered)) return rendered;
 
         var lines = rendered.Replace("\r", string.Empty).Split('\n');
         var output = new List<string>(lines.Length);
 
-        foreach (var rawLine in lines)
+        for (var i = 0; i < lines.Length; i++)
         {
-            if (TryConvertPseudoExpressionLine(rawLine, vars, out var mnemonicLines))
+            var rawLine = lines[i];
+            IList<string> mnemonicLines;
+            try
             {
-                output.AddRange(mnemonicLines);
-                continue;
+                if (!TryConvertPseudoExpressionLine(rawLine, vars, out mnemonicLines))
+                {
+                    output.Add(rawLine);
+                    continue;
+                }
+            }
+            catch (LogicExpressionParseException ex)
+            {
+                // The parser only sees the condition; name the rendered line (and file) so a bad
+                // value from a table (IO mapping, variables, ...) can be found.
+                var where = string.IsNullOrWhiteSpace(sourceName) ? $"line {i + 1}" : $"{sourceName}, line {i + 1}";
+                throw new LogicExpressionParseException($"{where}: \"{rawLine.Trim()}\" -> {ex.Message}", ex);
             }
 
-            output.Add(rawLine);
+            output.AddRange(mnemonicLines);
         }
 
         return string.Join(Environment.NewLine, output);

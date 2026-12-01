@@ -11,6 +11,13 @@ function esc2(s: unknown): string { return String(s).replace(/&/g,'&amp;').repla
 /** Escape &, <, > for safe HTML text content. */
 function esc(s: unknown): string { return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
 
+// ── Tag names ───────────────────────────────────────────────
+/** What a tag name may contain: the characters the codegen expression parser accepts as a tag. */
+const TAG_NAME_RULE = "letters, digits, '_', '.', '@' or '#' (no spaces)";
+
+/** True when the name can stand as one tag in a condition ("A & !B") and in generated code. */
+function isValidTagName(name: unknown): boolean { return /^[\p{L}\p{N}_.@#]+$/u.test(String(name ?? '')); }
+
 // ── DOM helpers ─────────────────────────────────────────────
 function show(id: string): void { (document.getElementById(id) as HTMLElement).style.display='block'; }
 function hide(id: string): void { (document.getElementById(id) as HTMLElement).style.display='none'; }

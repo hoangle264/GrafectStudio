@@ -78,13 +78,16 @@ function cgBuildDiagForUnit(unitId: string): void {
     const modeColor = DIAGRAM_MODE_COLORS[modeName] || 'var(--text3)';
     const isMacroStep = d.diagramType === 'MacroStep';
     const typeColor = isMacroStep ? 'var(--blue)' : 'var(--amber)';
+    // Excluded flows are listed for context but cannot be picked.
+    const excluded = d.excludeFromCodegen === true;
     const lbl = document.createElement('label');
-    lbl.className = 'cg-flow-row';
+    lbl.className = 'cg-flow-row' + (excluded ? ' cg-flow-excluded' : '');
     lbl.dataset.diagId = d.id;
-    lbl.innerHTML = `<input type="checkbox" value="${esc2(d.id)}" checked onchange="cgOnDiagSelectionChanged()">
+    if (excluded) lbl.title = 'Excluded from codegen (flow properties)';
+    lbl.innerHTML = `<input type="checkbox" value="${esc2(d.id)}" ${excluded ? 'disabled' : 'checked'} onchange="cgOnDiagSelectionChanged()">
       <span class="tree-item-mode-dot" style="background:${modeColor};box-shadow:0 0 5px ${modeColor};"></span>
       <span class="cg-flow-name">${esc2(d.name || d.id)}</span>
-      <span class="cg-flow-mode">${esc2(modeName)}</span>
+      <span class="cg-flow-mode">${excluded ? 'Excluded' : esc2(modeName)}</span>
       <span class="tree-item-type-badge cg-flow-type" style="border-color:${typeColor};color:${typeColor};">${isMacroStep ? 'MacroStep' : 'Macro'}</span>`;
     listWrap.appendChild(lbl);
   });
@@ -99,12 +102,12 @@ function cgOnDiagSelectionChanged(): void {
 function cgUpdateDiagCount(): void {
   const count = document.getElementById('cg-diag-count');
   if (!count) return;
-  const total = document.querySelectorAll('#cg-diag-list input[type=checkbox]').length;
+  const total = document.querySelectorAll('#cg-diag-list input[type=checkbox]:not(:disabled)').length;
   count.textContent = cgGetSelectedDiagramIds().length + '/' + total;
 }
 
 function cgSelectAll(val: boolean): void {
-  document.querySelectorAll<HTMLInputElement>('#cg-diag-list input[type=checkbox]')
+  document.querySelectorAll<HTMLInputElement>('#cg-diag-list input[type=checkbox]:not(:disabled)')
     .forEach(c => { c.checked = val; });
   cgOnDiagSelectionChanged();
 }

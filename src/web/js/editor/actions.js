@@ -78,51 +78,52 @@ function renderActEditor(s) {
   });
 }
 
+// HTML of the last list written to #var-datalist. The list is rebuilt as a string and the DOM is only
+// touched when it changed: re-creating thousands of <option>s on every step click lagged on large projects.
+let _varDatalistHtml = null;
+
 function updateVarDatalist() {
   const dl = document.getElementById('var-datalist');
   if(!dl) return;
-  dl.innerHTML='';
   // Collect vars from ALL diagrams in the project (global scope)
   const seen = new Set();
+  const html = [];
+  const opt = (value, label) => html.push('<option value="'+esc2(value)+'" label="'+esc2(label)+'"></option>');
+  const devices=project.devices||[];
+  const nest=window.GrafcetStudioStructNesting;
+  const leavesByType=new Map(); // each struct type is flattened once per update
+  const leavesOf = devType => {
+    let leaves=leavesByType.get(devType);
+    if(!leaves){
+      leaves=nest&&nest.flattenSignals ? nest.flattenSignals(devices, devType) : (devType.signals||[]);
+      leavesByType.set(devType, leaves);
+    }
+    return leaves;
+  };
   const addVar = (v, unitName) => {
     const suffix = unitName ? ` [${unitName}]` : '';
     if(v.label && !seen.has('lbl:'+v.label)){
       seen.add('lbl:'+v.label);
-      const o=document.createElement('option');
-      o.value=v.label;
-      o.label=(v.address?v.address+' | ':'')+v.comment+suffix;
-      dl.appendChild(o);
+      opt(v.label, (v.address?v.address+' | ':'')+v.comment+suffix);
     }
     if(v.address && !seen.has('addr:'+v.address)){
       seen.add('addr:'+v.address);
-      const o=document.createElement('option');
-      o.value=v.address;
-      o.label=(v.label?v.label+' | ':'')+v.comment+suffix;
-      dl.appendChild(o);
+      opt(v.address, (v.label?v.label+' | ':'')+v.comment+suffix);
     }
     // For device type instances: add per-signal addresses too (nested struct leaves included)
     if(v.signalAddresses){
-      const devices=project.devices||[];
       const devType=devices.find(d=>d.name===(v.format||''));
       if(devType){
-        const nest=window.GrafcetStudioStructNesting;
-        const leaves=nest&&nest.flattenSignals ? nest.flattenSignals(devices, devType) : (devType.signals||[]);
-        leaves.forEach(sig=>{
+        leavesOf(devType).forEach(sig=>{
           const addr=v.signalAddresses[sig.id];
           const sigLabel=(v.label||'?')+'.'+sig.name;
           if(sigLabel && !seen.has('lbl:'+sigLabel)){
             seen.add('lbl:'+sigLabel);
-            const o=document.createElement('option');
-            o.value=sigLabel;
-            o.label=(addr?addr+' | ':'')+sig.comment+suffix;
-            dl.appendChild(o);
+            opt(sigLabel, (addr?addr+' | ':'')+sig.comment+suffix);
           }
           if(addr && !seen.has('addr:'+addr)){
             seen.add('addr:'+addr);
-            const o=document.createElement('option');
-            o.value=addr;
-            o.label=(sigLabel?sigLabel+' | ':'')+sig.comment+suffix;
-            dl.appendChild(o);
+            opt(addr, (sigLabel?sigLabel+' | ':'')+sig.comment+suffix);
           }
         });
       }
@@ -134,6 +135,11 @@ function updateVarDatalist() {
 
   // All other diagrams (loaded once per active diagram / diagram list, then cached)
   getOtherDiagramVars().forEach(e => addVar(e.v, e.unitName));
+
+  const next = html.join('');
+  if(next === _varDatalistHtml && dl.childElementCount === html.length) return;
+  _varDatalistHtml = next;
+  dl.innerHTML = next;
 }
 
 let _otherVarsCache = null;

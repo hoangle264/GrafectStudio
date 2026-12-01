@@ -122,41 +122,38 @@ function gvtSetSignalAddress(entry: VuiVarEntry, sig: VuiDeviceSignal, value: st
 
 function gvtFlushFocusedAddressInput(): void {
   const active = document.activeElement as (HTMLElement & { dispatchEvent(e: Event): boolean }) | null;
-  if (!active || typeof active.dispatchEvent !== 'function') return;
-  if (active.classList && (active.classList.contains('vt-sig-addr') || active.classList.contains('addr'))) {
+  if (active && typeof active.dispatchEvent === 'function' && active.classList
+      && (active.classList.contains('vt-sig-addr') || active.classList.contains('addr'))) {
     active.dispatchEvent(new Event('input', { bubbles: true }));
   }
+  gvtFlushPendingSave();
 }
+
+// Typing in an address cell updates the project at once but writes storage after a pause:
+// serializing the whole project on every keystroke lagged with many variables.
+let gvtSaveTimer: number | undefined;
+
+function gvtScheduleSave(): void {
+  if (gvtSaveTimer !== undefined) clearTimeout(gvtSaveTimer);
+  gvtSaveTimer = window.setTimeout(function() { gvtSaveTimer = undefined; saveProject(); }, 300);
+}
+
+function gvtFlushPendingSave(): void {
+  if (gvtSaveTimer === undefined) return;
+  clearTimeout(gvtSaveTimer);
+  gvtSaveTimer = undefined;
+  saveProject();
+}
+
+window.addEventListener('beforeunload', gvtFlushPendingSave);
 
 function getVars(): VuiProjectVariable[] {
   return varsGetApi().getVars(varsGetContext());
 }
 
-//  To <select> cho ct Type (primitive + struct/device) 
-function gvtMakeTypeSelect(entry: VuiVarEntry, v: VuiProjectVariable): HTMLSelectElement {
-  const currentFormat = v.format || v.dataType || 'BOOL';
+// Struct / Device names offered in the Type column; computed once per table render.
+function gvtTypeStructOptions(): string[] {
   const structDevices = (project.devices || []).map(function(d) { return d.name; });
-  const isPrimitive   = GVT_PRIMITIVE_TYPES.includes(currentFormat.toUpperCase());
-
-  const sel = document.createElement('select');
-  sel.className = 'vt-cell gvt-type-select';
-  sel.title = currentFormat;
-
-  // Group 1: Primitive
-  const grpPrim = document.createElement('optgroup');
-  grpPrim.label = 'Primitive';
-  GVT_PRIMITIVE_TYPES.forEach(function(t) {
-    const opt = document.createElement('option');
-    opt.value = t;
-    opt.textContent = t;
-    if (t === currentFormat.toUpperCase()) opt.selected = true;
-    grpPrim.appendChild(opt);
-  });
-  sel.appendChild(grpPrim);
-
-  // Group 2: Struct / Device
-  const grpStruct = document.createElement('optgroup');
-  grpStruct.label = 'Struct / Device';
   const structOptions = structDevices.length
     ? structDevices
     : ['Cylinder', 'Unit Station', 'Struct Data'];
@@ -164,30 +161,27 @@ function gvtMakeTypeSelect(entry: VuiVarEntry, v: VuiProjectVariable): HTMLSelec
     ? (project.sharedFlowStruct.structTypeName || 'UDT_FlowData')
     : '';
   if (flowStructType && !structOptions.includes(flowStructType)) structOptions.push(flowStructType);
+  return structOptions;
+}
 
+// <select> HTML for the Type column (primitive + struct/device). Changes are handled in gvtBindTableEvents.
+function gvtTypeSelectHtml(structOptions: string[], v: VuiProjectVariable): string {
+  const currentFormat = v.format || v.dataType || 'BOOL';
+  const upper = currentFormat.toUpperCase();
+  const isPrimitive = GVT_PRIMITIVE_TYPES.includes(upper);
+  const structSelected = structOptions.includes(currentFormat);
+  const html = ['<select class="vt-cell gvt-type-select" title="' + esc2(currentFormat) + '"><optgroup label="Primitive">'];
+  GVT_PRIMITIVE_TYPES.forEach(function(t) {
+    html.push('<option value="' + t + '"' + (!structSelected && t === upper ? ' selected' : '') + '>' + t + '</option>');
+  });
+  html.push('</optgroup><optgroup label="Struct / Device">');
   structOptions.forEach(function(t) {
-    const opt = document.createElement('option');
-    opt.value = t;
-    opt.textContent = t;
-    if (t === currentFormat) opt.selected = true;
-    grpStruct.appendChild(opt);
+    html.push('<option value="' + esc2(t) + '"' + (t === currentFormat ? ' selected' : '') + '>' + esc2(t) + '</option>');
   });
-
-  // Nu currentFormat l struct nhng khng nm trong danh sch  thm vo
-  if (!isPrimitive && !structOptions.includes(currentFormat)) {
-    const opt = document.createElement('option');
-    opt.value = currentFormat;
-    opt.textContent = currentFormat;
-    opt.selected = true;
-    grpStruct.appendChild(opt);
-  }
-  sel.appendChild(grpStruct);
-
-  sel.addEventListener('change', function() {
-    gvtEditVar(entry.source, String(entry.key), 'format', this.value);
-  });
-
-  return sel;
+  // A struct type that is no longer in the list still shows as selected.
+  if (!isPrimitive && !structSelected) html.push('<option value="' + esc2(currentFormat) + '" selected>' + esc2(currentFormat) + '</option>');
+  html.push('</optgroup></select>');
+  return html.join('');
 }
 
 
@@ -347,10 +341,25 @@ function gvtOpenPlcBlockManager(): void {
   gvtRenderPlcBlockManager();
 }
 
+// What each data row of the variable table stands for; indexed by the row's data-gvt attribute.
+interface GvtRowMeta {
+  kind: 'head' | 'sig' | 'nest';
+  entry: VuiVarEntry;
+  v: VuiProjectVariable;
+  hasSigs?: boolean;
+  isExpanded?: boolean;
+  sig?: VuiDeviceSignal;
+  path?: string;
+  isCollapsed?: boolean;
+}
+let gvtRowMeta: GvtRowMeta[] = [];
+
+// Builds the whole table as one HTML string (one parse) and handles row events by delegation on the tbody:
+// building thousands of rows node by node, each with its own listeners, lagged on large projects.
 function renderGlobalVarTable(): void {
   const tbody = document.getElementById('gvt-tbody');
   if(!tbody) return;
-  tbody.innerHTML = '';
+  gvtBindTableEvents(tbody);
   // Diagrams can be added/renamed anywhere, so bring ST_<FlowName> variables up to date before showing them.
   if (typeof syncFlowStructVariables === 'function' && syncFlowStructVariables()) saveProject();
   const entries = gvtGetEntries();
@@ -364,100 +373,49 @@ function renderGlobalVarTable(): void {
   const cnt = document.getElementById('gvt-count');
   if(cnt) cnt.textContent = entries.length+' item'+(entries.length!==1?'s':'');
 
+  gvtRowMeta = [];
   if(filtered.length===0){
-    const tr=document.createElement('tr');
-    tr.innerHTML=`<td colspan="4" class="vt-empty">${entries.length===0
+    gvtVirt.active = false;
+    tbody.innerHTML = `<tr><td colspan="4" class="vt-empty">${entries.length===0
       ?'Change the filter or import a CSV/Excel file'
-      :'No match for filter'}</td>`;
-    tbody.appendChild(tr);
+      :'No match for filter'}</td></tr>`;
     return;
   }
 
+  const sigCache = new Map<string, VuiDeviceSignal[]>();
+  let unitSigs: VuiDeviceSignal[] | null = null;
+  const structOptions = gvtTypeStructOptions();
+  // One HTML string per <tr>, plus its kind (for the row-height estimate used by virtual scrolling).
+  const html: string[] = [];
+  const kinds: GvtRowKind[] = [];
   let lastGroup = '';
   filtered.forEach(function(entry){
     const v = entry.data as VuiProjectVariable;
-    const sigList = entry.source === 'unit' ? gvtGetUnitSigList() : gvtGetSigList(v);
+    const sigList = entry.source === 'unit'
+      ? (unitSigs || (unitSigs = gvtGetUnitSigList()))
+      : varsGetApi().gvtGetSigList(varsGetContext(), v, sigCache);
     const isExpanded = v._sigExpanded !== false;
     const groupName = (entry.bucket || entry.source) === 'user' ? 'User Variables' : 'Imported / Unit Devices';
     if(groupName !== lastGroup) {
-      const groupTr = document.createElement('tr');
-      groupTr.innerHTML = `<td colspan="4" class="gvt-group">${groupName}</td>`;
-      tbody.appendChild(groupTr);
+      html.push(`<tr><td colspan="4" class="gvt-group">${groupName}</td></tr>`);
+      kinds.push('group');
       lastGroup = groupName;
     }
 
-    //  Device header row 
-    const tr=document.createElement('tr');
-    tr.className = sigList.length ? 'vt-dev-instance' : '';
+    //  Device header row: delete | label | type | expand toggle, or the address for a primitive
+    const rowIdx = gvtRowMeta.push({ kind: 'head', entry, v, hasSigs: sigList.length > 0, isExpanded }) - 1;
+    const togCell = sigList.length
+      ? `<td class="gvt-tog"><span class="gvt-tog-inner"> <span>${isExpanded?'▼':'▶'}</span> <span class="gvt-tog-count">${sigList.length} address${sigList.length!==1?'es':''}</span> </span></td>`
+      : `<td class="gvt-tog"><input type="text" class="vt-cell addr" value="${esc2(v.address || '')}" placeholder="%MX0.0"></td>`;
+    html.push(`<tr class="${sigList.length ? 'vt-dev-instance' : ''}" data-gvt="${rowIdx}">`
+      + `<td class="vt-rownum"><button onclick="gvtDeleteVar('${entry.source}', '${String(entry.key).replace(/'/g, '\\&#39;')}')" title="Delete" class="gvt-del-btn">X</button></td>`
+      + `<td><input class="vt-cell lbl" value="${esc2(v.label||'')}" onchange="gvtEditVar('${entry.source}','${entry.key}','label',this.value)"></td>`
+      + `<td>${gvtTypeSelectHtml(structOptions, v)}</td>`
+      + togCell
+      + '</tr>');
+    kinds.push('head');
 
-    // col 1: Delete button
-    const tdDel=document.createElement('td');
-    tdDel.className='vt-rownum';
-    tdDel.innerHTML=`<button onclick="gvtDeleteVar('${entry.source}', '${String(entry.key).replace(/'/g, '\\&#39;')}')" title="Delete" class="gvt-del-btn">X</button>`;
-    tr.appendChild(tdDel);
-
-    // col 2: Label input
-    const tdL=document.createElement('td');
-    tdL.innerHTML=`<input class="vt-cell lbl" value="${esc2(v.label||'')}" onchange="gvtEditVar('${entry.source}','${entry.key}','label',this.value)">`;
-    tr.appendChild(tdL);
-
-    // col 3: Type — select box (primitive + struct/device)
-    const tdF = document.createElement('td');
-    tdF.appendChild(gvtMakeTypeSelect(entry, v));
-    tr.appendChild(tdF);
-
-    // col 4: Toggle expand / Address input (primitive)
-    const tdTog=document.createElement('td');
-    tdTog.className='gvt-tog';
-
-    if(sigList.length) {
-      // Có signals → nút toggle expand
-      tdTog.innerHTML=`<span class="gvt-tog-inner">
-        <span>${isExpanded?'▼':'▶'}</span>
-        <span class="gvt-tog-count">${sigList.length} address${sigList.length!==1?'es':''}</span>
-      </span>`;
-      tdTog.addEventListener('click',function(){
-        if((entry.source === 'imported' || entry.source === 'user') && project.variables && entry.bucket && project.variables[entry.bucket] && (project.variables[entry.bucket] as VuiProjectVariable[])[entry.key as number]) {
-          (project.variables[entry.bucket] as VuiProjectVariable[])[entry.key as number]._sigExpanded = !isExpanded;
-        } else if(entry.source === 'excel' && project.excelVars[entry.key as number]) {
-          project.excelVars[entry.key as number]._sigExpanded = !isExpanded;
-        } else if(entry.source === 'unit' && project.unitConfig && project.unitConfig[entry.key as string]) {
-          project.unitConfig[entry.key as string]._sigExpanded = !isExpanded;
-        }
-        saveProject(); renderGlobalVarTable();
-      });
-    } else {
-      // Khng c signals   nhp a ch trc tip
-      // Dùng createElement để tránh re-render mất focus khi click
-      tdTog.onclick = null;
-
-      const addrInput = document.createElement('input');
-      addrInput.type = 'text';
-      addrInput.className = 'vt-cell addr';
-      addrInput.value = v.address || '';
-      addrInput.placeholder = '%MX0.0';
-
-      // Ch lu khi blur / Enter  khng re-render gia chng
-      addrInput.addEventListener('change', function() {
-        gvtEditVar(entry.source, String(entry.key), 'address', this.value);
-      });
-      // Ngn propagation khi ang g (trnh trigger event ngoi)
-      addrInput.addEventListener('input', function(e) {
-        e.stopPropagation();
-        const hit = gvtResolveEntry(entry.source, String(entry.key));
-        if(hit.item) {
-          hit.item.address = this.value;
-          saveProject();
-        }
-      });
-
-      tdTog.appendChild(addrInput);
-    }
-
-    tr.appendChild(tdTog);
-    tbody.appendChild(tr);
-
-    //  Signal sub-rows (editable) 
+    //  Signal sub-rows (editable)
     if(isExpanded && sigList.length>0){
       const collapsed = v._nestCollapsed || {};
       const emittedGroups: Record<string, boolean> = {};
@@ -469,60 +427,244 @@ function renderGlobalVarTable(): void {
           const path = parts.slice(0, depth + 1).join('.');
           if (!emittedGroups[path]) {
             emittedGroups[path] = true;
-            tbody.appendChild(gvtMakeNestGroupRow(entry, v, path, depth, !!collapsed[path], sigList));
+            html.push(gvtNestGroupRowHtml(entry, v, path, depth, !!collapsed[path], sigList));
+            kinds.push('nest');
           }
           if (collapsed[path]) hidden = true;
         }
         if (hidden) return;
         const depth = parts.length - 1;
-        const subTr=document.createElement('tr');
-        subTr.className='vt-dev-signal-row';
         const vc=({Input:'vt-input',Output:'vt-output',Var:'vt-var'} as Record<string,string>)[sig.varType||'']||'vt-var';
         const vs=({Input:'IN',Output:'OUT',Var:'VAR'} as Record<string,string>)[sig.varType||'']||'VAR';
         const tc=({Bool:'sig-bool',Int:'sig-int',DInt:'sig-int',UInt:'sig-int',UDInt:'sig-int',Real:'sig-real',LReal:'sig-real',Word:'sig-word',DWord:'sig-word',Byte:'sig-word',String:'sig-word',Time:'sig-word'} as Record<string,string>)[sig.dataType||'Bool']||'sig-bool';
-
-        // col 1: indent marker
-        const tdSN=document.createElement('td');
-        tdSN.innerHTML='<div class="vt-sig-num"></div>';
-        subTr.appendChild(tdSN);
-
-        // col 2: Label.SignalName
-        const tdSLabel=document.createElement('td');
-        tdSLabel.innerHTML=`<div class="vt-sig-label" style="padding-left:${6 + depth * 14}px">
-          <span class="vt-sig-indent"></span>
-          <span class="vt-sig-name" title="${esc2(v.label||'?')}.${esc2(sig.name)}">${depth ? esc2(parts[depth]) : esc2(v.label||'?') + '.' + esc2(sig.name)}</span>
-        </div>`;
-        subTr.appendChild(tdSLabel);
-
-        // col 3: Type badges
-        const tdSType=document.createElement('td');
-        tdSType.innerHTML=`<span class="sdcol-type ${tc}">${esc2(sig.dataType||'Bool')}</span>
-          <span class="sdcol-io ${vc} gvt-sig-io">${vs}</span>`;
-        subTr.appendChild(tdSType);
-
-        // col 4: Address input (signal sub-row)
-        const tdSAddr=document.createElement('td');
-        const addrInp=document.createElement('input');
-        addrInp.type='text';
-        addrInp.className='vt-cell addr vt-sig-addr';
-        addrInp.value=entry.source === 'unit' ? gvtGetUnitAddr(v as unknown as VuiUnitConfig, sig.path!) : gvtGetExcelSignalAddress(v, sig);
-        addrInp.placeholder=sig.varType==='Input'?'MR':sig.varType==='Output'?'LR':'MR';
-        function commitSignalAddress(): void {
-          if (!gvtSetSignalAddress(entry, sig, addrInp.value)) return;
-          saveProject();
-          if(typeof updateVarDatalist==='function') updateVarDatalist();
-        }
-        addrInp.addEventListener('input', function(e) {
-          e.stopPropagation();
-          commitSignalAddress();
-        });
-        addrInp.addEventListener('change', commitSignalAddress);
-        tdSAddr.appendChild(addrInp);
-        subTr.appendChild(tdSAddr);
-        tbody.appendChild(subTr);
+        const addr = entry.source === 'unit' ? gvtGetUnitAddr(v as unknown as VuiUnitConfig, sig.path!) : gvtGetExcelSignalAddress(v, sig);
+        const placeholder = sig.varType==='Input'?'MR':sig.varType==='Output'?'LR':'MR';
+        const sigIdx = gvtRowMeta.push({ kind: 'sig', entry, v, sig }) - 1;
+        html.push(`<tr class="vt-dev-signal-row" data-gvt="${sigIdx}">`
+          + '<td><div class="vt-sig-num"></div></td>'
+          + `<td><div class="vt-sig-label" style="padding-left:${6 + depth * 14}px"> <span class="vt-sig-indent"></span> `
+          + `<span class="vt-sig-name" title="${esc2(v.label||'?')}.${esc2(sig.name)}">${depth ? esc2(parts[depth]) : esc2(v.label||'?') + '.' + esc2(sig.name)}</span> </div></td>`
+          + `<td><span class="sdcol-type ${tc}">${esc2(sig.dataType||'Bool')}</span> <span class="sdcol-io ${vc} gvt-sig-io">${vs}</span></td>`
+          + `<td><input type="text" class="vt-cell addr vt-sig-addr" value="${esc2(addr || '')}" placeholder="${placeholder}"></td>`
+          + '</tr>');
+        kinds.push('sig');
       });
     }
   });
+  gvtVirtualRender(tbody, html, kinds);
+}
+
+// ── Virtual scrolling ─────────────────────────────────────────
+// Layout, not JS, is the cost of a big table (~1 s for 6000 rows), so large tables keep only the rows
+// near the viewport in the DOM, between two spacer rows that hold the full scroll height.
+type GvtRowKind = 'group' | 'head' | 'sig' | 'nest';
+const GVT_VIRTUAL_MIN_ROWS = 300;
+const GVT_VIRTUAL_BUFFER_PX = 800;
+// Row heights by kind; first guesses are replaced by measured heights after each window render.
+const gvtKindHeight: Record<GvtRowKind, number> = { group: 32, head: 39, sig: 40, nest: 40 };
+const gvtVirt = {
+  active: false,
+  rows: [] as string[],
+  kinds: [] as GvtRowKind[],
+  offsets: [0] as number[], // offsets[i] = top of row i; offsets[n] = total height
+  start: 0,
+  end: 0,
+  frame: 0
+};
+
+function gvtVirtualRender(tbody: HTMLElement, rows: string[], kinds: GvtRowKind[]): void {
+  gvtVirt.rows = rows;
+  gvtVirt.kinds = kinds;
+  gvtVirt.active = rows.length > GVT_VIRTUAL_MIN_ROWS;
+  if (!gvtVirt.active) {
+    tbody.innerHTML = rows.join('');
+    return;
+  }
+  gvtVirtComputeOffsets();
+  gvtVirtUpdate(tbody, true);
+}
+
+function gvtVirtComputeOffsets(): void {
+  const kinds = gvtVirt.kinds;
+  const offsets = new Array<number>(kinds.length + 1);
+  offsets[0] = 0;
+  for (let i = 0; i < kinds.length; i++) offsets[i + 1] = offsets[i] + gvtKindHeight[kinds[i]];
+  gvtVirt.offsets = offsets;
+}
+
+// Index of the row that contains height y (clamped to the last row).
+function gvtVirtIndexAt(y: number): number {
+  const offsets = gvtVirt.offsets;
+  let lo = 0, hi = offsets.length - 2;
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >> 1;
+    if (offsets[mid] <= y) lo = mid; else hi = mid - 1;
+  }
+  return Math.max(0, lo);
+}
+
+function gvtVirtRowsHtml(from: number, to: number): string {
+  const out: string[] = [];
+  for (let i = from; i < to; i++) out.push(gvtVirt.rows[i].replace('<tr', '<tr data-r="' + i + '"'));
+  return out.join('');
+}
+
+function gvtVirtSpacerHtml(which: string, height: number): string {
+  return '<tr class="gvt-spacer" data-spacer="' + which + '"><td colspan="4" style="padding:0;border:0;height:' + height + 'px"></td></tr>';
+}
+
+function gvtVirtUpdate(tbody: HTMLElement, force: boolean, learnHeights: boolean = true): void {
+  const n = gvtVirt.rows.length;
+  const offsets = gvtVirt.offsets;
+  const total = offsets[n];
+  const scroller = tbody.closest('.panel-scroll') as HTMLElement | null;
+  // A hidden panel has no height yet; fill a window's worth so the first paint is not blank.
+  const viewH = (scroller && scroller.clientHeight) || window.innerHeight;
+  const rel = scroller ? scroller.getBoundingClientRect().top - tbody.getBoundingClientRect().top : 0;
+  const top = Math.max(0, Math.min(rel, total - viewH));
+  const bottom = top + viewH;
+  if (!force && gvtVirt.end > gvtVirt.start
+      && offsets[gvtVirt.start] <= Math.max(0, top - 200) && offsets[gvtVirt.end] >= Math.min(total, bottom + 200)) return;
+
+  const ns = gvtVirtIndexAt(Math.max(0, top - GVT_VIRTUAL_BUFFER_PX));
+  const ne = Math.min(n, gvtVirtIndexAt(bottom + GVT_VIRTUAL_BUFFER_PX) + 1);
+  const topSpacer = tbody.querySelector('tr[data-spacer="top"]') as HTMLElement | null;
+  const bottomSpacer = tbody.querySelector('tr[data-spacer="bottom"]') as HTMLElement | null;
+  if (force || !topSpacer || !bottomSpacer || ne <= gvtVirt.start || ns >= gvtVirt.end) {
+    tbody.innerHTML = gvtVirtSpacerHtml('top', offsets[ns]) + gvtVirtRowsHtml(ns, ne) + gvtVirtSpacerHtml('bottom', total - offsets[ne]);
+  } else {
+    // Patch the edges only, so the row being edited keeps its focus while the list scrolls.
+    let row = topSpacer.nextElementSibling;
+    while (row && row !== bottomSpacer) {
+      const next = row.nextElementSibling;
+      const idx = Number(row.getAttribute('data-r'));
+      if (idx < ns || idx >= ne) row.remove();
+      row = next;
+    }
+    if (ns < gvtVirt.start) topSpacer.insertAdjacentHTML('afterend', gvtVirtRowsHtml(ns, Math.min(gvtVirt.start, ne)));
+    if (ne > gvtVirt.end) bottomSpacer.insertAdjacentHTML('beforebegin', gvtVirtRowsHtml(Math.max(gvtVirt.end, ns), ne));
+  }
+  gvtVirt.start = ns;
+  gvtVirt.end = ne;
+  const heightsChanged = learnHeights && gvtVirtLearnHeights(tbody);
+  gvtVirtSetSpacers(tbody);
+  // Measured heights moved the offsets: re-check the window once.
+  if (heightsChanged) gvtVirtUpdate(tbody, false, false);
+}
+
+// Replaces the height guesses with what the rendered rows measure; true when any height changed.
+// Measures the pitch (top of the row to top of the next one) so table border-spacing is included,
+// and keeps fractions so the estimate does not drift over thousands of rows.
+function gvtVirtLearnHeights(tbody: HTMLElement): boolean {
+  const seen: Partial<Record<GvtRowKind, boolean>> = {};
+  let changed = false;
+  const rows = tbody.querySelectorAll('tr[data-r]');
+  for (let i = 0; i + 1 < rows.length; i++) {
+    const kind = gvtVirt.kinds[Number(rows[i].getAttribute('data-r'))];
+    if (!kind || seen[kind]) continue;
+    seen[kind] = true;
+    const h = rows[i + 1].getBoundingClientRect().top - rows[i].getBoundingClientRect().top;
+    if (h > 0 && Math.abs(h - gvtKindHeight[kind]) > 0.01) { gvtKindHeight[kind] = h; changed = true; }
+  }
+  if (changed) gvtVirtComputeOffsets();
+  return changed;
+}
+
+function gvtVirtSetSpacers(tbody: HTMLElement): void {
+  const offsets = gvtVirt.offsets;
+  const topCell = tbody.querySelector('tr[data-spacer="top"] > td') as HTMLElement | null;
+  const bottomCell = tbody.querySelector('tr[data-spacer="bottom"] > td') as HTMLElement | null;
+  if (topCell) topCell.style.height = offsets[gvtVirt.start] + 'px';
+  if (bottomCell) bottomCell.style.height = (offsets[offsets.length - 1] - offsets[gvtVirt.end]) + 'px';
+}
+
+function gvtVirtSchedule(tbody: HTMLElement): void {
+  if (!gvtVirt.active || gvtVirt.frame) return;
+  gvtVirt.frame = requestAnimationFrame(function() {
+    gvtVirt.frame = 0;
+    if (gvtVirt.active) gvtVirtUpdate(tbody, false);
+  });
+}
+
+function gvtRowMetaFor(tbody: HTMLElement, target: EventTarget | null): GvtRowMeta | null {
+  const el = target as HTMLElement | null;
+  const tr = el && el.closest ? el.closest('tr[data-gvt]') as HTMLElement | null : null;
+  // A handler earlier in the dispatch may have re-rendered the table; its old rows no longer map to gvtRowMeta.
+  if (!tr || !tbody.contains(tr)) return null;
+  return gvtRowMeta[Number(tr.dataset.gvt)] || null;
+}
+
+function gvtCancelPendingSave(): void {
+  if (gvtSaveTimer !== undefined) { clearTimeout(gvtSaveTimer); gvtSaveTimer = undefined; }
+}
+
+function gvtBindTableEvents(tbody: HTMLElement): void {
+  if (tbody.dataset.gvtBound) return;
+  tbody.dataset.gvtBound = '1';
+
+  const scroller = tbody.closest('.panel-scroll') as HTMLElement | null;
+  if (scroller) {
+    scroller.addEventListener('scroll', function() { gvtVirtSchedule(tbody); }, { passive: true });
+    // Also covers the panel being shown again or the window being resized.
+    if (typeof ResizeObserver === 'function') new ResizeObserver(function() { gvtVirtSchedule(tbody); }).observe(scroller);
+  }
+
+  tbody.addEventListener('click', function(ev) {
+    const meta = gvtRowMetaFor(tbody, ev.target);
+    if (!meta) return;
+    if (meta.kind === 'nest') {
+      const rec = gvtStoredRecord(meta.entry);
+      if (!rec) return;
+      const map = rec._nestCollapsed || (rec._nestCollapsed = {});
+      if (meta.isCollapsed) delete map[meta.path!]; else map[meta.path!] = true;
+      saveProject(); renderGlobalVarTable();
+    } else if (meta.kind === 'head' && meta.hasSigs && (ev.target as HTMLElement).closest('td.gvt-tog')) {
+      const rec = gvtStoredRecord(meta.entry);
+      if (!rec) return;
+      rec._sigExpanded = !meta.isExpanded;
+      saveProject(); renderGlobalVarTable();
+    }
+  });
+
+  tbody.addEventListener('input', function(ev) {
+    const input = ev.target as HTMLInputElement;
+    if (!input.classList || !input.classList.contains('addr')) return;
+    const meta = gvtRowMetaFor(tbody, input);
+    if (!meta) return;
+    // Keep keystrokes from triggering handlers outside the table.
+    ev.stopPropagation();
+    if (meta.kind === 'sig') {
+      if (gvtSetSignalAddress(meta.entry, meta.sig!, input.value)) gvtScheduleSave();
+    } else if (meta.kind === 'head') {
+      const hit = gvtResolveEntry(meta.entry.source, String(meta.entry.key));
+      if (hit.item) { hit.item.address = input.value; gvtScheduleSave(); }
+    }
+  });
+
+  tbody.addEventListener('change', function(ev) {
+    const el = ev.target as HTMLInputElement | HTMLSelectElement;
+    if (!el.classList) return;
+    const meta = gvtRowMetaFor(tbody, el);
+    if (!meta) return;
+    if (meta.kind === 'head' && el.classList.contains('gvt-type-select')) {
+      gvtEditVar(meta.entry.source, String(meta.entry.key), 'format', el.value);
+    } else if (meta.kind === 'head' && el.classList.contains('addr')) {
+      gvtCancelPendingSave();
+      gvtEditVar(meta.entry.source, String(meta.entry.key), 'address', el.value);
+    } else if (meta.kind === 'sig' && el.classList.contains('vt-sig-addr')) {
+      gvtCancelPendingSave();
+      if (!gvtSetSignalAddress(meta.entry, meta.sig!, el.value)) return;
+      saveProject();
+      if(typeof updateVarDatalist==='function') updateVarDatalist();
+    }
+  });
+}
+
+// Debounced handler for the variable table's filter box.
+let gvtSearchTimer: number | undefined;
+function gvtOnSearchInput(): void {
+  if (gvtSearchTimer !== undefined) clearTimeout(gvtSearchTimer);
+  gvtSearchTimer = window.setTimeout(function() { gvtSearchTimer = undefined; renderGlobalVarTable(); }, 150);
 }
 
 // Writes a UI-only flag back onto the stored variable/unit record behind a table entry.
@@ -535,26 +677,16 @@ function gvtStoredRecord(entry: GrafcetStudioVars.VarEntry): VuiProjectVariable 
   return null;
 }
 
-function gvtMakeNestGroupRow(entry: GrafcetStudioVars.VarEntry, v: VuiProjectVariable, path: string, depth: number, isCollapsed: boolean, sigList: GrafcetStudioProject.DeviceSignal[]): HTMLTableRowElement {
+function gvtNestGroupRowHtml(entry: GrafcetStudioVars.VarEntry, v: VuiProjectVariable, path: string, depth: number, isCollapsed: boolean, sigList: GrafcetStudioProject.DeviceSignal[]): string {
   const leafCount = sigList.filter(function(sig) { return String(sig.name || sig.id || '').indexOf(path + '.') === 0; }).length;
   const name = path.split('.').pop() || path;
-  const tr = document.createElement('tr');
-  tr.className = 'vt-dev-signal-row gvt-nest-row';
-  tr.innerHTML = `<td><div class="vt-sig-num"></div></td>
-    <td><div class="vt-sig-label" style="padding-left:${6 + depth * 14}px" title="${esc2(v.label||'?')}.${esc2(path)}">
-      <span class="gvt-nest-caret">${isCollapsed ? '▶' : '▼'}</span>
-      <span class="vt-sig-name">${depth ? '' : esc2(v.label||'?') + '.'}${esc2(name)}</span>
-    </div></td>
-    <td><span class="sdcol-type sig-word">STRUCT</span></td>
-    <td class="gvt-tog"><span class="gvt-tog-count">${leafCount} member${leafCount !== 1 ? 's' : ''}</span></td>`;
-  tr.addEventListener('click', function() {
-    const rec = gvtStoredRecord(entry);
-    if (!rec) return;
-    const map = rec._nestCollapsed || (rec._nestCollapsed = {});
-    if (isCollapsed) delete map[path]; else map[path] = true;
-    saveProject(); renderGlobalVarTable();
-  });
-  return tr;
+  const rowIdx = gvtRowMeta.push({ kind: 'nest', entry, v, path, isCollapsed }) - 1;
+  return `<tr class="vt-dev-signal-row gvt-nest-row" data-gvt="${rowIdx}"><td><div class="vt-sig-num"></div></td>`
+    + `<td><div class="vt-sig-label" style="padding-left:${6 + depth * 14}px" title="${esc2(v.label||'?')}.${esc2(path)}">`
+    + ` <span class="gvt-nest-caret">${isCollapsed ? '▶' : '▼'}</span> `
+    + `<span class="vt-sig-name">${depth ? '' : esc2(v.label||'?') + '.'}${esc2(name)}</span> </div></td>`
+    + '<td><span class="sdcol-type sig-word">STRUCT</span></td>'
+    + `<td class="gvt-tog"><span class="gvt-tog-count">${leafCount} member${leafCount !== 1 ? 's' : ''}</span></td></tr>`;
 }
 
 // Expands or collapses every struct row, including nested members.
@@ -583,6 +715,14 @@ function gvtResolveEntry(source: string, key: string | number): GrafcetStudioVar
 }
 
 function gvtEditVar(source: string, key: string | number, field: string, value: unknown): void {
+  if (field === 'label') {
+    value = String(value ?? '').trim();
+    if (!isValidTagName(value)) {
+      notifyError('Invalid variable name "' + value + '": use only ' + TAG_NAME_RULE + '.');
+      renderGlobalVarTable();
+      return;
+    }
+  }
   const hit = varsGetApi().gvtEditVar(varsGetContext(), source, key, field, value);
   if(!hit.item) return;
   saveProject();

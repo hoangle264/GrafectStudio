@@ -72,7 +72,7 @@ public class KeyenceGenerator : LegacyCodeGeneratorBase
 
         var rendered = string.Join(Environment.NewLine, renderedSections);
         return RenderedOutputLooksExpressionBased(rendered)
-            ? Keyence.MnemonicEmitter.ConvertPseudoExpressions(rendered, payload.Variables)
+            ? Keyence.MnemonicEmitter.ConvertPseudoExpressions(rendered, payload.Variables, "unit code")
             : rendered;
     }
 
