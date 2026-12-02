@@ -30,8 +30,37 @@ public sealed class ErrorGenerator : IErrorGenerator
         "SystemControl"  // được tách riêng thành field systemControl
     };
 
-    public string Generate(CodegenPayload payload)
+    /// <summary>Model for Error.hbs. Throws when an Alarm cannot be resolved (see <see cref="ErrorAlarmBuilder"/>).</summary>
+    public string Generate(CodegenPayload payload) => GenerateModel(payload, throwOnAlarmErrors: true);
+
+    /// <summary>Warnings of Error.mnm (devices without an Alarm, error signals without an address).</summary>
+    public static IList<string> CollectWarnings(CodegenPayload payload)
     {
+        var build = ErrorAlarmBuilder.Build(payload);
+        return build.Errors.Count > 0 ? new List<string>() : build.Warnings;
+    }
+
+    /// <param name="throwOnAlarmErrors">false keeps only the alarms that resolve (template variable catalog).</param>
+    public string GenerateModel(CodegenPayload payload, bool throwOnAlarmErrors)
+    {
+        var alarmBuild = ErrorAlarmBuilder.Build(payload);
+        if (throwOnAlarmErrors && alarmBuild.Errors.Count > 0)
+        {
+            throw new InvalidOperationException("Error.mnm: cannot resolve the alarms.\n- " + string.Join("\n- ", alarmBuild.Errors));
+        }
+
+        var alarms = alarmBuild.Alarms.Select((alarm, index) => new
+        {
+            index,
+            name = alarm.Name,
+            functionName = alarm.FunctionName,
+            device = alarm.Device,
+            deviceType = alarm.DeviceType,
+            error = alarm.Error,
+            errorId = alarm.ErrorId,
+            signalAddresses = alarm.SignalAddresses
+        }).ToList();
+
         var errors = payload.Flows
             .SelectMany(flow => flow.Transitions)
             .Select(transition => new
@@ -63,6 +92,7 @@ public sealed class ErrorGenerator : IErrorGenerator
         // Dùng JsonNode để có thể bỏ qua field "unit" khi null
         var result = new JsonObject
         {
+            ["alarms"]       = JsonSerializer.SerializeToNode(alarms, JsonOptions),
             ["errors"]       = JsonSerializer.SerializeToNode(errors, JsonOptions),
             ["deviceGroups"] = JsonSerializer.SerializeToNode(deviceGroups, JsonOptions)
         };

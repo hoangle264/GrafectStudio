@@ -58,6 +58,22 @@ public class DeviceCommand
     public DeviceCommandInterlock? Interlock { get; init; }
 }
 
+/// <summary>
+/// PLCopen-style error outputs of a device type: one BOOL Error and one ErrorID code. Values are signal
+/// paths in the type's Struct Data (e.g. "Sts.Error"), resolved per device to its real addresses.
+/// </summary>
+public class DeviceErrorSignals
+{
+    [JsonPropertyName("errorSignal")]
+    public string ErrorSignal { get; init; } = string.Empty;
+
+    [JsonPropertyName("errorIdSignal")]
+    public string ErrorIdSignal { get; init; } = string.Empty;
+
+    [JsonIgnore]
+    public bool IsComplete => !string.IsNullOrWhiteSpace(ErrorSignal) && !string.IsNullOrWhiteSpace(ErrorIdSignal);
+}
+
 public class DeviceLibraryEntry
 {
     [JsonPropertyName("deviceId")]
@@ -68,6 +84,10 @@ public class DeviceLibraryEntry
 
     [JsonPropertyName("commands")]
     public IDictionary<string, DeviceCommand> Commands { get; init; } = new Dictionary<string, DeviceCommand>(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Optional: the signals an Alarm reads for this device type (Error.mnm).</summary>
+    [JsonPropertyName("error")]
+    public DeviceErrorSignals? Error { get; init; }
 }
 
 public class DeviceLibraryRoot
@@ -91,5 +111,16 @@ public class DeviceLibraryRoot
             .Where(device => !string.IsNullOrWhiteSpace(device.DeviceId))
             .GroupBy(device => device.DeviceId, StringComparer.OrdinalIgnoreCase)
             .ToDictionary(group => group.Key, group => group.First(), StringComparer.OrdinalIgnoreCase);
+    }
+
+    /// <summary>Entry for a Struct Data type name: by deviceId (as device commands do), then by name.</summary>
+    public DeviceLibraryEntry? FindByTypeName(string? typeName)
+    {
+        if (string.IsNullOrWhiteSpace(typeName)) return null;
+        var key = typeName.Trim();
+        return ById.TryGetValue(key, out var entry)
+            ? entry
+            : Devices.FirstOrDefault(device => string.Equals(device.DeviceId, key, StringComparison.OrdinalIgnoreCase))
+              ?? Devices.FirstOrDefault(device => string.Equals(device.Name, key, StringComparison.OrdinalIgnoreCase));
     }
 }

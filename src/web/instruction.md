@@ -482,6 +482,32 @@ OUT  {{pad cmpAddr}}; {{{actionLabel}}} Cmp
 
 `complete` được resolve từ `commands[*].complete.sensor` theo `driveSignal` của action. Ví dụ action `CY1.CoilA` dùng command có `driveSignal = "CoilA"`, sau đó lấy `complete.sensor = "LSH"` để tra địa chỉ `CY1.LSH` trong imported Struct Data.
 
+#### Mục `error` và Alarm (Error.mnm)
+
+Thiết bị theo chuẩn PLCopen có 1 signal Error (BOOL) và 1 signal ErrorID (UINT). Mỗi loại thiết bị khai báo 2 signal này trong mục `error` (không bắt buộc, entry cũ không bị ảnh hưởng). Giá trị là đường dẫn signal trong Struct Data của loại đó:
+
+```json
+{
+  "deviceId": "cylinder",
+  "name": "Cylinder",
+  "error": { "errorSignal": "Status.Error", "errorIdSignal": "Status.ErrorID" },
+  "commands": { }
+}
+```
+
+Alarm là biến của một Struct Data có 2 trường **App only** là `FunctionName` (tên instance FB Alarm, không được trùng) và `Device` (tên thiết bị phát lỗi, vd `CY01`). Khi gencode, `ErrorGenerator` đọc `Device` của từng Alarm, tra loại thiết bị đó trong Devices.json (theo `deviceId`, sau đó theo `name`), rồi lấy địa chỉ thật của 2 signal. Kết quả được đưa cho `simple/Error.hbs` dưới dạng `alarms`:
+
+| Trường | Ý nghĩa |
+|---|---|
+| `index` | số thứ tự Alarm, bắt đầu từ 0 |
+| `name` | tên biến Alarm |
+| `functionName` | tên instance FB Alarm |
+| `device` / `deviceType` | thiết bị và loại thiết bị |
+| `error` / `errorId` | địa chỉ Error / ErrorID của thiết bị |
+| `signalAddresses` | các signal của biến Alarm |
+
+Gencode dừng và báo lỗi khi: `FunctionName` hoặc `Device` trống; `Device` không tồn tại; loại thiết bị không có mục `error`; signal trong mục `error` không có trong Struct Data; `FunctionName` bị trùng; hai trường này chưa đánh dấu App only. Gencode vẫn chạy nhưng kèm cảnh báo khi: signal Error/ErrorID chưa có địa chỉ (khi đó dùng tên biến, vd `CY01.Status.Error`); thiết bị có mục `error` nhưng không có Alarm nào trỏ tới.
+
 DisSns (`DisSnsH` / `DisSnsL`) không còn nằm trong logic hoàn tất step của `auto/origin`. Nếu cần bypass sensor, chỉ dùng ở logic khác như error timer output, không đưa vào `step-body.hbs`.
 
 ### 10.7 Generic device output rendering

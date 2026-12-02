@@ -91,7 +91,7 @@ public static class TemplateVariableCatalog
 
         return name switch
         {
-            "error" when folder != "" => new ErrorGenerator().Generate(payload),
+            "error" when folder != "" => new ErrorGenerator().GenerateModel(payload, throwOnAlarmErrors: false),
             "system" or "systemcontrol" when folder != "" => new SystemControlGenerator().GenerateSystem(payload),
             "orchestrator" when folder != "" => new SystemControlGenerator().GenerateOrchestrator(payload),
             "devicemanager" when folder != "" => new DeviceManagerGenerator().Generate(payload),
