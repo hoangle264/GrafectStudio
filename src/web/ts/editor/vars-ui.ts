@@ -434,11 +434,12 @@ function renderGlobalVarTable(): void {
         }
         if (hidden) return;
         const depth = parts.length - 1;
-        const vc=({Input:'vt-input',Output:'vt-output',Var:'vt-var'} as Record<string,string>)[sig.varType||'']||'vt-var';
-        const vs=({Input:'IN',Output:'OUT',Var:'VAR'} as Record<string,string>)[sig.varType||'']||'VAR';
+        const vc=sig.appOnly?'vt-app':({Input:'vt-input',Output:'vt-output',Var:'vt-var'} as Record<string,string>)[sig.varType||'']||'vt-var';
+        const vs=sig.appOnly?'APP':({Input:'IN',Output:'OUT',Var:'VAR'} as Record<string,string>)[sig.varType||'']||'VAR';
         const tc=({Bool:'sig-bool',Int:'sig-int',DInt:'sig-int',UInt:'sig-int',UDInt:'sig-int',Real:'sig-real',LReal:'sig-real',Word:'sig-word',DWord:'sig-word',Byte:'sig-word',String:'sig-word',Time:'sig-word'} as Record<string,string>)[sig.dataType||'Bool']||'sig-bool';
         const addr = entry.source === 'unit' ? gvtGetUnitAddr(v as unknown as VuiUnitConfig, sig.path!) : gvtGetExcelSignalAddress(v, sig);
-        const placeholder = sig.varType==='Input'?'MR':sig.varType==='Output'?'LR':'MR';
+        // App-only members hold a value (e.g. Alarm.Device = "CY01"), not a PLC address.
+        const placeholder = sig.appOnly?'value':sig.varType==='Input'?'MR':sig.varType==='Output'?'LR':'MR';
         const sigIdx = gvtRowMeta.push({ kind: 'sig', entry, v, sig }) - 1;
         html.push(`<tr class="vt-dev-signal-row" data-gvt="${sigIdx}">`
           + '<td><div class="vt-sig-num"></div></td>'

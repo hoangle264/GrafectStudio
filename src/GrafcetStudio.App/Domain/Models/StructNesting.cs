@@ -52,6 +52,12 @@ public static class StructNesting
         return leaves;
     }
 
+    /// <summary>Leaf paths of app-only members (<see cref="DeviceSignal.AppOnly"/>), nested leaves included.</summary>
+    public static ISet<string> AppOnlyLeafPaths(DeviceType root, IEnumerable<DeviceType> deviceTypes)
+        => new HashSet<string>(
+            FlattenLeaves(root, deviceTypes).Where(leaf => leaf.Signal.AppOnly).Select(leaf => leaf.Path),
+            StringComparer.OrdinalIgnoreCase);
+
     /// <summary>Paths of struct-typed members that were expanded ("Sensor", "Sensor.Probe"); they never carry an address.</summary>
     public static IReadOnlyList<string> ContainerPaths(DeviceType root, IEnumerable<DeviceType> deviceTypes)
     {

@@ -99,7 +99,9 @@ function renderStructPanel(devId) {
     <tr>
       <td>${esc2(sig.name||'')}</td>
       <td><span class="sdcol-type sig-bool">${esc2(sig.dataType||'Bool')}</span></td>
-      <td><span class="sdcol-io vt-${String(sig.varType||'Var').toLowerCase()}">${esc2(sig.varType||'Var')}</span></td>
+      <td>${sig.appOnly
+        ? '<span class="sdcol-io vt-app" title="Value per instance, not declared on the PLC">App only</span>'
+        : `<span class="sdcol-io vt-${String(sig.varType||'Var').toLowerCase()}">${esc2(sig.varType||'Var')}</span>`}</td>
       <td>${esc2(sig.address||'')}</td>
       <td>${esc2(sig.comment||'')}</td>
     </tr>`).join('');

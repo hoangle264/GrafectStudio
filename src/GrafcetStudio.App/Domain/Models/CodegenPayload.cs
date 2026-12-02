@@ -66,7 +66,7 @@ public class CodegenPayload
             var matchingDevice = DeviceTypes.FirstOrDefault(d => string.Equals(d.Name, targetName, StringComparison.OrdinalIgnoreCase));
             if (matchingDevice != null && matchingDevice.Signals != null && matchingDevice.Signals.Count > 0)
             {
-                foreach (var s in matchingDevice.Signals)
+                foreach (var s in matchingDevice.Signals.Where(signal => !signal.AppOnly))
                 {
                     SharedFlowStruct.Members.Add(new SharedFlowStructMember
                     {
@@ -98,6 +98,7 @@ public class CodegenPayload
         {
             deviceTypesByName.TryGetValue(variable.Format, out var deviceType);
             IEnumerable<string>? signalNames = null;
+            ISet<string>? appOnly = null;
             if (deviceType is not null)
             {
                 // A struct-typed member has no address of its own; its leaves ("Sensor.Fwd") carry them.
@@ -109,14 +110,18 @@ public class CodegenPayload
                     }
                 }
 
+                // App-only members hold an app value, not a PLC operand: an empty one stays empty.
+                appOnly = StructNesting.AppOnlyLeafPaths(deviceType, DeviceTypes);
+
                 signalNames = StructNesting.FlattenLeaves(deviceType, DeviceTypes)
+                    .Where(leaf => !leaf.Signal.AppOnly)
                     .Where(leaf => leaf.Depth > 1
                         ? !variable.SignalAddresses.ContainsKey(leaf.Path)
                         : !variable.SignalAddresses.ContainsKey(leaf.Signal.Id) && !variable.SignalAddresses.ContainsKey(leaf.Signal.Name))
                     .Select(leaf => leaf.Path)
                     .ToList();
             }
-            FillSignalLabels(variable.Label, variable.SignalAddresses, signalNames);
+            FillSignalLabels(variable.Label, variable.SignalAddresses, signalNames, appOnly);
 
             if (variable.SignalAddresses.Count == 0 && string.IsNullOrWhiteSpace(variable.Address))
             {
@@ -132,7 +137,7 @@ public class CodegenPayload
         if (System is not null) FillSignalLabels(System.Label, System.SignalAddresses, null);
     }
 
-    private static void FillSignalLabels(string ownerLabel, IDictionary<string, string> signalAddresses, IEnumerable<string>? missingSignals)
+    private static void FillSignalLabels(string ownerLabel, IDictionary<string, string> signalAddresses, IEnumerable<string>? missingSignals, ISet<string>? appOnly = null)
     {
         if (string.IsNullOrWhiteSpace(ownerLabel)) return;
 
@@ -143,6 +148,7 @@ public class CodegenPayload
 
         foreach (var signal in signalAddresses.Keys.ToList())
         {
+            if (appOnly is not null && appOnly.Contains(signal)) continue;
             if (string.IsNullOrWhiteSpace(signalAddresses[signal])) signalAddresses[signal] = $"{ownerLabel}.{signal}";
         }
     }

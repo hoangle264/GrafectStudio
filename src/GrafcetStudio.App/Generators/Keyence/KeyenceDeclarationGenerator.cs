@@ -96,7 +96,8 @@ public static class KeyenceDeclarationGenerator
 
         foreach (var type in orderedTypes)
         {
-            AppendType(sb, TypeIdentifier(type.Name), type.Signals.Select(signal =>
+            // App-only members (e.g. Alarm.Device) exist only in GrafcetStudio, never on the PLC.
+            AppendType(sb, TypeIdentifier(type.Name), type.Signals.Where(signal => !signal.AppOnly).Select(signal =>
             {
                 var child = StructNesting.FindSignalType(deviceTypes, signal);
                 var memberType = child is not null
@@ -126,7 +127,7 @@ public static class KeyenceDeclarationGenerator
     private static void AddTypeWithDependencies(DeviceType type, IList<DeviceType> deviceTypes, List<DeviceType> ordered, HashSet<string> seen, HashSet<string> stack)
     {
         if (seen.Contains(type.Id) || !stack.Add(type.Id)) return;
-        foreach (var signal in type.Signals)
+        foreach (var signal in type.Signals.Where(signal => !signal.AppOnly))
         {
             var child = StructNesting.FindSignalType(deviceTypes, signal);
             if (child is not null) AddTypeWithDependencies(child, deviceTypes, ordered, seen, stack);

@@ -162,7 +162,8 @@ public sealed class SiemensDbUdtGenerator : ICodeGenerator
 
     private static void AddDeviceTypeMembers(Member parent, DeviceType deviceType, IList<DeviceType> deviceTypes, int depth)
     {
-        foreach (var signal in deviceType.Signals ?? [])
+        // App-only members (e.g. Alarm.Device) exist only in GrafcetStudio, never in the UDT/DB.
+        foreach (var signal in (deviceType.Signals ?? []).Where(signal => !signal.AppOnly))
         {
             var name = SanitizeMemberName(signal.Name);
             var childType = FindDeviceType(deviceTypes, signal.DataType, signal.NestedTypeId);

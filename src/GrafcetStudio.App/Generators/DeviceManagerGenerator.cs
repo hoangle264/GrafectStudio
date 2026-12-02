@@ -23,7 +23,7 @@ public sealed class DeviceManagerGenerator : IDeviceManagerGenerator
             {
                 type = group.Key,
                 file = $"DeviceManager_{NormalizeDeviceKind(group.Key)}.st",
-                signals = group.SelectMany(deviceType => deviceType.Signals).Select(signal => new
+                signals = group.SelectMany(deviceType => deviceType.Signals).Where(signal => !signal.AppOnly).Select(signal => new
                 {
                     id = signal.Id,
                     name = signal.Name,

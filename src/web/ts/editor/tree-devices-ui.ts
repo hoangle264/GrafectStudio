@@ -356,8 +356,8 @@ function makeDevTypeRow(dev: DevDeviceType, systemHint?: string): HTMLElement {
       const row=document.createElement('div');
       row.className='tree-dev-sig-row';
       const tc=({Bool:'sig-bool',Int:'sig-int',DInt:'sig-int',UInt:'sig-int',UDInt:'sig-int',Real:'sig-real',LReal:'sig-real',Word:'sig-word',DWord:'sig-word',Byte:'sig-word',String:'sig-word',Time:'sig-word'} as Record<string,string>)[sig.dataType]||'sig-bool';
-      const vc=({Input:'vt-input',Output:'vt-output',Var:'vt-var'} as Record<string,string>)[sig.varType||'']||'vt-var';
-      const vs=({Input:'IN',Output:'OUT',Var:'VAR'} as Record<string,string>)[sig.varType||'']||'VAR';
+      const vc=sig.appOnly?'vt-app':({Input:'vt-input',Output:'vt-output',Var:'vt-var'} as Record<string,string>)[sig.varType||'']||'vt-var';
+      const vs=sig.appOnly?'APP':({Input:'IN',Output:'OUT',Var:'VAR'} as Record<string,string>)[sig.varType||'']||'VAR';
       row.innerHTML=`
         <span class="sdcol-name" title="${esc2(sig.name)}">${esc2(sig.name)}</span>
         <span class="sdcol-type ${tc}">${esc2(sig.dataType||'Bool')}</span>
@@ -568,6 +568,7 @@ function openDeviceTypeModal(devId: string | null, folderId?: string): void {
             <th class="col-name">Signal name</th>
             <th class="col-type">Data type</th>
             <th class="col-var">Variable type</th>
+            <th class="col-app" title="App only: the value is kept per instance in GrafcetStudio and never declared on the PLC">App only</th>
             <th class="col-addr">Address</th>
             <th>Comment</th>
             <th class="col-del"></th>
@@ -622,11 +623,17 @@ function devModalTypeOptions(sig?: DevDeviceSignal): string {
 
 function devModalSyncRowType(tr: HTMLTableRowElement): void {
   const isStruct = String((tr.querySelector('[data-f="dataType"]') as HTMLSelectElement).value).indexOf('struct:') === 0;
+  const appBox = tr.querySelector('[data-f="appOnly"]') as HTMLInputElement | null;
+  // A struct-typed member cannot be app-only: its leaves decide for themselves.
+  if (appBox) { appBox.disabled = isStruct; if (isStruct) appBox.checked = false; }
+  const appOnly = !!appBox && appBox.checked;
+  const varSel = tr.querySelector('[data-f="varType"]') as HTMLSelectElement | null;
+  if (varSel) { varSel.disabled = appOnly; if (appOnly) varSel.value = 'Var'; }
   const addr = tr.querySelector('[data-f="address"]') as HTMLInputElement | null;
   if (!addr) return;
-  addr.disabled = isStruct;
-  addr.placeholder = isStruct ? 'set per member in Variables' : '%IX0.0 / %QX0.0';
-  if (isStruct) addr.value = '';
+  addr.disabled = isStruct || appOnly;
+  addr.placeholder = isStruct ? 'set per member in Variables' : appOnly ? 'value per instance in Variables' : '%IX0.0 / %QX0.0';
+  if (isStruct || appOnly) addr.value = '';
 }
 
 function devModalAddRow(sig?: DevDeviceSignal): void {
@@ -649,11 +656,13 @@ function devModalAddRow(sig?: DevDeviceSignal): void {
         <option value="Var"    ${(sig?.varType||'')==='Var'   ?'selected':''}>Var</option>
       </select>
     </td>
+    <td class="col-app"><input type="checkbox" data-f="appOnly" ${sig?.appOnly?'checked':''} title="App only: value per instance, not declared on the PLC"></td>
     <td><input class="dev-sig-input is-addr" placeholder="%IX0.0 / %QX0.0" value="${esc2(sig?.address||'')}" data-f="address"></td>
     <td><input class="dev-sig-input is-comment" placeholder="e.g. Lower limit sensor" value="${esc2(sig?.comment||'')}" data-f="comment"></td>
     <td><button class="dev-del-row" onclick="this.closest('tr').remove()">✕</button></td>`;
   tbody.appendChild(tr);
   (tr.querySelector('[data-f="dataType"]') as HTMLSelectElement).addEventListener('change', () => devModalSyncRowType(tr));
+  (tr.querySelector('[data-f="appOnly"]') as HTMLInputElement).addEventListener('change', () => devModalSyncRowType(tr));
   devModalSyncRowType(tr);
 }
 
@@ -664,7 +673,9 @@ function confirmDeviceType(): void {
   const signals=Array.from(document.getElementById('dev-modal-tbody')!.querySelectorAll('tr')).map(tr=>{
     const typeValue = (tr.querySelector('[data-f="dataType"]') as HTMLSelectElement).value;
     const nestedTypeId = typeValue.indexOf('struct:') === 0 ? typeValue.slice('struct:'.length) : '';
+    const appOnly = !nestedTypeId && !!(tr.querySelector('[data-f="appOnly"]') as HTMLInputElement | null)?.checked;
     return {
+      appOnly,
       id: String(tr.dataset.sigId || '').trim(),
       name: (tr.querySelector('[data-f="name"]') as HTMLInputElement).value.trim(),
       dataType: nestedTypeId ? '' : typeValue,

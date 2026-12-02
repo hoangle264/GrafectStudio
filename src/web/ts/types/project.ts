@@ -207,6 +207,9 @@ namespace GrafcetStudioProject {
     comment?: string;
     path?: string;
     nestedTypeId?: string;   // nested DeviceType reference; optional, can be inferred from dataType
+    // true => member exists only in the app (e.g. Alarm.FunctionName, Alarm.Device): each instance keeps its
+    // value in signalAddresses; never declared on the PLC, never IO-mapped, never offered in conditions/actions
+    appOnly?: boolean;
     [key: string]: unknown;
   }
 

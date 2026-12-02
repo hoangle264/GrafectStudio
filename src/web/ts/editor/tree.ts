@@ -21,6 +21,7 @@ namespace GrafcetStudioTree {
     address?: string;
     comment?: string;
     nestedTypeId?: string;
+    appOnly?: boolean;
   }
 
   export interface ConfirmDeviceTypeInput {
@@ -234,6 +235,11 @@ namespace GrafcetStudioTree {
         const child = devices.find(item => item.id === nestedTypeId);
         if (!child) { missingType = nextId; return; }
         signals.push({ id: nextId, name: nextId, dataType: child.name, nestedTypeId: child.id, varType: signal.varType || 'Var', address: '', comment: signal.comment || '' });
+        return;
+      }
+      if (signal.appOnly) {
+        // App-only: a per-instance value, not a PLC member, so no IO direction and no default address.
+        signals.push({ id: nextId, name: nextId, dataType: signal.dataType || 'String', varType: 'Var', address: '', comment: signal.comment || '', appOnly: true });
         return;
       }
       signals.push({

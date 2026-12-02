@@ -69,7 +69,7 @@ public static class GeneratorContextBuilder
                 partialName = $"device_{kind}",
                 standardPartialName = ResolveStandardDevicePartial(kind),
                 signalAddresses = SignalAddressTree.Build(variable.SignalAddresses),
-                signals = deviceType?.Signals.Select(signal => new DeviceSignalContext
+                signals = deviceType?.Signals.Where(signal => !signal.AppOnly).Select(signal => new DeviceSignalContext
                 {
                     id = signal.Id,
                     name = signal.Name,
