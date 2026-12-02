@@ -484,18 +484,38 @@ OUT  {{pad cmpAddr}}; {{{actionLabel}}} Cmp
 
 #### Mục `error` và Alarm (Error.mnm)
 
-Thiết bị theo chuẩn PLCopen có 1 signal Error (BOOL) và 1 signal ErrorID (UINT). Mỗi loại thiết bị khai báo 2 signal này trong mục `error` (không bắt buộc, entry cũ không bị ảnh hưởng). Giá trị là đường dẫn signal trong Struct Data của loại đó:
+Thiết bị theo chuẩn PLCopen có 1 signal Error (BOOL) và 1 signal ErrorID (UINT). Mỗi loại thiết bị khai báo trong mục `error` (không bắt buộc, entry cũ không bị ảnh hưởng): 2 signal này (đường dẫn signal trong Struct Data của loại đó) và danh sách mã lỗi `codes`:
 
 ```json
 {
   "deviceId": "cylinder",
   "name": "Cylinder",
-  "error": { "errorSignal": "Status.Error", "errorIdSignal": "Status.ErrorID" },
+  "error": {
+    "errorSignal": "Status.Error",
+    "errorIdSignal": "Status.ErrorID",
+    "codes": [
+      { "id": 1, "message": "Cylinder extend timeout" },
+      { "id": 2, "message": "Cylinder retract timeout" },
+      { "id": 100, "op": ">=", "message": "Cylinder other fault" }
+    ]
+  },
   "commands": { }
 }
 ```
 
-Alarm là biến của một Struct Data có 2 trường **App only** là `FunctionName` (tên instance FB Alarm, không được trùng) và `Device` (tên thiết bị phát lỗi, vd `CY01`). Khi gencode, `ErrorGenerator` đọc `Device` của từng Alarm, tra loại thiết bị đó trong Devices.json (theo `deviceId`, sau đó theo `name`), rồi lấy địa chỉ thật của 2 signal. Kết quả được đưa cho `simple/Error.hbs` dưới dạng `alarms`:
+Alarm là biến của một Struct Data có 3 trường **App only**:
+
+| Trường | Ý nghĩa |
+|---|---|
+| `FunctionName` | tên instance FB Alarm, không được trùng |
+| `Device` | tên thiết bị phát lỗi, vd `CY01` |
+| `ErrorCode` | mã lỗi Alarm theo dõi, phải có trong `codes` của loại thiết bị |
+
+Mỗi mã trong `codes` có thể có `op` là một trong `=`, `<`, `>`, `<=`, `>=`, mặc định là `=`. ErrorID được so với `id` theo dấu này, ví dụ `{ "id": 100, "op": ">=" }` nghĩa là Alarm bật khi ErrorID ≥ 100.
+
+Mỗi mã lỗi của mỗi thiết bị cần một Alarm riêng, vd `AL_CY01_1` (Device `CY01`, ErrorCode `1`) và `AL_CY01_2` (Device `CY01`, ErrorCode `2`).
+
+Khi gencode, `ErrorGenerator` đọc `Device` của từng Alarm, tra loại thiết bị đó trong Devices.json (theo `deviceId`, sau đó theo `name`), rồi lấy địa chỉ thật của 2 signal. Kết quả được đưa cho `simple/Error.hbs` dưới dạng `alarms`:
 
 | Trường | Ý nghĩa |
 |---|---|
@@ -504,9 +524,22 @@ Alarm là biến của một Struct Data có 2 trường **App only** là `Funct
 | `functionName` | tên instance FB Alarm |
 | `device` / `deviceType` | thiết bị và loại thiết bị |
 | `error` / `errorId` | địa chỉ Error / ErrorID của thiết bị |
+| `errorCode` / `compare` / `message` | mã lỗi, dấu so sánh (`op`) và nội dung lấy từ `codes`; trong template dùng `{{{compare}}}` (3 ngoặc) để `>` không bị đổi thành `&gt;` |
 | `signalAddresses` | các signal của biến Alarm |
 
-Gencode dừng và báo lỗi khi: `FunctionName` hoặc `Device` trống; `Device` không tồn tại; loại thiết bị không có mục `error`; signal trong mục `error` không có trong Struct Data; `FunctionName` bị trùng; hai trường này chưa đánh dấu App only. Gencode vẫn chạy nhưng kèm cảnh báo khi: signal Error/ErrorID chưa có địa chỉ (khi đó dùng tên biến, vd `CY01.Status.Error`); thiết bị có mục `error` nhưng không có Alarm nào trỏ tới.
+`simple/Error.hbs` sinh cho mỗi Alarm:
+
+```text
+LD   <error>
+AND<compare> <errorId> #<errorCode>
+OUT  <functionName>.Active
+LD   CR2002
+FB   <functionName>
+```
+
+Đầu ra của FB Alarm và phần gom lỗi do Alarm Manager xử lý, Error.mnm không sinh.
+
+Gencode dừng và liệt kê mọi lỗi khi: `FunctionName`, `Device` hoặc `ErrorCode` trống; `ErrorCode` không phải số nguyên không âm hoặc không có trong `codes`; `Device` không tồn tại; loại thiết bị không có mục `error` hoặc không có `codes`; `op` của một mã không hợp lệ; signal trong mục `error` không có trong Struct Data; `FunctionName` bị trùng; hai Alarm cùng theo dõi một mã của một thiết bị; Struct Data của Alarm thiếu một trong 3 trường hoặc chưa đánh dấu App only; không đọc được Devices.json. Gencode vẫn chạy nhưng kèm cảnh báo khi: signal Error/ErrorID chưa có địa chỉ (khi đó dùng tên biến, vd `CY01.Status.Error`); một mã lỗi của thiết bị chưa có Alarm nào theo dõi (vd `CY02 #1`).
 
 DisSns (`DisSnsH` / `DisSnsL`) không còn nằm trong logic hoàn tất step của `auto/origin`. Nếu cần bypass sensor, chỉ dùng ở logic khác như error timer output, không đưa vào `step-body.hbs`.
 

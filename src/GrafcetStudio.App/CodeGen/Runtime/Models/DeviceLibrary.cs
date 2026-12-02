@@ -58,9 +58,33 @@ public class DeviceCommand
     public DeviceCommandInterlock? Interlock { get; init; }
 }
 
+/// <summary>One fault of a device type: an Alarm is active while ErrorID <see cref="Op"/> <see cref="Id"/>.</summary>
+public class DeviceErrorCode
+{
+    /// <summary>Operators allowed in <see cref="Op"/>.</summary>
+    public static readonly IReadOnlyList<string> Operators = new[] { "=", "<", ">", "<=", ">=" };
+
+    [JsonPropertyName("id")]
+    public int Id { get; init; }
+
+    /// <summary>How ErrorID is compared with <see cref="Id"/>; empty means "=" (e.g. ">=" for a code range).</summary>
+    [JsonPropertyName("op")]
+    public string? Op { get; init; }
+
+    [JsonPropertyName("message")]
+    public string Message { get; init; } = string.Empty;
+
+    [JsonIgnore]
+    public string CompareOp => string.IsNullOrWhiteSpace(Op) ? "=" : Op.Trim();
+
+    [JsonIgnore]
+    public bool HasValidOp => Operators.Contains(CompareOp);
+}
+
 /// <summary>
-/// PLCopen-style error outputs of a device type: one BOOL Error and one ErrorID code. Values are signal
-/// paths in the type's Struct Data (e.g. "Sts.Error"), resolved per device to its real addresses.
+/// PLCopen-style error outputs of a device type: one BOOL Error and one ErrorID code. Signal values are
+/// paths in the type's Struct Data (e.g. "Sts.Error"), resolved per device to its real addresses;
+/// <see cref="Codes"/> lists the ErrorID values an Alarm may watch.
 /// </summary>
 public class DeviceErrorSignals
 {
@@ -69,6 +93,9 @@ public class DeviceErrorSignals
 
     [JsonPropertyName("errorIdSignal")]
     public string ErrorIdSignal { get; init; } = string.Empty;
+
+    [JsonPropertyName("codes")]
+    public IList<DeviceErrorCode> Codes { get; init; } = new List<DeviceErrorCode>();
 
     [JsonIgnore]
     public bool IsComplete => !string.IsNullOrWhiteSpace(ErrorSignal) && !string.IsNullOrWhiteSpace(ErrorIdSignal);

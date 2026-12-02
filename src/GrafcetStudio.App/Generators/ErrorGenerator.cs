@@ -58,6 +58,9 @@ public sealed class ErrorGenerator : IErrorGenerator
             deviceType = alarm.DeviceType,
             error = alarm.Error,
             errorId = alarm.ErrorId,
+            errorCode = alarm.ErrorCode,
+            compare = alarm.CompareOp,
+            message = alarm.Message,
             signalAddresses = alarm.SignalAddresses
         }).ToList();
 
@@ -92,6 +95,8 @@ public sealed class ErrorGenerator : IErrorGenerator
         // Dùng JsonNode để có thể bỏ qua field "unit" khi null
         var result = new JsonObject
         {
+            // Header line ";DEVICE:{{project.Plc.DeviceCode}}" of Error.hbs.
+            ["project"]      = JsonSerializer.SerializeToNode(payload.Project, JsonOptions),
             ["alarms"]       = JsonSerializer.SerializeToNode(alarms, JsonOptions),
             ["errors"]       = JsonSerializer.SerializeToNode(errors, JsonOptions),
             ["deviceGroups"] = JsonSerializer.SerializeToNode(deviceGroups, JsonOptions)

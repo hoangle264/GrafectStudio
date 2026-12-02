@@ -8,7 +8,7 @@ using System.Text.Json;
 
 namespace GrafcetStudio.App.Generators;
 
-/// <summary>One FB Alarm instance wired to the Error / ErrorID outputs of one device.</summary>
+/// <summary>One FB Alarm instance, active while the device's Error is on and ErrorID <see cref="CompareOp"/> <see cref="ErrorCode"/>.</summary>
 public sealed record AlarmBinding(
     string Name,
     string FunctionName,
@@ -16,6 +16,9 @@ public sealed record AlarmBinding(
     string DeviceType,
     string Error,
     string ErrorId,
+    int ErrorCode,
+    string CompareOp,
+    string Message,
     IDictionary<string, string> SignalAddresses);
 
 public sealed class AlarmBuildResult
@@ -31,24 +34,29 @@ public sealed class AlarmBuildResult
 
 /// <summary>
 /// Resolves the alarms of Error.mnm. An Alarm is an instance of a Struct Data type that has the app-only
-/// members <see cref="FunctionNameField"/> (FB Alarm instance name) and <see cref="DeviceField"/> (label of the
-/// device raising the error). The device's type names its Error / ErrorID signals in the device library
-/// (Devices.json, <c>"error": { "errorSignal", "errorIdSignal" }</c>), so one template serves every device type.
-/// Expects a payload after <see cref="CodegenPayload.EnrichVariables"/>.
+/// members <see cref="FunctionNameField"/> (FB Alarm instance name), <see cref="DeviceField"/> (label of the
+/// device raising the error) and <see cref="ErrorCodeField"/> (the ErrorID value it watches). The device's type
+/// names its Error / ErrorID signals and its valid codes in the device library (Devices.json,
+/// <c>"error": { "errorSignal", "errorIdSignal", "codes": [{ "id", "message" }] }</c>), so one template serves
+/// every device type. Expects a payload after <see cref="CodegenPayload.EnrichVariables"/>.
 /// </summary>
 public static class ErrorAlarmBuilder
 {
     public const string FunctionNameField = "FunctionName";
     public const string DeviceField = "Device";
+    public const string ErrorCodeField = "ErrorCode";
+
+    private static readonly string[] AppOnlyFields = { FunctionNameField, DeviceField, ErrorCodeField };
 
     private const int MaxListed = 10;
 
     /// <summary>Loads the device library from <see cref="CodegenPayload.DeviceLibraryPath"/>, then builds.</summary>
     public static AlarmBuildResult Build(CodegenPayload payload)
     {
-        // Without the library no alarm resolves; that only matters when there are alarms.
-        if (!AlarmVariables(payload).Any()) return new AlarmBuildResult();
         var library = LoadLibrary(payload.DeviceLibraryPath, out var loadError);
+        // Without the library no alarm resolves; that only matters when there are alarms. Otherwise the
+        // library is still read, so device error codes without any Alarm are reported.
+        if (library is null && !AlarmVariables(payload).Any()) return new AlarmBuildResult();
         return Build(payload, library, loadError);
     }
 
@@ -63,9 +71,12 @@ public static class ErrorAlarmBuilder
 
         foreach (var type in AlarmTypes(deviceTypes))
         {
-            var notAppOnly = new[] { FunctionNameField, DeviceField }
-                .Where(field => FindSignal(type, field) is { AppOnly: false })
-                .ToList();
+            var missing = AppOnlyFields.Where(field => FindSignal(type, field) is null).ToList();
+            if (missing.Count > 0)
+            {
+                result.Errors.Add($"Struct Data \"{type.Name}\": add the App only member(s) {string.Join(" and ", missing)}.");
+            }
+            var notAppOnly = AppOnlyFields.Where(field => FindSignal(type, field) is { AppOnly: false }).ToList();
             if (notAppOnly.Count > 0)
             {
                 result.Errors.Add($"Struct Data \"{type.Name}\": mark {string.Join(" and ", notAppOnly)} as App only.");
@@ -78,6 +89,7 @@ public static class ErrorAlarmBuilder
             .GroupBy(variable => variable.Label.Trim(), StringComparer.OrdinalIgnoreCase)
             .ToDictionary(group => group.Key, group => group.First(), StringComparer.OrdinalIgnoreCase);
         var functionNames = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var faults = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         var unaddressed = new List<string>();
         var typeErrors = new List<string>();
 
@@ -85,6 +97,17 @@ public static class ErrorAlarmBuilder
         {
             var functionName = Value(alarm, FunctionNameField);
             var deviceLabel = Value(alarm, DeviceField);
+            var codeText = Value(alarm, ErrorCodeField);
+            var hasCode = int.TryParse(codeText, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var errorCode);
+
+            if (codeText.Length == 0)
+            {
+                result.Errors.Add($"Alarm \"{alarm.Label}\": {ErrorCodeField} is empty.");
+            }
+            else if (!hasCode)
+            {
+                result.Errors.Add($"Alarm \"{alarm.Label}\": {ErrorCodeField} \"{codeText}\" is not a whole number.");
+            }
 
             if (functionName.Length == 0)
             {
@@ -109,6 +132,16 @@ public static class ErrorAlarmBuilder
                 result.Errors.Add($"Alarm \"{alarm.Label}\": {DeviceField} \"{deviceLabel}\" does not exist.");
                 continue;
             }
+            if (hasCode)
+            {
+                var fault = $"{device.Label} #{errorCode}";
+                if (faults.TryGetValue(fault, out var otherAlarm))
+                {
+                    result.Errors.Add($"Alarm \"{alarm.Label}\": {DeviceField} \"{device.Label}\" {ErrorCodeField} {errorCode} is already watched by \"{otherAlarm}\".");
+                    continue;
+                }
+                faults[fault] = alarm.Label;
+            }
             if (library is null) continue;
 
             var error = library.FindByTypeName(device.Format)?.Error;
@@ -117,11 +150,30 @@ public static class ErrorAlarmBuilder
                 typeErrors.Add($"Device type \"{device.Format}\" (used by {DeviceField} \"{device.Label}\") has no complete \"error\" section (errorSignal, errorIdSignal) in Devices.json.");
                 continue;
             }
+            if (error.Codes.Count == 0)
+            {
+                typeErrors.Add($"Device type \"{device.Format}\" has no error \"codes\" in Devices.json.");
+                continue;
+            }
+            var badOps = error.Codes.Where(item => !item.HasValidOp).ToList();
+            if (badOps.Count > 0)
+            {
+                typeErrors.AddRange(badOps.Select(item =>
+                    $"Devices.json \"{device.Format}\" error code {item.Id}: op \"{item.Op}\" is not one of {string.Join(" ", DeviceErrorCode.Operators)}."));
+                continue;
+            }
 
             var deviceType = FindType(deviceTypes, device.Format);
             var errorAddress = ResolveSignal(device, deviceType, deviceTypes, error.ErrorSignal, "errorSignal", typeErrors, unaddressed);
             var errorIdAddress = ResolveSignal(device, deviceType, deviceTypes, error.ErrorIdSignal, "errorIdSignal", typeErrors, unaddressed);
-            if (errorAddress is null || errorIdAddress is null) continue;
+            if (errorAddress is null || errorIdAddress is null || !hasCode) continue;
+
+            var code = error.Codes.FirstOrDefault(item => item.Id == errorCode);
+            if (code is null)
+            {
+                result.Errors.Add($"Alarm \"{alarm.Label}\": {ErrorCodeField} {errorCode} is not in the error codes of \"{device.Format}\" in Devices.json ({string.Join(", ", error.Codes.Select(item => item.Id))}).");
+                continue;
+            }
 
             result.Alarms.Add(new AlarmBinding(
                 alarm.Label,
@@ -130,6 +182,9 @@ public static class ErrorAlarmBuilder
                 device.Format,
                 errorAddress,
                 errorIdAddress,
+                errorCode,
+                code.CompareOp,
+                code.Message,
                 new Dictionary<string, string>(alarm.SignalAddresses, StringComparer.OrdinalIgnoreCase)));
         }
 
@@ -149,17 +204,22 @@ public static class ErrorAlarmBuilder
         return result;
     }
 
-    /// <summary>Devices whose type declares an error section but that no Alarm points at.</summary>
+    /// <summary>Error codes of devices (type with an error section) that no Alarm watches, e.g. "CY02 #1".</summary>
     private static void AddUncoveredDeviceWarning(AlarmBuildResult result, IList<DeviceVariable> variables, DeviceLibraryRoot library)
     {
-        var covered = new HashSet<string>(result.Alarms.Select(alarm => alarm.Device), StringComparer.OrdinalIgnoreCase);
+        var covered = new HashSet<string>(result.Alarms.Select(alarm => $"{alarm.Device} #{alarm.ErrorCode}"), StringComparer.OrdinalIgnoreCase);
         var uncovered = variables
-            .Where(variable => !string.IsNullOrWhiteSpace(variable.Label) && !covered.Contains(variable.Label))
-            .Where(variable => library.FindByTypeName(variable.Format)?.Error is { IsComplete: true })
-            .Select(variable => variable.Label)
+            .Where(variable => !string.IsNullOrWhiteSpace(variable.Label))
+            .SelectMany(variable => library.FindByTypeName(variable.Format)?.Error is { IsComplete: true } error
+                ? error.Codes.Select(code => $"{variable.Label} #{code.Id}")
+                : Enumerable.Empty<string>())
+            .Where(fault => !covered.Contains(fault))
             .ToList();
         if (uncovered.Count == 0) return;
-        result.Warnings.Add($"Error.mnm: {uncovered.Count} device(s) have an error section in Devices.json but no Alarm: {Listed(uncovered)}.");
+        var hint = result.Alarms.Count == 0
+            ? $" No Alarm found: an Alarm is a variable of a Struct Data with the App only members {FunctionNameField}, {DeviceField} and {ErrorCodeField}."
+            : string.Empty;
+        result.Warnings.Add($"Error.mnm: {uncovered.Count} device error code(s) in Devices.json have no Alarm: {Listed(uncovered)}.{hint}");
     }
 
     private static string? ResolveSignal(
