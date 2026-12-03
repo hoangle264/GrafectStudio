@@ -37,6 +37,14 @@ public class VariableWorkbookReaderTests
 
     private static IXLWorksheet Sheet(XLWorkbook workbook, string name) => workbook.Worksheet(name);
 
+    /// <summary>Writes a row right after the last used one and returns its number.</summary>
+    private static int AppendRow(IXLWorksheet sheet, params string[] values)
+    {
+        var row = (sheet.LastRowUsed()?.RowNumber() ?? 1) + 1;
+        for (var column = 0; column < values.Length; column++) sheet.Cell(row, column + 1).Value = values[column];
+        return row;
+    }
+
     [Fact]
     public void Template_ReadsWithoutIssues()
     {
@@ -46,8 +54,8 @@ public class VariableWorkbookReaderTests
         var model = result.Workbook!;
         Assert.Equal("Keyence", model.Meta.Platform);
         Assert.Equal("1.0", model.Meta.FormatVersion);
-        Assert.Equal(new[] { "Gripper", "CylUnit", "Valve", "LimitSw", "Motor" }, model.Structs.Select(s => s.Name));
-        Assert.Equal(new[] { "GRP_Pick", "CY_Push", "MOT_Conv", "G_AutoMode", "G_ProductCount" }, model.Variables.Select(v => v.Label));
+        Assert.Equal(new[] { "Gripper", "CylUnit", "Valve", "LimitSw", "Motor", "Unit Station" }, model.Structs.Select(s => s.Name));
+        Assert.Equal(new[] { "GRP_Pick", "CY_Push", "MOT_Conv", "G_AutoMode", "G_ProductCount", "UNIT_Main" }, model.Variables.Select(v => v.Label));
         Assert.Equal(7, model.PhysicalIOs.Count);
 
         var gripper = model.Structs[0];
@@ -238,30 +246,17 @@ public class VariableWorkbookReaderTests
     public void NestingDeeperThanThreeLevels_IsReported()
     {
         // Station -> Gripper -> CylUnit -> Valve spans 4 levels.
-        var result = ReadTemplate(wb =>
-        {
-            var sheet = Sheet(wb, "StructData");
-            sheet.Cell(14, 1).Value = "Station";
-            sheet.Cell(14, 2).Value = "Grip";
-            sheet.Cell(14, 3).Value = "Gripper";
-            sheet.Cell(14, 4).Value = "Var";
-        });
+        var row = 0;
+        var result = ReadTemplate(wb => row = AppendRow(Sheet(wb, "StructData"), "Station", "Grip", "Gripper", "Var"));
 
-        AssertIssue(result, "StructData", 14, "Nesting reaches 4 levels");
+        AssertIssue(result, "StructData", row, "Nesting reaches 4 levels");
     }
 
     [Fact]
     public void NestingLoop_IsReported()
     {
         // Valve -> CylUnit -> Valve.
-        var result = ReadTemplate(wb =>
-        {
-            var sheet = Sheet(wb, "StructData");
-            sheet.Cell(14, 1).Value = "Valve";
-            sheet.Cell(14, 2).Value = "Owner";
-            sheet.Cell(14, 3).Value = "CylUnit";
-            sheet.Cell(14, 4).Value = "Var";
-        });
+        var result = ReadTemplate(wb => AppendRow(Sheet(wb, "StructData"), "Valve", "Owner", "CylUnit", "Var"));
 
         Assert.False(result.Ok);
         Assert.Contains(result.Issues, issue => issue.Sheet == "StructData" && issue.Message.Contains("loop"));
@@ -280,16 +275,10 @@ public class VariableWorkbookReaderTests
     [Fact]
     public void SystemStructHoldingAStruct_IsReported()
     {
-        var result = ReadTemplate(wb =>
-        {
-            var sheet = Sheet(wb, "StructData");
-            sheet.Cell(14, 1).Value = "Unit Station";
-            sheet.Cell(14, 2).Value = "Valve";
-            sheet.Cell(14, 3).Value = "Valve";
-            sheet.Cell(14, 4).Value = "Var";
-        });
+        var row = 0;
+        var result = ReadTemplate(wb => row = AppendRow(Sheet(wb, "StructData"), "Unit Station", "Valve", "Valve", "Var"));
 
-        AssertIssue(result, "StructData", 14, "\"Unit Station\" is a system struct");
+        AssertIssue(result, "StructData", row, "\"Unit Station\" is a system struct");
     }
 
     [Fact]
@@ -297,39 +286,49 @@ public class VariableWorkbookReaderTests
     {
         var result = ReadTemplate(wb =>
         {
-            var sheet = Sheet(wb, "StructData");
-            sheet.Cell(14, 1).Value = "MacroPort";
-            sheet.Cell(14, 2).Value = "Start";
-            sheet.Cell(14, 3).Value = "Bool";
-            sheet.Cell(14, 4).Value = "Input";
-            sheet.Cell(12, 3).Value = "MacroPort";
+            AppendRow(Sheet(wb, "StructData"), "MacroPort", "Start", "Bool", "Input");
+            Sheet(wb, "StructData").Cell(12, 3).Value = "MacroPort";
         });
 
         AssertIssue(result, "StructData", 12, "\"MacroPort\" is a system struct and cannot be used inside \"Motor\"");
     }
 
     [Fact]
-    public void SystemStructVariable_IsAccepted()
+    public void UnitStationVariable_IsAnOrdinaryStructVariable()
+    {
+        var model = ReadTemplate().Workbook!;
+
+        var unitStation = model.Structs.Single(s => s.Name == "Unit Station");
+        Assert.Equal(
+            new[] { "originBaseAddr", "autoBaseAddr", "flagOrigin", "flagAuto", "flagManual", "flagError", "btnStart", "hmiStop", "btnReset", "eStop", "outHomed" },
+            unitStation.Signals.Select(s => s.Name));
+        var unit = model.Variables.Single(v => v.Label == "UNIT_Main");
+        Assert.True(unit.IsStruct);
+        Assert.Equal("Unit Station", unit.DataType);
+        Assert.Equal("@MR3100", unit.SignalAddresses["originBaseAddr"]);
+        Assert.Equal("MR3004", unit.SignalAddresses["btnStart"]);
+    }
+
+    [Fact]
+    public void SystemStructName_IsStoredInItsExactSpelling()
     {
         var result = ReadTemplate(wb =>
         {
-            var structs = Sheet(wb, "StructData");
-            structs.Cell(14, 1).Value = "Unit Station";
-            structs.Cell(14, 2).Value = "btnStart";
-            structs.Cell(14, 3).Value = "Bool";
-            structs.Cell(14, 4).Value = "Input";
-            var vars = Sheet(wb, "Variables");
-            vars.Cell(26, 1).Value = "Unit1";
-            vars.Cell(26, 2).Value = "Unit Station";
-            vars.Cell(27, 1).Value = "Unit1.btnStart";
-            vars.Cell(27, 2).Value = "Bool";
-            vars.Cell(27, 3).Value = "MR3000";
+            var sheet = Sheet(wb, "StructData");
+            for (var row = 14; row <= 24; row++) sheet.Cell(row, 1).Value = "unit station";
         });
 
         Assert.True(result.Ok, string.Join("\n", result.Issues));
-        var unit = result.Workbook!.Variables.Single(v => v.Label == "Unit1");
-        Assert.Equal("Unit Station", unit.DataType);
-        Assert.Equal("MR3000", unit.SignalAddresses["btnStart"]);
+        Assert.Contains(result.Workbook!.Structs, s => s.Name == "Unit Station");
+    }
+
+    [Fact]
+    public void StructNotListedInStructData_IsReportedEvenForSystemStructs()
+    {
+        // Every struct must be in the workbook; the app does not supply Unit Station on its own.
+        var result = ReadTemplate(wb => Sheet(wb, "StructData").Rows(14, 24).Delete());
+
+        AssertIssue(result, "Variables", 26, "DataType \"Unit Station\" is neither a basic type nor a struct in StructData");
     }
 
     // ---- Rule 4: signal rows follow the struct ----------------------------------------------------
@@ -354,9 +353,11 @@ public class VariableWorkbookReaderTests
     [Fact]
     public void SignalRowUnderPrimitiveVariable_IsReported()
     {
+        // Row 25 is G_ProductCount (DInt); a signal row goes right under it.
         var result = ReadTemplate(wb =>
         {
             var sheet = Sheet(wb, "Variables");
+            sheet.Row(25).InsertRowsBelow(1);
             sheet.Cell(26, 1).Value = "G_ProductCount.Low";
             sheet.Cell(26, 2).Value = "Bool";
         });
