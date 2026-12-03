@@ -1090,6 +1090,38 @@ textarea.prop-input{resize:vertical;min-height:70px;height:auto;padding:6px 8px;
 .ei-schema-hint{font-size:var(--fs-xs);color:var(--text2);line-height:1.6;}
 .ei-stat{flex:1;font-size:var(--fs-xs);color:var(--text2);align-self:center;}
 
+/* ── Sync from Excel (ws-*): diff of the variable workbook against the project ── */
+.ws-modal{width:860px;min-width:480px;max-height:88vh;}
+.ws-file{font-size:var(--fs-xs);color:var(--text2);font-family:var(--font-mono);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:360px;}
+.ws-meta{padding:6px 20px;background:var(--s2);border-bottom:1px solid var(--border);font-size:var(--fs-xs);color:var(--text2);flex-shrink:0;}
+.ws-meta b{color:var(--cyan);font-weight:600;}
+.ws-body{flex:1;overflow-y:auto;padding:8px 0 12px;}
+.ws-note{padding:4px 20px 8px;font-size:var(--fs-xs);color:var(--text2);}
+.ws-section{margin-bottom:10px;}
+.ws-section .dlg-section-title{display:flex;align-items:center;gap:6px;cursor:pointer;}
+.ws-section .dlg-section-title input{width:auto;}
+.ws-counts{font-size:var(--fs-xs);color:var(--text3);font-family:var(--font-mono);}
+.ws-table{width:calc(100% - 40px);margin:0 20px;border-collapse:collapse;font-size:var(--fs-xs);}
+.ws-table td{padding:4px 6px;border-bottom:1px solid var(--border);vertical-align:top;}
+.ws-check{width:22px;}
+.ws-check input{width:auto;margin:0;}
+.ws-kind{width:72px;white-space:nowrap;font-family:var(--font-mono);}
+.ws-add .ws-kind{color:var(--green);}
+.ws-change .ws-kind{color:var(--amber);}
+.ws-remove .ws-kind{color:var(--red);}
+.ws-name{width:180px;font-family:var(--font-mono);color:var(--text);word-break:break-all;}
+.ws-details{color:var(--text2);font-family:var(--font-mono);line-height:1.5;}
+.ws-more{color:var(--text3);}
+.ws-usage{margin-top:2px;color:var(--amber);font-family:var(--font-ui);}
+.ws-empty{padding:24px 20px;color:var(--green);font-size:var(--fs-sm);}
+.ws-issues{padding:8px 20px;font-size:var(--fs-xs);}
+.ws-issues-title{color:var(--red);margin-bottom:6px;}
+.ws-issues ul{margin:0;padding-left:18px;color:var(--text);font-family:var(--font-mono);line-height:1.6;}
+.ws-warnings{margin:6px 20px 4px;padding:6px 10px;border:1px solid var(--border);border-radius:4px;font-size:var(--fs-xs);}
+.ws-warnings summary{cursor:pointer;color:var(--amber);}
+.ws-warnings ul{margin:6px 0 0;padding-left:18px;max-height:180px;overflow:auto;color:var(--text);font-family:var(--font-mono);line-height:1.6;}
+.ws-stat{flex:1;font-size:var(--fs-xs);color:var(--text2);align-self:center;}
+
 /* ── Shared Flow Struct editor (sfs-*): extras on top of dlg-* / dev-sig-* ── */
 .sfs-system-tag{font-size:var(--fs-xs);color:var(--purple);border:1px solid rgba(167,139,250,.35);background:rgba(167,139,250,.08);border-radius:var(--radius);padding:1px 6px;}
 .sfs-enable{display:flex;align-items:center;gap:6px;height:30px;margin-top:5px;font-size:var(--fs-sm);color:var(--text);cursor:pointer;}

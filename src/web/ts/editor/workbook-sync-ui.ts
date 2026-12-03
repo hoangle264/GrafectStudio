@@ -1,0 +1,307 @@
+"use strict";
+
+// "Sync from Excel": the host reads the variable workbook, this modal shows what would change
+// (structs / variables / physical IO; add / change / remove) and applies the rows the user keeps ticked.
+
+type WsMessage = GrafcetStudioWorkbookSync.WorkbookMessage;
+type WsDiffRow = GrafcetStudioWorkbookSync.DiffRow;
+
+interface WsState {
+  requestId: string;
+  path: string;
+  workbook: GrafcetStudioWorkbookSync.Workbook | null;
+  rows: WsDiffRow[];
+  /** Rules the workbook breaks that did not stop it from being read; each says how the row was taken. */
+  warnings: GrafcetStudioWorkbookSync.WorkbookIssue[];
+}
+
+let wsState: WsState | null = null;
+
+const WS_SECTIONS: Array<[GrafcetStudioWorkbookSync.Section, string]> = [
+  ['struct', 'STRUCT DATA'],
+  ['variable', 'VARIABLES'],
+  ['io', 'PHYSICAL IO']
+];
+
+function wsSyncContext(): GrafcetStudioWorkbookSync.SyncContext {
+  return {
+    project,
+    loadDiagram: function(id: string) { return loadDiagramData(id); },
+    unitSignals: GrafcetStudioVars.UNIT_SIGNALS,
+    cylinderSignals: GrafcetStudioVars.CYL_SIGNALS
+  };
+}
+
+function wsHost(): { postMessage(message: unknown): void } | null {
+  const host = (window as Window & { chrome?: { webview?: { postMessage?: (message: unknown) => void } } }).chrome;
+  const webview = host && host.webview;
+  return webview && typeof webview.postMessage === 'function' ? { postMessage: webview.postMessage.bind(webview) } : null;
+}
+
+/** Asks the host to pick and read a workbook; the answer arrives in receiveVariableWorkbook. */
+function showWorkbookSync(path?: string): void {
+  const host = wsHost();
+  if (!host) {
+    notifyError('Sync from Excel needs the desktop app: the workbook is read by the host.');
+    return;
+  }
+  const requestId = 'wb-' + Date.now();
+  wsState = { requestId, path: path || '', workbook: null, rows: [], warnings: [] };
+  host.postMessage({ type: 'READ_VARIABLE_WORKBOOK', payload: { requestId, path: path || '' } });
+}
+
+function receiveVariableWorkbook(message: WsMessage): void {
+  if (!message || !wsState || message.requestId !== wsState.requestId) return;
+  if (message.cancelled) { wsState = null; return; }
+  wsState.path = message.path || wsState.path;
+  const issues = message.issues || [];
+  if (!message.ok || !message.workbook) {
+    wsRenderModal(wsBlockedHtml(issues), '', false);
+    return;
+  }
+  // Persist the open canvas first so the usage scan sees what is on screen.
+  if (typeof saveAutoDiagram === 'function') saveAutoDiagram();
+  wsState.workbook = message.workbook;
+  wsState.warnings = issues.filter(issue => !issue.blocking);
+  wsState.rows = GrafcetStudioWorkbookSync.computeDiff(wsSyncContext(), message.workbook);
+  wsRenderDiff();
+}
+
+function wsFileName(path: string): string {
+  return String(path || '').split(/[\\/]/).pop() || '';
+}
+
+function wsIssueItems(issues: GrafcetStudioWorkbookSync.WorkbookIssue[]): string {
+  return issues.map(issue => '<li>' + esc(issue.text || issue.message) + '</li>').join('');
+}
+
+/** The file could not be read at all (missing sheet or column, unsupported format, struct loop). */
+function wsBlockedHtml(issues: GrafcetStudioWorkbookSync.WorkbookIssue[]): string {
+  const blocking = issues.filter(issue => issue.blocking !== false);
+  const warnings = issues.filter(issue => issue.blocking === false);
+  return '<div class="ws-issues">'
+    + '<div class="ws-issues-title">⛔ The workbook cannot be read: fix these in Excel, save, then sync again. Nothing was changed.</div>'
+    + '<ul>' + (wsIssueItems(blocking) || '<li>Unknown error.</li>') + '</ul></div>'
+    + (warnings.length ? wsWarningsHtml(warnings, false) : '');
+}
+
+/** Broken rules the sync works around; listed so they can be fixed in Excel, but they do not stop Apply. */
+function wsWarningsHtml(warnings: GrafcetStudioWorkbookSync.WorkbookIssue[], open: boolean): string {
+  return '<details class="ws-warnings"' + (open ? ' open' : '') + '>'
+    + '<summary>⚠ ' + warnings.length + ' warning(s) in the workbook. They do not stop the sync; each says how that row was read.</summary>'
+    + '<ul>' + wsIssueItems(warnings) + '</ul></details>';
+}
+
+function wsRenderModal(bodyHtml: string, stat: string, canApply: boolean): void {
+  const existing = document.getElementById('modal-workbook-sync');
+  if (existing) existing.remove();
+  const state = wsState;
+  const meta = state && state.workbook ? state.workbook.meta : null;
+  const el = document.createElement('div');
+  el.id = 'modal-workbook-sync';
+  el.className = 'modal-bg show';
+  el.innerHTML = `
+    <div class="modal dlg-modal ws-modal">
+      <div class="dlg-head">
+        <span class="dlg-head-icon">📗</span>
+        <span class="dlg-head-title">Sync from Excel</span>
+        <span class="ws-file" title="${esc(state ? state.path : '')}">${esc(wsFileName(state ? state.path : ''))}</span>
+        <span class="dlg-spacer"></span>
+        <button class="btn" onclick="closeModal('modal-workbook-sync')">✕</button>
+      </div>
+      ${meta ? `<div class="ws-meta">Platform <b>${esc(meta.platform)}</b>${meta.projectName ? ' · Project ' + esc(meta.projectName) : ''}${meta.updatedBy || meta.updatedAt ? ' · Updated ' + esc([meta.updatedBy, meta.updatedAt].filter(Boolean).join(', ')) : ''}</div>` : ''}
+      <div class="ws-body">${bodyHtml}</div>
+      <div class="dlg-foot">
+        <span id="ws-stat" class="ws-stat">${esc(stat)}</span>
+        <button class="btn" onclick="closeModal('modal-workbook-sync')">Close</button>
+        ${canApply ? '<button class="btn a" id="ws-apply-btn" onclick="wsApply()">Apply</button>' : ''}
+      </div>
+    </div>`;
+  document.body.appendChild(el);
+  if (canApply) wsUpdateStat();
+}
+
+const WS_KIND_LABEL: Record<GrafcetStudioWorkbookSync.ChangeKind, string> = { add: '+ Add', change: '~ Change', remove: '− Remove' };
+
+function wsRowHtml(row: WsDiffRow): string {
+  const shown = row.details.slice(0, 8).map(d => '<div>' + esc(d) + '</div>').join('')
+    + (row.details.length > 8 ? '<div class="ws-more">+' + (row.details.length - 8) + ' more</div>' : '');
+  const usages = row.usages.length
+    ? '<div class="ws-usage" title="' + esc(row.usages.join('\n')) + '">⚠ Used in ' + row.usages.slice(0, 3).map(esc).join('; ')
+      + (row.usages.length > 3 ? ' and ' + (row.usages.length - 3) + ' more' : '') + '</div>'
+    : '';
+  return '<tr class="ws-row ws-' + row.kind + '">'
+    + '<td class="ws-check"><input type="checkbox" class="ws-pick" data-id="' + esc(row.id) + '" data-section="' + row.section + '" checked onchange="wsUpdateStat()"></td>'
+    + '<td class="ws-kind">' + WS_KIND_LABEL[row.kind] + '</td>'
+    + '<td class="ws-name">' + esc(row.name) + '</td>'
+    + '<td class="ws-details">' + shown + usages + '</td></tr>';
+}
+
+function wsRenderDiff(): void {
+  const state = wsState;
+  if (!state) return;
+  const warnings = state.warnings.length ? wsWarningsHtml(state.warnings, state.warnings.length <= 10) : '';
+  if (!state.rows.length) {
+    wsRenderModal(warnings + '<div class="ws-empty">✓ The project already matches this workbook.</div>', '', false);
+    return;
+  }
+  const sections = WS_SECTIONS.map(function(section) {
+    const rows = state.rows.filter(row => row.section === section[0]);
+    if (!rows.length) return '';
+    const count = (kind: GrafcetStudioWorkbookSync.ChangeKind) => rows.filter(row => row.kind === kind).length;
+    return '<div class="ws-section">'
+      + '<div class="dlg-section-bar"><label class="dlg-section-title"><input type="checkbox" checked onchange="wsToggleSection(\'' + section[0] + '\', this.checked)"> '
+      + section[1] + '</label><span class="ws-counts">+' + count('add') + ' · ~' + count('change') + ' · −' + count('remove') + '</span></div>'
+      + '<table class="ws-table"><tbody>' + rows.map(wsRowHtml).join('') + '</tbody></table></div>';
+  }).join('');
+  const note = '<div class="ws-note">The workbook is the source of truth: items it does not list are removed. Untick a row to keep the project as it is for that item.</div>';
+  wsRenderModal(warnings + note + sections, '', true);
+}
+
+function wsToggleSection(section: string, checked: boolean): void {
+  document.querySelectorAll<HTMLInputElement>('#modal-workbook-sync .ws-pick[data-section="' + section + '"]').forEach(function(box) { box.checked = checked; });
+  wsUpdateStat();
+}
+
+function wsSelectedIds(): string[] {
+  return Array.from(document.querySelectorAll<HTMLInputElement>('#modal-workbook-sync .ws-pick'))
+    .filter(box => box.checked)
+    .map(box => box.dataset.id || '');
+}
+
+function wsUpdateStat(): void {
+  const state = wsState;
+  const stat = document.getElementById('ws-stat');
+  const button = document.getElementById('ws-apply-btn') as HTMLButtonElement | null;
+  if (!state || !stat) return;
+  const selected = new Set(wsSelectedIds());
+  const picked = state.rows.filter(row => selected.has(row.id));
+  const inUse = picked.filter(row => row.usages.length).length;
+  stat.textContent = picked.length + ' of ' + state.rows.length + ' change(s) selected' + (inUse ? ' · ⚠ ' + inUse + ' still in use' : '');
+  if (button) {
+    button.disabled = !picked.length;
+    button.textContent = 'Apply ' + picked.length;
+  }
+}
+
+async function wsApply(): Promise<void> {
+  const state = wsState;
+  if (!state || !state.workbook) return;
+  const ids = wsSelectedIds();
+  if (!ids.length) return;
+  const picked = state.rows.filter(row => ids.indexOf(row.id) >= 0);
+  const inUse = picked.filter(row => row.usages.length);
+  if (inUse.length) {
+    const names = inUse.slice(0, 6).map(row => row.name).join(', ') + (inUse.length > 6 ? ', …' : '');
+    const ok = await confirmDialog('Sync from Excel',
+      inUse.length + ' selected change(s) take away something diagrams or IO Mapping still use (' + names + '). '
+      + 'Those references will point to nothing until you fix them. Apply anyway?', 'Apply', true);
+    if (!ok) return;
+  }
+
+  const workbook = state.workbook;
+  runUndoableProjectChange('Excel sync applied', function() {
+    const result = GrafcetStudioWorkbookSync.apply(wsSyncContext(), workbook, ids);
+    if (!result.ok) {
+      const stat = document.getElementById('ws-stat');
+      if (stat) stat.textContent = '⚠ ' + result.errors[0];
+      notifyError('Nothing was applied: ' + result.errors.join(' '));
+      return false;
+    }
+    if (typeof syncVariableSignalAddressesFromDeviceTypes === 'function') syncVariableSignalAddressesFromDeviceTypes();
+    if (result.addedPhysicalIOIds.length) wsAutoMatchNew();
+    saveProject();
+    if (typeof renderTree === 'function') renderTree();
+    if (typeof renderGlobalVarTable === 'function') renderGlobalVarTable();
+    if (typeof updateVarDatalist === 'function') updateVarDatalist();
+    if (typeof renderIOMappingTable === 'function') {
+      renderIOMappingTable((document.getElementById('iomap-filter') as HTMLSelectElement | null)?.value || 'All');
+    }
+    closeModal('modal-workbook-sync');
+    wsState = null;
+    return true;
+  });
+}
+
+/** Auto-matches only IO rows without a mapping (the ones just added); existing mappings stay as they are. */
+function wsAutoMatchNew(): void {
+  const keptEntries = new Map(project.ioMapping.entries.map(e => [e.physicalIOId, e] as [string, GrafcetStudioProject.IOMappingEntry]));
+  ioGetApi().ioAutoMatchEntries(ioGetContext());
+  project.ioMapping.entries = project.ioMapping.entries.map(entry => keptEntries.get(entry.physicalIOId) || entry);
+}
+
+// ── Export: project → new workbook ───────────────────────────────────────────
+
+interface WsExportMessage {
+  requestId: string; path: string; ok: boolean; cancelled: boolean; error: string;
+  issues: GrafcetStudioWorkbookSync.WorkbookIssue[];
+}
+
+let wsExportRequestId = '';
+
+/** Writes the project's structs, global variables and physical IO to a new .xlsx the user picks. */
+async function showWorkbookExport(): Promise<void> {
+  const host = wsHost();
+  if (!host) {
+    notifyError('Export to Excel needs the desktop app: the workbook is written by the host.');
+    return;
+  }
+  const platform = await choiceDialog<string>({
+    title: 'Export to Excel',
+    message: 'PLC platform of this workbook (one workbook holds the addresses of one platform):',
+    choices: [
+      { label: 'Keyence', value: 'Keyence', style: 'primary' },
+      { label: 'Siemens', value: 'Siemens' },
+      { label: 'TwinCAT', value: 'TwinCAT' }
+    ],
+    cancelValue: ''
+  });
+  if (!platform) return;
+  if (typeof saveAutoDiagram === 'function') saveAutoDiagram();
+  const workbook = GrafcetStudioWorkbookSync.buildWorkbook(wsSyncContext(), platform);
+  wsExportRequestId = 'wbx-' + Date.now();
+  host.postMessage({ type: 'EXPORT_VARIABLE_WORKBOOK', payload: { requestId: wsExportRequestId, workbook } });
+}
+
+function receiveVariableWorkbookExport(message: WsExportMessage): void {
+  if (!message || message.requestId !== wsExportRequestId) return;
+  wsExportRequestId = '';
+  if (message.cancelled) return;
+  if (!message.ok) {
+    notifyError('Export to Excel failed: ' + (message.error || 'unknown error') + (/being used|locked/i.test(message.error || '') ? ' Close the file in Excel and try again.' : ''));
+    return;
+  }
+  const name = wsFileName(message.path);
+  const issues = message.issues || [];
+  if (!issues.length) {
+    toast('✓ Exported to ' + name + '. Edit it in Excel, save, then use Sync from Excel.');
+    return;
+  }
+  // The file is written either way; Sync shows the same list as warnings (or refuses the file on a blocking one).
+  const existing = document.getElementById('modal-workbook-export');
+  if (existing) existing.remove();
+  const el = document.createElement('div');
+  el.id = 'modal-workbook-export';
+  el.className = 'modal-bg show';
+  el.innerHTML = `
+    <div class="modal dlg-modal ws-modal">
+      <div class="dlg-head">
+        <span class="dlg-head-icon">📗</span>
+        <span class="dlg-head-title">Exported to Excel</span>
+        <span class="ws-file" title="${esc(message.path)}">${esc(name)}</span>
+        <span class="dlg-spacer"></span>
+        <button class="btn" onclick="closeModal('modal-workbook-export')">✕</button>
+      </div>
+      <div class="ws-body">
+        <div class="ws-note">The workbook was written. The project has ${issues.length} thing(s) the workbook rules do not allow;
+          they are in the file as they are in the project. Sync from Excel still works and lists them as warnings;
+          fix them in Excel (or in the project and export again) when you can.</div>
+        <div class="ws-issues"><ul>${issues.map(issue => '<li>' + esc(issue.text || issue.message) + '</li>').join('')}</ul></div>
+      </div>
+      <div class="dlg-foot">
+        <span class="ws-stat"></span>
+        <button class="btn a" onclick="closeModal('modal-workbook-export')">OK</button>
+      </div>
+    </div>`;
+  document.body.appendChild(el);
+}

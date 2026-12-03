@@ -7,6 +7,11 @@ using Xunit;
 
 namespace GrafcetStudio.App.Tests;
 
+/// <summary>
+/// Runs on docs/samples/excel/GrafcetStudio_Variables_Template.xlsx, editing cells in memory to break one rule at a time.
+/// Layout: Variables rows 2-3 (G_AutoMode, G_ProductCount); struct sheets Gripper (GRP_Pick), CylUnit (CY_Push, CY_Lift),
+/// Motor (MOT_Conv), Unit Station (UNIT_Main); StructData rows 2-24 (Motor = rows 12-13, Unit Station = rows 14-24).
+/// </summary>
 public class VariableWorkbookReaderTests
 {
     private static readonly string TemplatePath = Path.Combine(FindRepoRoot(), "docs", "samples", "excel", "GrafcetStudio_Variables_Template.xlsx");
@@ -26,14 +31,28 @@ public class VariableWorkbookReaderTests
         return VariableWorkbookReader.Read(workbook);
     }
 
-    private static void AssertIssue(VariableWorkbookReadResult result, string sheet, int row, string fragment)
+    /// <summary>The file is refused: no model, and the issue is marked blocking.</summary>
+    private static void AssertBlocked(VariableWorkbookReadResult result, string sheet, int row, string fragment)
     {
         Assert.False(result.Ok);
         Assert.Null(result.Workbook);
-        Assert.True(
-            result.Issues.Any(issue => issue.Sheet == sheet && issue.Row == row && issue.Message.Contains(fragment, StringComparison.OrdinalIgnoreCase)),
-            $"Expected {sheet} row {row} \"{fragment}\"; got:\n" + string.Join("\n", result.Issues));
+        AssertHas(result, sheet, row, fragment, blocking: true);
     }
+
+    /// <summary>The file is still read; the issue is only a warning. Returns the model.</summary>
+    private static VariableWorkbook AssertWarned(VariableWorkbookReadResult result, string sheet, int row, string fragment)
+    {
+        Assert.True(result.Ok, string.Join("\n", result.Issues));
+        Assert.DoesNotContain(result.Issues, issue => issue.Blocking);
+        AssertHas(result, sheet, row, fragment, blocking: false);
+        return result.Workbook!;
+    }
+
+    private static void AssertHas(VariableWorkbookReadResult result, string sheet, int row, string fragment, bool blocking) =>
+        Assert.True(
+            result.Issues.Any(issue => issue.Sheet == sheet && issue.Row == row && issue.Blocking == blocking
+                                       && issue.Message.Contains(fragment, StringComparison.OrdinalIgnoreCase)),
+            $"Expected {(blocking ? "blocking" : "warning")} {sheet} row {row} \"{fragment}\"; got:\n" + string.Join("\n", result.Issues));
 
     private static IXLWorksheet Sheet(XLWorkbook workbook, string name) => workbook.Worksheet(name);
 
@@ -45,17 +64,20 @@ public class VariableWorkbookReaderTests
         return row;
     }
 
+    private static WorkbookVariable Variable(VariableWorkbook model, string label) => model.Variables.Single(v => v.Label == label);
+
     [Fact]
     public void Template_ReadsWithoutIssues()
     {
         var result = ReadTemplate();
 
         Assert.True(result.Ok, string.Join("\n", result.Issues));
+        Assert.Empty(result.Issues);
         var model = result.Workbook!;
         Assert.Equal("Keyence", model.Meta.Platform);
-        Assert.Equal("1.0", model.Meta.FormatVersion);
+        Assert.Equal("2.0", model.Meta.FormatVersion);
         Assert.Equal(new[] { "Gripper", "CylUnit", "Valve", "LimitSw", "Motor", "Unit Station" }, model.Structs.Select(s => s.Name));
-        Assert.Equal(new[] { "GRP_Pick", "CY_Push", "MOT_Conv", "G_AutoMode", "G_ProductCount", "UNIT_Main" }, model.Variables.Select(v => v.Label));
+        Assert.Equal(new[] { "G_AutoMode", "G_ProductCount", "GRP_Pick", "CY_Push", "CY_Lift", "MOT_Conv", "UNIT_Main" }, model.Variables.Select(v => v.Label));
         Assert.Equal(7, model.PhysicalIOs.Count);
 
         var gripper = model.Structs[0];
@@ -66,7 +88,7 @@ public class VariableWorkbookReaderTests
     [Fact]
     public void StructVariable_SignalAddressesUseLeafPathsRelativeToTheVariable()
     {
-        var grp = ReadTemplate().Workbook!.Variables.Single(v => v.Label == "GRP_Pick");
+        var grp = Variable(ReadTemplate().Workbook!, "GRP_Pick");
 
         Assert.True(grp.IsStruct);
         Assert.Equal("Gripper", grp.DataType);
@@ -80,9 +102,22 @@ public class VariableWorkbookReaderTests
     }
 
     [Fact]
+    public void StructSheet_HoldsOneVariablePerRow()
+    {
+        var model = ReadTemplate().Workbook!;
+
+        var lift = Variable(model, "CY_Lift");
+        Assert.Equal("CylUnit", lift.DataType);
+        Assert.Equal("Xi lanh nâng", lift.Comment);
+        Assert.Equal("MR112", lift.SignalAddresses["Valve.CoilA"]);
+        Assert.Equal(string.Empty, lift.SignalAddresses["Lock"]);
+        Assert.Equal(3, lift.Row);
+    }
+
+    [Fact]
     public void PrimitiveVariable_KeepsAddressAndHasNoSignals()
     {
-        var count = ReadTemplate().Workbook!.Variables.Single(v => v.Label == "G_ProductCount");
+        var count = Variable(ReadTemplate().Workbook!, "G_ProductCount");
 
         Assert.False(count.IsStruct);
         Assert.Equal("DInt", count.DataType);
@@ -91,14 +126,31 @@ public class VariableWorkbookReaderTests
     }
 
     [Fact]
-    public void MissingSignalRow_LeavesThatAddressEmpty()
+    public void SignalColumns_AreMatchedByHeaderNotPosition()
     {
-        // Row 12 is GRP_Pick.VacOk.
-        var result = ReadTemplate(wb => Sheet(wb, "Variables").Row(12).Delete());
+        var result = ReadTemplate(wb =>
+        {
+            Sheet(wb, "Gripper").Cell(1, 3).Value = "Cyl.Valve.CoilB";
+            Sheet(wb, "Gripper").Cell(1, 4).Value = "Cyl.Valve.CoilA";
+        });
 
-        Assert.True(result.Ok, string.Join("\n", result.Issues));
-        var grp = result.Workbook!.Variables.Single(v => v.Label == "GRP_Pick");
-        Assert.Equal(string.Empty, grp.SignalAddresses["VacOk"]);
+        Assert.True(result.Ok);
+        Assert.Empty(result.Issues);
+        var grp = Variable(result.Workbook!, "GRP_Pick");
+        Assert.Equal("MR101", grp.SignalAddresses["Cyl.Valve.CoilA"]);
+        Assert.Equal("MR100", grp.SignalAddresses["Cyl.Valve.CoilB"]);
+        Assert.Equal("Cyl.Valve.CoilA", grp.SignalAddresses.Keys.First());
+    }
+
+    [Fact]
+    public void MissingSignalColumn_LeavesThatAddressEmpty()
+    {
+        // Column I is VacOk.
+        var result = ReadTemplate(wb => Sheet(wb, "Gripper").Column(9).Delete());
+
+        Assert.True(result.Ok);
+        Assert.Empty(result.Issues);
+        Assert.Equal(string.Empty, Variable(result.Workbook!, "GRP_Pick").SignalAddresses["VacOk"]);
     }
 
     [Fact]
@@ -108,16 +160,19 @@ public class VariableWorkbookReaderTests
         {
             Sheet(wb, "StructData").Cell(3, 3).Value = "bool";
             Sheet(wb, "StructData").Cell(3, 4).Value = "output";
-            Sheet(wb, "Variables").Cell(25, 2).Value = "dint";
+            Sheet(wb, "Variables").Cell(3, 2).Value = "dint";
             Sheet(wb, "IOMapping").Cell(2, 3).Value = "INPUT";
+            Sheet(wb, "Gripper").Cell(1, 3).Value = "cyl.valve.coila";
         });
 
         Assert.True(result.Ok, string.Join("\n", result.Issues));
+        Assert.Empty(result.Issues);
         var model = result.Workbook!;
         Assert.Equal("Bool", model.Structs[0].Signals[1].DataType);
         Assert.Equal("Output", model.Structs[0].Signals[1].VarType);
-        Assert.Equal("DInt", model.Variables.Single(v => v.Label == "G_ProductCount").DataType);
+        Assert.Equal("DInt", Variable(model, "G_ProductCount").DataType);
         Assert.Equal("Input", model.PhysicalIOs[0].Direction);
+        Assert.Equal("MR100", Variable(model, "GRP_Pick").SignalAddresses["Cyl.Valve.CoilA"]);
     }
 
     [Fact]
@@ -145,7 +200,7 @@ public class VariableWorkbookReaderTests
     {
         var result = VariableWorkbookReader.Read(Path.Combine(Path.GetTempPath(), "does-not-exist-" + Guid.NewGuid().ToString("N") + ".xlsx"));
 
-        AssertIssue(result, "File", 0, "Cannot open");
+        AssertBlocked(result, "File", 0, "Cannot open");
     }
 
     // ---- Structure ---------------------------------------------------------------------------------
@@ -155,7 +210,7 @@ public class VariableWorkbookReaderTests
     {
         var result = ReadTemplate(wb => Sheet(wb, "IOMapping").Delete());
 
-        AssertIssue(result, "File", 0, "Sheet \"IOMapping\" is missing");
+        AssertBlocked(result, "File", 0, "Sheet \"IOMapping\" is missing");
     }
 
     [Fact]
@@ -163,7 +218,15 @@ public class VariableWorkbookReaderTests
     {
         var result = ReadTemplate(wb => Sheet(wb, "Variables").Cell(1, 3).Value = "Addr");
 
-        AssertIssue(result, "Variables", 1, "Column C must be \"Address\"");
+        AssertBlocked(result, "Variables", 1, "Column C must be \"Address\"");
+    }
+
+    [Fact]
+    public void RenamedStructSheetHeader_IsReported()
+    {
+        var result = ReadTemplate(wb => Sheet(wb, "Gripper").Cell(1, 2).Value = "Note");
+
+        AssertBlocked(result, "Gripper", 1, "Column B must be \"Comment\"");
     }
 
     [Fact]
@@ -171,15 +234,18 @@ public class VariableWorkbookReaderTests
     {
         var result = ReadTemplate(wb => Sheet(wb, "Meta").Cell(4, 2).Value = "Omron");
 
-        AssertIssue(result, "Meta", 4, "Platform \"Omron\"");
+        var model = AssertWarned(result, "Meta", 4, "Platform \"Omron\"");
+        Assert.Equal("Omron", model.Meta.Platform);
     }
 
-    [Fact]
-    public void NewerFormatVersion_IsReported()
+    [Theory]
+    [InlineData("3.0")]
+    [InlineData("1.0")]
+    public void OtherFormatVersion_IsReported(string version)
     {
-        var result = ReadTemplate(wb => Sheet(wb, "Meta").Cell(2, 2).Value = "2.0");
+        var result = ReadTemplate(wb => Sheet(wb, "Meta").Cell(2, 2).Value = version);
 
-        AssertIssue(result, "Meta", 2, "not supported");
+        AssertBlocked(result, "Meta", 2, "not supported");
     }
 
     // ---- Rule 1: unique keys ----------------------------------------------------------------------
@@ -189,23 +255,36 @@ public class VariableWorkbookReaderTests
     {
         var result = ReadTemplate(wb => Sheet(wb, "StructData").Cell(13, 2).Value = "Run");
 
-        AssertIssue(result, "StructData", 13, "\"Motor.Run\" is already defined at row 12");
+        var model = AssertWarned(result, "StructData", 13, "\"Motor.Run\" is already defined at row 12; row skipped");
+        Assert.Equal(new[] { "Run" }, model.Structs.Single(s => s.Name == "Motor").Signals.Select(s => s.Name));
     }
 
     [Fact]
     public void DuplicateLabel_IsReported()
     {
-        var result = ReadTemplate(wb => Sheet(wb, "Variables").Cell(25, 1).Value = "G_AutoMode");
+        var result = ReadTemplate(wb => Sheet(wb, "Variables").Cell(3, 1).Value = "G_AutoMode");
 
-        AssertIssue(result, "Variables", 25, "already used at row 24");
+        var model = AssertWarned(result, "Variables", 3, "already used at Variables row 2");
+        Assert.Equal("MR2000", Variable(model, "G_AutoMode").Address);
+    }
+
+    [Fact]
+    public void DuplicateLabelAcrossSheets_IsReported()
+    {
+        var result = ReadTemplate(wb => Sheet(wb, "CylUnit").Cell(3, 1).Value = "GRP_Pick");
+
+        var model = AssertWarned(result, "CylUnit", 3, "already used at Gripper row 2; row skipped");
+        Assert.Equal("Gripper", Variable(model, "GRP_Pick").DataType);
+        Assert.DoesNotContain(model.Variables, v => v.Label == "CY_Lift");
     }
 
     [Fact]
     public void LabelSameAsStructName_IsReported()
     {
-        var result = ReadTemplate(wb => Sheet(wb, "Variables").Cell(24, 1).Value = "Motor");
+        var result = ReadTemplate(wb => Sheet(wb, "Variables").Cell(2, 1).Value = "Motor");
 
-        AssertIssue(result, "Variables", 24, "is the name of a struct");
+        var model = AssertWarned(result, "Variables", 2, "is also the name of a struct");
+        Assert.Contains(model.Variables, v => v.Label == "Motor");
     }
 
     [Fact]
@@ -213,7 +292,8 @@ public class VariableWorkbookReaderTests
     {
         var result = ReadTemplate(wb => Sheet(wb, "IOMapping").Cell(3, 1).Value = "X000");
 
-        AssertIssue(result, "IOMapping", 3, "DeviceTag \"X000\" is already used at row 2");
+        var model = AssertWarned(result, "IOMapping", 3, "DeviceTag \"X000\" is already used at row 2; row skipped");
+        Assert.Equal(6, model.PhysicalIOs.Count);
     }
 
     // ---- Rule 2: data types, depth, loops ---------------------------------------------------------
@@ -223,15 +303,20 @@ public class VariableWorkbookReaderTests
     {
         var result = ReadTemplate(wb => Sheet(wb, "StructData").Cell(12, 3).Value = "Boolean");
 
-        AssertIssue(result, "StructData", 12, "DataType \"Boolean\"");
+        var model = AssertWarned(result, "StructData", 12, "DataType \"Boolean\"");
+        Assert.Equal("Boolean", model.Structs.Single(s => s.Name == "Motor").Signals[0].DataType);
     }
 
     [Fact]
     public void UnknownVariableDataType_IsReported()
     {
-        var result = ReadTemplate(wb => Sheet(wb, "Variables").Cell(24, 2).Value = "Pump");
+        var result = ReadTemplate(wb => Sheet(wb, "Variables").Cell(2, 2).Value = "Pump");
 
-        AssertIssue(result, "Variables", 24, "DataType \"Pump\"");
+        var model = AssertWarned(result, "Variables", 2, "DataType \"Pump\"");
+        var auto = Variable(model, "G_AutoMode");
+        Assert.Equal("Pump", auto.DataType);
+        Assert.False(auto.IsStruct);
+        Assert.Equal("MR2000", auto.Address);
     }
 
     [Fact]
@@ -239,7 +324,8 @@ public class VariableWorkbookReaderTests
     {
         var result = ReadTemplate(wb => Sheet(wb, "StructData").Cell(12, 4).Value = "InOut");
 
-        AssertIssue(result, "StructData", 12, "VarType \"InOut\"");
+        var model = AssertWarned(result, "StructData", 12, "VarType \"InOut\"");
+        Assert.Equal("Var", model.Structs.Single(s => s.Name == "Motor").Signals[0].VarType);
     }
 
     [Fact]
@@ -249,7 +335,7 @@ public class VariableWorkbookReaderTests
         var row = 0;
         var result = ReadTemplate(wb => row = AppendRow(Sheet(wb, "StructData"), "Station", "Grip", "Gripper", "Var"));
 
-        AssertIssue(result, "StructData", row, "Nesting reaches 4 levels");
+        AssertWarned(result, "StructData", row, "Nesting reaches 4 levels");
     }
 
     [Fact]
@@ -259,7 +345,7 @@ public class VariableWorkbookReaderTests
         var result = ReadTemplate(wb => AppendRow(Sheet(wb, "StructData"), "Valve", "Owner", "CylUnit", "Var"));
 
         Assert.False(result.Ok);
-        Assert.Contains(result.Issues, issue => issue.Sheet == "StructData" && issue.Message.Contains("loop"));
+        Assert.Contains(result.Issues, issue => issue.Sheet == "StructData" && issue.Blocking && issue.Message.Contains("loop"));
     }
 
     [Fact]
@@ -267,7 +353,7 @@ public class VariableWorkbookReaderTests
     {
         var result = ReadTemplate(wb => Sheet(wb, "StructData").Cell(12, 3).Value = "Motor");
 
-        AssertIssue(result, "StructData", 12, "cannot contain itself");
+        AssertBlocked(result, "StructData", 12, "cannot contain itself");
     }
 
     // ---- Rule 3: system structs -------------------------------------------------------------------
@@ -278,7 +364,7 @@ public class VariableWorkbookReaderTests
         var row = 0;
         var result = ReadTemplate(wb => row = AppendRow(Sheet(wb, "StructData"), "Unit Station", "Valve", "Valve", "Var"));
 
-        AssertIssue(result, "StructData", row, "\"Unit Station\" is a system struct");
+        AssertWarned(result, "StructData", row, "\"Unit Station\" is a system struct");
     }
 
     [Fact]
@@ -290,7 +376,7 @@ public class VariableWorkbookReaderTests
             Sheet(wb, "StructData").Cell(12, 3).Value = "MacroPort";
         });
 
-        AssertIssue(result, "StructData", 12, "\"MacroPort\" is a system struct and cannot be used inside \"Motor\"");
+        AssertWarned(result, "StructData", 12, "\"MacroPort\" is a system struct and should not be used inside \"Motor\"");
     }
 
     [Fact]
@@ -302,7 +388,7 @@ public class VariableWorkbookReaderTests
         Assert.Equal(
             new[] { "originBaseAddr", "autoBaseAddr", "flagOrigin", "flagAuto", "flagManual", "flagError", "btnStart", "hmiStop", "btnReset", "eStop", "outHomed" },
             unitStation.Signals.Select(s => s.Name));
-        var unit = model.Variables.Single(v => v.Label == "UNIT_Main");
+        var unit = Variable(model, "UNIT_Main");
         Assert.True(unit.IsStruct);
         Assert.Equal("Unit Station", unit.DataType);
         Assert.Equal("@MR3100", unit.SignalAddresses["originBaseAddr"]);
@@ -320,116 +406,154 @@ public class VariableWorkbookReaderTests
 
         Assert.True(result.Ok, string.Join("\n", result.Issues));
         Assert.Contains(result.Workbook!.Structs, s => s.Name == "Unit Station");
+        Assert.Equal("Unit Station", Variable(result.Workbook, "UNIT_Main").DataType);
     }
 
     [Fact]
-    public void StructNotListedInStructData_IsReportedEvenForSystemStructs()
+    public void StructNotListedInStructData_IsReportedEvenForSystemStructs_AndItsSheetIsKept()
     {
-        // Every struct must be in the workbook; the app does not supply Unit Station on its own.
+        // Every struct should be in the workbook; the app does not supply Unit Station on its own.
         var result = ReadTemplate(wb => Sheet(wb, "StructData").Rows(14, 24).Delete());
 
-        AssertIssue(result, "Variables", 26, "DataType \"Unit Station\" is neither a basic type nor a struct in StructData");
+        var model = AssertWarned(result, "Unit Station", 0, "\"Unit Station\" is not a struct in StructData");
+        var unit = Variable(model, "UNIT_Main");
+        Assert.True(unit.IsStruct);
+        Assert.Equal("Unit Station", unit.DataType);
+        Assert.Equal("MR3004", unit.SignalAddresses["btnStart"]);
+        Assert.Equal(11, unit.SignalAddresses.Count);
     }
 
-    // ---- Rule 4: signal rows follow the struct ----------------------------------------------------
+    // ---- Struct sheets ----------------------------------------------------------------------------
 
     [Fact]
-    public void SignalRowWithWrongPath_IsReported()
+    public void ColumnThatIsNotASignal_IsKeptAsWritten()
     {
-        var result = ReadTemplate(wb => Sheet(wb, "Variables").Cell(12, 1).Value = "GRP_Pick.VacFull");
+        var result = ReadTemplate(wb => Sheet(wb, "Gripper").Cell(1, 9).Value = "VacFull");
 
-        AssertIssue(result, "Variables", 12, "\"VacFull\" is not a signal of struct \"Gripper\"");
+        var model = AssertWarned(result, "Gripper", 1, "\"VacFull\" is not a signal of struct \"Gripper\"");
+        var grp = Variable(model, "GRP_Pick");
+        Assert.Equal("MR105", grp.SignalAddresses["VacFull"]);
+        Assert.Equal(string.Empty, grp.SignalAddresses["VacOk"]);
     }
 
     [Fact]
-    public void SignalRowUnderAnotherVariable_IsReported()
+    public void ColumnForANestedStruct_IsIgnored()
     {
-        // Row 14 sits under CY_Push but names GRP_Pick.
-        var result = ReadTemplate(wb => Sheet(wb, "Variables").Cell(14, 1).Value = "GRP_Pick.Cyl.Valve");
-
-        AssertIssue(result, "Variables", 14, "must sit right under the rows of variable \"GRP_Pick\"");
-    }
-
-    [Fact]
-    public void SignalRowUnderPrimitiveVariable_IsReported()
-    {
-        // Row 25 is G_ProductCount (DInt); a signal row goes right under it.
         var result = ReadTemplate(wb =>
         {
-            var sheet = Sheet(wb, "Variables");
-            sheet.Row(25).InsertRowsBelow(1);
-            sheet.Cell(26, 1).Value = "G_ProductCount.Low";
-            sheet.Cell(26, 2).Value = "Bool";
+            Sheet(wb, "Gripper").Cell(1, 10).Value = "Cyl";
+            Sheet(wb, "Gripper").Cell(2, 10).Value = "MR900";
         });
 
-        AssertIssue(result, "Variables", 26, "not a struct");
+        var model = AssertWarned(result, "Gripper", 1, "\"Cyl\" is a struct member");
+        Assert.False(Variable(model, "GRP_Pick").SignalAddresses.ContainsKey("Cyl"));
     }
 
     [Fact]
-    public void SignalRowWithWrongDataType_IsReported()
+    public void ColumnListedTwice_KeepsTheFirst()
     {
-        var result = ReadTemplate(wb => Sheet(wb, "Variables").Cell(11, 2).Value = "Int");
+        var result = ReadTemplate(wb => Sheet(wb, "Gripper").Cell(1, 4).Value = "Cyl.Valve.CoilA");
 
-        AssertIssue(result, "Variables", 11, "is Bool in StructData");
+        var model = AssertWarned(result, "Gripper", 1, "appears twice; column D ignored");
+        var grp = Variable(model, "GRP_Pick");
+        Assert.Equal("MR100", grp.SignalAddresses["Cyl.Valve.CoilA"]);
+        Assert.Equal(string.Empty, grp.SignalAddresses["Cyl.Valve.CoilB"]);
     }
 
     [Fact]
-    public void DuplicateSignalRow_IsReported()
+    public void ColumnWithoutHeader_IsIgnored()
     {
-        var result = ReadTemplate(wb => Sheet(wb, "Variables").Cell(12, 1).Value = "GRP_Pick.VacOn");
+        var result = ReadTemplate(wb => Sheet(wb, "Gripper").Cell(2, 10).Value = "MR901");
 
-        AssertIssue(result, "Variables", 12, "already listed at row 11");
+        AssertWarned(result, "Gripper", 1, "Column J has no header");
     }
 
     [Fact]
-    public void StructDataErrors_StopVariablesFromBeingChecked()
+    public void SheetForAStructMissingFromStructData_IsReadAsListed()
     {
-        // Broken StructData would turn every Variables row of that struct into noise.
         var result = ReadTemplate(wb =>
         {
-            Sheet(wb, "StructData").Cell(8, 3).Value = "Boolean";
-            Sheet(wb, "Variables").Cell(24, 2).Value = "Pump";
+            var sheet = wb.AddWorksheet("Pump");
+            sheet.Cell(1, 1).Value = "Label";
+            sheet.Cell(1, 2).Value = "Comment";
+            sheet.Cell(1, 3).Value = "Run";
+            sheet.Cell(2, 1).Value = "PUMP1";
+            sheet.Cell(2, 3).Value = "MR4000";
         });
 
-        Assert.False(result.Ok);
-        Assert.Contains(result.Issues, issue => issue.Sheet == "StructData");
-        Assert.DoesNotContain(result.Issues, issue => issue.Sheet == "Variables");
-    }
-
-    // ---- Rule 5: struct rows carry no address -----------------------------------------------------
-
-    [Fact]
-    public void StructVariableWithAddress_IsReported()
-    {
-        var result = ReadTemplate(wb => Sheet(wb, "Variables").Cell(2, 3).Value = "MR900");
-
-        AssertIssue(result, "Variables", 2, "is a struct variable; leave Address empty");
+        var model = AssertWarned(result, "Pump", 0, "\"Pump\" is not a struct in StructData");
+        var pump = Variable(model, "PUMP1");
+        Assert.True(pump.IsStruct);
+        Assert.Equal("Pump", pump.DataType);
+        Assert.Equal("MR4000", pump.SignalAddresses["Run"]);
     }
 
     [Fact]
-    public void NestedStructRowWithAddress_IsReported()
+    public void OtherSheets_AreIgnored()
     {
-        var result = ReadTemplate(wb => Sheet(wb, "Variables").Cell(3, 3).Value = "MR900");
+        var result = ReadTemplate(wb => wb.AddWorksheet("Notes").Cell(1, 1).Value = "Ghi chú");
 
-        AssertIssue(result, "Variables", 3, "\"GRP_Pick.Cyl\" is a struct member");
+        Assert.True(result.Ok);
+        Assert.Empty(result.Issues);
+    }
+
+    [Fact]
+    public void StructVariableInVariablesSheet_IsKeptWithoutAddresses()
+    {
+        var row = 0;
+        var result = ReadTemplate(wb => row = AppendRow(Sheet(wb, "Variables"), "CY_New", "CylUnit", "MR950", ""));
+
+        var model = AssertWarned(result, "Variables", row, "struct variables go on sheet \"CylUnit\"");
+        var added = Variable(model, "CY_New");
+        Assert.True(added.IsStruct);
+        Assert.All(added.SignalAddresses.Values, value => Assert.Equal(string.Empty, value));
+        Assert.Equal(5, added.SignalAddresses.Count);
+    }
+
+    [Fact]
+    public void StructVariableInVariablesSheet_AlsoOnItsSheet_TakesTheSheet()
+    {
+        var row = 0;
+        var result = ReadTemplate(wb => row = AppendRow(Sheet(wb, "Variables"), "CY_Push", "CylUnit", "", ""));
+
+        var model = AssertWarned(result, "Variables", row, "already declared at CylUnit row 2; row skipped");
+        Assert.Equal("MR106", Variable(model, "CY_Push").SignalAddresses["Valve.CoilA"]);
+    }
+
+    [Fact]
+    public void DottedLabelInVariables_IsSkipped()
+    {
+        var row = 0;
+        var result = ReadTemplate(wb => row = AppendRow(Sheet(wb, "Variables"), "GRP_Pick.VacOn", "Bool", "MR950", ""));
+
+        var model = AssertWarned(result, "Variables", row, "has a dot");
+        Assert.DoesNotContain(model.Variables, v => v.Label.Contains('.'));
     }
 
     // ---- Rule 6: addresses unique across the workbook ---------------------------------------------
 
     [Fact]
-    public void AddressUsedInVariablesAndIOMapping_IsReported()
+    public void AddressUsedInAStructSheetAndIOMapping_IsReported()
     {
-        var result = ReadTemplate(wb => Sheet(wb, "Variables").Cell(5, 3).Value = "R000");
+        var result = ReadTemplate(wb => Sheet(wb, "Gripper").Cell(2, 3).Value = "R000");
 
-        AssertIssue(result, "IOMapping", 2, "Address \"R000\" is already used at Variables row 5");
+        AssertWarned(result, "IOMapping", 2, "Address \"R000\" is already used at Gripper row 2");
+    }
+
+    [Fact]
+    public void AddressUsedInTwoStructSheets_IsReported()
+    {
+        var result = ReadTemplate(wb => Sheet(wb, "CylUnit").Cell(3, 3).Value = "MR100");
+
+        AssertWarned(result, "CylUnit", 3, "Address \"MR100\" is already used at Gripper row 2");
     }
 
     [Fact]
     public void AddressUsedTwiceInVariables_IsReportedWithoutCase()
     {
-        var result = ReadTemplate(wb => Sheet(wb, "Variables").Cell(25, 3).Value = "mr2000");
+        var result = ReadTemplate(wb => Sheet(wb, "Variables").Cell(3, 3).Value = "mr2000");
 
-        AssertIssue(result, "Variables", 25, "already used at Variables row 24");
+        AssertWarned(result, "Variables", 3, "already used at Variables row 2");
     }
 
     // ---- IOMapping ---------------------------------------------------------------------------------
@@ -439,7 +563,8 @@ public class VariableWorkbookReaderTests
     {
         var result = ReadTemplate(wb => Sheet(wb, "IOMapping").Cell(4, 3).Value = "InOut");
 
-        AssertIssue(result, "IOMapping", 4, "must be Input or Output");
+        var model = AssertWarned(result, "IOMapping", 4, "should be Input or Output");
+        Assert.Equal("InOut", model.PhysicalIOs[2].Direction);
     }
 
     [Fact]
@@ -455,19 +580,66 @@ public class VariableWorkbookReaderTests
         Assert.True(result.Ok, string.Join("\n", result.Issues));
     }
 
+    // ---- Warnings and blocking ---------------------------------------------------------------------
+
     [Fact]
-    public void Issues_AreOrderedBySheetThenRow()
+    public void StructDataWarnings_DoNotStopVariablesFromBeingRead()
+    {
+        var result = ReadTemplate(wb =>
+        {
+            Sheet(wb, "StructData").Cell(8, 3).Value = "Boolean";
+            Sheet(wb, "Variables").Cell(2, 2).Value = "Pump";
+        });
+
+        AssertWarned(result, "StructData", 8, "DataType \"Boolean\"");
+        AssertWarned(result, "Variables", 2, "DataType \"Pump\"");
+    }
+
+    [Fact]
+    public void BlockingIssue_RefusesTheFileButStillListsWarnings()
+    {
+        var result = ReadTemplate(wb =>
+        {
+            Sheet(wb, "Meta").Cell(2, 2).Value = "3.0";
+            Sheet(wb, "Variables").Cell(3, 3).Value = "MR2000";
+        });
+
+        AssertBlocked(result, "Meta", 2, "not supported");
+        AssertHas(result, "Variables", 3, "already used", blocking: false);
+    }
+
+    [Fact]
+    public void Issues_AreOrderedBySheetThenRow_StructSheetsBetweenVariablesAndIOMapping()
     {
         var result = ReadTemplate(wb =>
         {
             Sheet(wb, "IOMapping").Cell(4, 3).Value = "InOut";
-            Sheet(wb, "Variables").Cell(24, 2).Value = "Pump";
+            Sheet(wb, "Motor").Cell(1, 4).Value = "Trip";
+            Sheet(wb, "Variables").Cell(3, 2).Value = "Pump";
             Sheet(wb, "Meta").Cell(4, 2).Value = "Omron";
-            Sheet(wb, "Variables").Cell(2, 3).Value = "MR900";
+            Sheet(wb, "Gripper").Cell(1, 9).Value = "VacFull";
         });
 
         Assert.Equal(
-            new[] { ("Meta", 4), ("Variables", 2), ("Variables", 24), ("IOMapping", 4) },
+            new[] { ("Meta", 4), ("Variables", 3), ("Gripper", 1), ("Motor", 1), ("IOMapping", 4) },
             result.Issues.Select(issue => (issue.Sheet, issue.Row)));
+    }
+
+    // ---- Struct sheet names -----------------------------------------------------------------------
+
+    [Fact]
+    public void StructSheetNames_FitExcelRules()
+    {
+        var names = WorkbookFormat.StructSheetNames(new[]
+        {
+            "Cylinder", "A/B", "Variables", new string('X', 40), new string('X', 35), "Unit Station"
+        });
+
+        Assert.Equal("Cylinder", names["Cylinder"]);
+        Assert.Equal("A_B", names["A/B"]);
+        Assert.Equal("Variables~2", names["Variables"]);
+        Assert.Equal(new string('X', 31), names[new string('X', 40)]);
+        Assert.Equal(new string('X', 29) + "~2", names[new string('X', 35)]);
+        Assert.Equal("Unit Station", names["Unit Station"]);
     }
 }

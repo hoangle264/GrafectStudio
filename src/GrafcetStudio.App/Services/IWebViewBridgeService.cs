@@ -26,5 +26,7 @@ public interface IWebViewBridgeService
     Task SendTemplateVariablesAsync(string requestId, object variables);
     Task SendTemplateFileErrorAsync(string requestId, string relativePath, string error);
     Task SendSiemensTiaPushResultAsync(object result);
+    Task SendVariableWorkbookAsync(string json);
+    Task SendVariableWorkbookExportAsync(string json);
 }
 

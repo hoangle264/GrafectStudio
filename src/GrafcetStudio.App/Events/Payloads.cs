@@ -58,6 +58,21 @@ public class BrowseCodegenPathPayload
     public string Target { get; set; } = string.Empty;
 }
 
+/// <summary>Read a variable workbook (.xlsx). An empty <see cref="Path"/> asks the user to pick a file.</summary>
+public class ReadVariableWorkbookPayload
+{
+    public string RequestId { get; set; } = string.Empty;
+    public string Path { get; set; } = string.Empty;
+}
+
+/// <summary>Write the project's structs, variables and physical IO to a new workbook the user picks.</summary>
+public class ExportVariableWorkbookPayload
+{
+    public string RequestId { get; set; } = string.Empty;
+    /// <summary>VariableWorkbook as JSON (camelCase), built by the web side.</summary>
+    public string WorkbookJson { get; set; } = string.Empty;
+}
+
 public class ReadTemplateFilePayload
 {
     public string RequestId { get; set; } = string.Empty;

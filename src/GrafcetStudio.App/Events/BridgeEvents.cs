@@ -69,3 +69,11 @@ public class WriteTemplateFileRequestedEvent : PubSubEvent<WriteTemplateFilePayl
 public class PushSiemensLadRequestedEvent : PubSubEvent<PushSiemensLadPayload>
 {
 }
+
+public class ReadVariableWorkbookRequestedEvent : PubSubEvent<ReadVariableWorkbookPayload>
+{
+}
+
+public class ExportVariableWorkbookRequestedEvent : PubSubEvent<ExportVariableWorkbookPayload>
+{
+}

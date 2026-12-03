@@ -38,6 +38,60 @@ public class FileIOOrchestrator
         _events.GetEvent<ListTemplateFilesRequestedEvent>().Subscribe(OnListTemplateFilesRequested);
         _events.GetEvent<ValidateTemplateRequestedEvent>().Subscribe(OnValidateTemplateRequested);
         _events.GetEvent<WriteTemplateFileRequestedEvent>().Subscribe(OnWriteTemplateFileRequested);
+        _events.GetEvent<ReadVariableWorkbookRequestedEvent>().Subscribe(OnReadVariableWorkbookRequested);
+        _events.GetEvent<ExportVariableWorkbookRequestedEvent>().Subscribe(OnExportVariableWorkbookRequested);
+    }
+
+    private async void OnExportVariableWorkbookRequested(ExportVariableWorkbookPayload payload)
+    {
+        var path = string.Empty;
+        try
+        {
+            var model = GrafcetStudio.App.Workbook.VariableWorkbookMessage.ParseModel(payload.WorkbookJson);
+            path = await _files.PickVariableWorkbookSavePathAsync(GrafcetStudio.App.Workbook.VariableWorkbookWriter.SuggestedFileName(model.Meta.ProjectName)) ?? string.Empty;
+            if (path.Length == 0)
+            {
+                await _bridge.SendVariableWorkbookExportAsync(GrafcetStudio.App.Workbook.VariableWorkbookMessage.ExportCancelled(payload.RequestId));
+                return;
+            }
+
+            var stamped = GrafcetStudio.App.Workbook.VariableWorkbookWriter.Stamp(model, Environment.UserName, DateTime.Now);
+            // Read the written file back so the user learns right away what Sync would refuse.
+            var check = await System.Threading.Tasks.Task.Run(() =>
+            {
+                GrafcetStudio.App.Workbook.VariableWorkbookWriter.Write(stamped, path);
+                return GrafcetStudio.App.Workbook.VariableWorkbookReader.Read(path);
+            });
+            await _bridge.SendVariableWorkbookExportAsync(GrafcetStudio.App.Workbook.VariableWorkbookMessage.Exported(payload.RequestId, path, check));
+        }
+        catch (Exception ex)
+        {
+            await _bridge.SendVariableWorkbookExportAsync(GrafcetStudio.App.Workbook.VariableWorkbookMessage.ExportFailed(payload.RequestId, path, ex.Message));
+        }
+    }
+
+    private async void OnReadVariableWorkbookRequested(ReadVariableWorkbookPayload payload)
+    {
+        var path = payload.Path;
+        try
+        {
+            if (string.IsNullOrWhiteSpace(path))
+            {
+                path = await _files.BrowseVariableWorkbookAsync() ?? string.Empty;
+                if (path.Length == 0)
+                {
+                    await _bridge.SendVariableWorkbookAsync(GrafcetStudio.App.Workbook.VariableWorkbookMessage.Cancelled(payload.RequestId));
+                    return;
+                }
+            }
+
+            var result = await System.Threading.Tasks.Task.Run(() => GrafcetStudio.App.Workbook.VariableWorkbookReader.Read(path));
+            await _bridge.SendVariableWorkbookAsync(GrafcetStudio.App.Workbook.VariableWorkbookMessage.Read(payload.RequestId, path, result));
+        }
+        catch (Exception ex)
+        {
+            await _bridge.SendVariableWorkbookAsync(GrafcetStudio.App.Workbook.VariableWorkbookMessage.Failed(payload.RequestId, path, ex.Message));
+        }
     }
 
     private async void OnSaveRequested(string projectJson)

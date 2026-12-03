@@ -327,6 +327,26 @@ public partial class MainWindow : Window
                     _eventAggregator.GetEvent<PushSiemensLadRequestedEvent>().Publish(message);
                     break;
                 }
+            case "READ_VARIABLE_WORKBOOK":
+                {
+                    var message = new ReadVariableWorkbookPayload
+                    {
+                        RequestId = GetOptionalString(payload, "requestId"),
+                        Path = GetOptionalString(payload, "path")
+                    };
+                    _eventAggregator.GetEvent<ReadVariableWorkbookRequestedEvent>().Publish(message);
+                    break;
+                }
+            case "EXPORT_VARIABLE_WORKBOOK":
+                {
+                    var message = new ExportVariableWorkbookPayload
+                    {
+                        RequestId = GetOptionalString(payload, "requestId"),
+                        WorkbookJson = payload.TryGetProperty("workbook", out var workbookElement) && workbookElement.ValueKind == JsonValueKind.Object ? workbookElement.GetRawText() : string.Empty
+                    };
+                    _eventAggregator.GetEvent<ExportVariableWorkbookRequestedEvent>().Publish(message);
+                    break;
+                }
         }
     }
 

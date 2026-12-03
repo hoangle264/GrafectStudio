@@ -104,6 +104,8 @@ src/web/js/editor/vars.js
 src/web/js/editor/history.js
 src/web/js/editor/ui-feedback.js
 src/web/js/types/project.js
+src/web/js/editor/workbook-sync.js
+src/web/js/editor/workbook-sync-ui.js
 # Generated icons
 assets/icons/
 

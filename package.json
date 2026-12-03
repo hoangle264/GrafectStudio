@@ -6,6 +6,6 @@
     "typecheck": "tsc --noEmit",
     "build:ts": "tsc",
     "build": "npm run build:ts",
-    "test:web": "tsc && node tests/web/exclude-from-codegen.test.js && node tests/web/io-mapping-names.test.js"
+    "test:web": "tsc && node tests/web/exclude-from-codegen.test.js && node tests/web/io-mapping-names.test.js && node tests/web/workbook-sync.test.js"
   }
 }

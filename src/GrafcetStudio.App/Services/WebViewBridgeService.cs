@@ -133,6 +133,17 @@ public class WebViewBridgeService : IWebViewBridgeService
         await ExecuteAsync($"receiveSiemensTiaPushResult({payload});");
     }
 
+    /// <param name="json">Message built by <see cref="GrafcetStudio.App.Workbook.VariableWorkbookMessage"/>.</param>
+    public async Task SendVariableWorkbookAsync(string json)
+    {
+        await ExecuteAsync($"receiveVariableWorkbook({json});");
+    }
+
+    public async Task SendVariableWorkbookExportAsync(string json)
+    {
+        await ExecuteAsync($"receiveVariableWorkbookExport({json});");
+    }
+
     private async Task ExecuteAsync(string script)
     {
         if (_webView?.CoreWebView2 is null)

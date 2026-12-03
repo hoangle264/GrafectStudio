@@ -1,6 +1,6 @@
 # Excel làm nguồn dữ liệu gốc (source of truth) cho biến/struct
 
-Trạng thái: đã chốt thiết kế (2026-12-02). Giai đoạn 1 xong (2026-12-03, branch `feat/excel-source-of-truth`), các giai đoạn sau chưa code.
+Trạng thái: đã chốt thiết kế (2026-12-02). Giai đoạn 1, 2 và 3 xong (2026-12-03, branch `feat/excel-source-of-truth`), giai đoạn 4–5 chưa code. Định dạng file 2.0 (sheet riêng cho mỗi struct) từ 2026-12-03.
 
 ## Vấn đề
 Đồng bộ biến, struct, IO giữa app và phần mềm PLC đang khó: app chỉ import từng CSV lẻ (Struct Data, Variables, Physical IO, Unit Station), dữ liệu dễ lệch.
@@ -14,9 +14,9 @@ Một file .xlsx là bản gốc cho Struct Data, bảng biến và IO Mapping. 
 - Không tách Devices khỏi Variables: thiết bị = biến có DataType là struct (khớp `ProjectVariable.format` + `signalAddresses`).
 - Mọi struct phải có trong StructData, kể cả struct hệ thống (Unit Station, MacroPort, SystemControl) và struct app hay tự tạo (vd Cylinder). Khi project đã liên kết Excel, app không tự tạo struct (`ensureStructDataType`, `ucEnsureCylinderDeviceType`, struct sinh từ `excelVars`) và không giữ struct nào ngoài Excel.
 - Unit là biến struct bình thường có DataType `Unit Station`, địa chỉ nằm ở `signalAddresses` (đường này app đã đọc sẵn qua `excelVars`). `unitConfig` không dùng cho project liên kết Excel; bỏ cùng import CSV Unit Station ở giai đoạn 5.
-- Địa chỉ signal nằm ngay trong sheet Variables (dòng con, Label = đường dẫn đầy đủ), không có sheet riêng.
+- ~~Địa chỉ signal nằm ngay trong sheet Variables (dòng con).~~ Đổi 2026-12-03 (định dạng 2.0, người dùng chọn phương án B): biến struct dàn dọc làm sheet Variables quá dài. Nay Variables chỉ giữ biến kiểu cơ bản; mỗi struct dùng làm kiểu biến có 1 sheet riêng mang tên struct, mỗi biến 1 dòng, mỗi signal lá 1 cột. Biến struct chỉ khai ở sheet của struct đó (không khai lại ở Variables), để không có chỗ nào phải gõ 2 lần.
 - IOMapping giữ đúng 4 cột như import Physical IO. Excel chỉ cung cấp danh sách IO thật (`ioMapping.physicalIOs`); việc nối IO với biến (`ioMapping.entries`) do app làm và không đưa vào Excel. Khi Apply, mapping của IO vẫn còn (khớp theo DeviceTag) được giữ nguyên; mapping của IO bị xoá thì bỏ theo.
-- Địa chỉ PLC không được trùng trong cả workbook: Variables.Address và IOMapping.PLCAddress tính chung. Vì vậy biến/signal dùng địa chỉ nội bộ (vd Keyence MR/DM), còn địa chỉ IO thật (vd R) chỉ nằm ở IOMapping.
+- Địa chỉ PLC không được trùng trong cả workbook: Variables.Address, các ô địa chỉ ở sheet struct và IOMapping.PLCAddress tính chung. Vì vậy biến/signal dùng địa chỉ nội bộ (vd Keyence MR/DM), còn địa chỉ IO thật (vd R) chỉ nằm ở IOMapping.
 - Tên kiểu cơ bản theo app: Bool, Int, DInt, UInt, UDInt, Real, LReal, Word, DWord, Byte, String, Time.
 - VarType chỉ 3 giá trị: Input, Output, Var.
 - Biến local của diagram không đưa vào Excel.
@@ -32,8 +32,9 @@ Một file .xlsx là bản gốc cho Struct Data, bảng biến và IO Mapping. 
 |---|---|---|
 | Meta | Key, Value, Comment | FormatVersion, ProjectName, Platform, UpdatedBy, UpdatedAt |
 | StructData | StructName, SignalName, DataType, VarType, Comment | Khoá StructName+SignalName. VarType: Input/Output/Var. DataType = kiểu cơ bản hoặc tên struct |
-| StructView | (chỉ xem) | Cây struct, app sinh lại |
-| Variables | Label, DataType, Address, Comment | Biến cơ bản 1 dòng. Biến struct: dòng biến + dòng con `Label.path`; chỉ lá có Address. Dòng con được group (outline). Unit Station cũng là 1 biến struct ở đây |
+| StructView | (chỉ xem) | Cây struct + danh sách sheet struct (số biến, tên biến, link tới sheet), app sinh lại |
+| Variables | Label, DataType, Address, Comment | Chỉ biến kiểu cơ bản, 1 dòng 1 biến. DataType có danh sách thả xuống |
+| *Tên struct* (vd `CylUnit`, `Unit Station`) | Label, Comment, rồi 1 cột / signal lá | Các biến có kiểu là struct đó, 1 dòng 1 biến. Tiêu đề cột = đường dẫn lá (`Valve.CoilA`), ô = địa chỉ. App nhận cột theo tên tiêu đề nên đổi thứ tự được. Rê chuột vào tiêu đề thấy kiểu + comment. Tab màu tím. Unit Station cũng là 1 sheet như vậy |
 | IOMapping | DeviceTag, PLCAddress, Direction, Description | Khoá DeviceTag. Direction: Input/Output. Không có cột mapping, nối IO với biến làm trong app |
 | _Lists | (ẩn) | Danh sách thả xuống |
 
@@ -41,11 +42,20 @@ Một file .xlsx là bản gốc cho Struct Data, bảng biến và IO Mapping. 
 1. Không trùng khoá; Label không trùng tên struct.
 2. DataType là kiểu cơ bản hoặc struct có trong StructData (mọi struct, kể cả struct hệ thống, đều phải có ở đó); lồng ≤ 3 cấp, không vòng.
 3. Không lồng struct hệ thống: Unit Station, MacroPort, SystemControl.
-4. Dòng con của Variables phải đúng đường dẫn signal của struct cha; thiếu signal = địa chỉ trống (giống import CSV hiện nay).
-5. Dòng struct (cấp nào cũng vậy) không có Address.
-6. Một địa chỉ PLC không dùng hai lần trong cả workbook (Variables.Address và IOMapping.PLCAddress tính chung).
+4. Tiêu đề cột ở sheet struct là đường dẫn signal lá của struct đó; thiếu cột hoặc ô trống = địa chỉ trống (giống import CSV hiện nay). Label không trùng giữa Variables và mọi sheet struct.
+5. Struct lồng (vd `Cyl` trong Gripper) không có cột riêng; chỉ lá có địa chỉ. Variables chỉ chứa biến kiểu cơ bản.
+6. Một địa chỉ PLC không dùng hai lần trong cả workbook (Variables, sheet struct và IOMapping tính chung).
 
-Có lỗi → báo đúng sheet + dòng, không nhập gì.
+Đổi 2026-12-03 (người dùng chốt: "chỉ cảnh báo, vẫn cho phép import"): các quy tắc trên chỉ **cảnh báo** theo sheet + dòng, Sync vẫn chạy. Mỗi cảnh báo nói dòng đó được đọc thế nào (giữ nguyên như ghi / đọc theo mặc định / bỏ dòng). Chỉ **chặn** (không nhập gì) khi không đọc nổi file: thiếu sheet, sai tiêu đề cột (ở sheet struct là cột A/B: Label, Comment), FormatVersion khác số chính, struct lồng vòng (kể cả tự chứa chính nó), file không mở được.
+
+### Sheet struct (định dạng 2.0, 2026-12-03)
+- Tên sheet = tên struct. Tên mà Excel không cho (quá 31 ký tự, có `: \ / ? * [ ]`, trùng sheet cố định như `Variables`) thì đổi theo `WorkbookFormat.StructSheetNames`: thay ký tự cấm bằng `_`, cắt còn 31, trùng thì thêm `~2`, `~3`. Writer và reader cùng gọi hàm này theo thứ tự StructData nên luôn khớp. Reader khớp tên sheet với struct trước theo đúng tên (không phân biệt hoa thường), rồi mới theo tên đã đổi.
+- Writer chỉ tạo sheet cho struct có biến dùng; struct chỉ nằm lồng (vd Valve) không có sheet. Thêm struct mới làm kiểu biến: tự thêm sheet đặt đúng tên struct, A1 = Label, B1 = Comment.
+- Sheet không phải sheet cố định, không khớp struct nào: nếu A1 = `Label` thì coi là sheet của một kiểu không có trong StructData (cảnh báo, giữ biến với kiểu = tên sheet, các cột lấy đúng như ghi); nếu không thì bỏ qua (sheet ghi chú của người dùng).
+- Cảnh báo ở sheet struct: cột không phải signal (giữ như ghi, tiêu đề tô đỏ khi xuất), cột là struct lồng (bỏ cột), cột lặp (giữ cột đầu), cột không tiêu đề mà có dữ liệu (bỏ cột), Label trống / trùng (bỏ dòng), 2 sheet cùng 1 struct (bỏ sheet sau).
+- Dòng ở Variables có DataType là struct: nếu sheet struct đã khai biến đó thì bỏ dòng; nếu chưa thì giữ biến với địa chỉ trống, cảnh báo nên chuyển sang sheet struct. Label có dấu chấm ở Variables (kiểu dòng con của định dạng 1) thì bỏ dòng.
+- Đánh dấu đỏ trong Excel: trùng Label và trùng địa chỉ so trên mọi sheet có lúc xuất (công thức COUNTIF qua từng sheet). Sheet struct thêm tay sau khi xuất không nằm trong công thức; app vẫn cảnh báo khi Sync.
+- Không đọc định dạng 1.0 (chỉ có file thử, xuất lại là xong). File mẫu đã sinh lại bằng writer, thêm biến `CY_Lift` để sheet CylUnit có 2 dòng.
 
 ## Luồng làm việc
 - Đọc: chọn file → C# (host) đọc → mô hình chung → kiểm tra → bảng khác biệt (Struct / Biến / IO; thêm / sửa / xoá) → chọn → Apply.
@@ -62,23 +72,55 @@ Có lỗi → báo đúng sheet + dòng, không nhập gì.
 5. Bỏ import CSV cũ (Struct Data, Variables, Physical IO, Unit Station) và nút tương ứng; giữ nguyên import Siemens block.
 
 ## File mẫu
-[samples/excel/GrafcetStudio_Variables_Template.xlsx](samples/excel/GrafcetStudio_Variables_Template.xlsx) (tạo trong chat 2026-12-02), ví dụ struct theo [samples/csv-import](samples/csv-import) (Valve, LimitSw, CylUnit, Gripper). Có sẵn: validation thả xuống (VarType, Direction từ `_Lists`), tô đỏ ô trùng/sai kiểu, group dòng con trong Variables (outline level = độ sâu đường dẫn). Ô địa chỉ tô đỏ khi trùng ở bất kỳ đâu trong workbook (Variables.Address so với IOMapping.PLCAddress). Ví dụ: signal dùng MR100–MR111, IO thật dùng R000–R005 / R500–R502. Có ví dụ struct `Unit Station` (11 signal như app) và biến `UNIT_Main` (MR3000–MR3008, @MR3100, @MR3300).
+[samples/excel/GrafcetStudio_Variables_Template.xlsx](samples/excel/GrafcetStudio_Variables_Template.xlsx) (tạo trong chat 2026-12-02), ví dụ struct theo [samples/csv-import](samples/csv-import) (Valve, LimitSw, CylUnit, Gripper). Có sẵn: validation thả xuống (VarType, Direction từ `_Lists`), tô đỏ ô trùng/sai kiểu, mỗi struct có biến thì có sheet riêng (định dạng 2.0, sinh lại bằng writer 2026-12-03; bản đầu dùng dòng con group trong Variables). Ô địa chỉ tô đỏ khi trùng ở bất kỳ đâu trong workbook. Ví dụ: signal dùng MR100–MR115, IO thật dùng R000–R005 / R500–R502. Có ví dụ struct `Unit Station` (11 signal như app) và biến `UNIT_Main` (MR3000–MR3008, @MR3100, @MR3300).
 
 Sửa 2026-12-02: bản đầu (trong chat) để signal dùng chung địa chỉ R với IOMapping và có cột AppVariable. Đã bỏ cột này và đổi địa chỉ signal sang MR.
 
 ## Giai đoạn 1: đã làm
-- Code: `src/GrafcetStudio.App/Workbook/` gồm `VariableWorkbook.cs` (mô hình chung, `WorkbookFormat`) và `VariableWorkbookReader.cs`. Test: `src/GrafcetStudio.App.Tests/VariableWorkbookReaderTests.cs` (39 test, chạy trên file mẫu và sửa ô trong bộ nhớ để gây từng lỗi).
-- `VariableWorkbookReader.Read(path)` mở file với chia sẻ đọc/ghi, nên đọc được khi Excel đang mở file. Kết quả: hoặc mô hình đầy đủ, hoặc danh sách lỗi (sheet + dòng, sắp theo thứ tự sheet rồi dòng). Không có kết quả nửa vời.
+- Code: `src/GrafcetStudio.App/Workbook/` gồm `VariableWorkbook.cs` (mô hình chung, `WorkbookFormat`) và `VariableWorkbookReader.cs`. Test: `src/GrafcetStudio.App.Tests/VariableWorkbookReaderTests.cs` (chạy trên file mẫu và sửa ô trong bộ nhớ để gây từng lỗi).
+- `VariableWorkbookReader.Read(path)` mở file với chia sẻ đọc/ghi, nên đọc được khi Excel đang mở file. Kết quả: mô hình + danh sách cảnh báo, hoặc (khi có lỗi chặn) không có mô hình. Mỗi `WorkbookIssue` có cờ `Blocking`; danh sách sắp theo thứ tự sheet rồi dòng.
 - `WorkbookVariable.SignalAddresses` của biến struct: khoá là đường dẫn lá tính từ biến (`Cyl.Valve.CoilA`), giống `ProjectVariable.signalAddresses`. Mọi lá đều có khoá; lá không có dòng thì địa chỉ rỗng.
 
 Các điểm tự quyết khi code (cần duyệt):
 - So tên, kiểu, VarType, Direction không phân biệt hoa thường; lưu theo cách viết chuẩn (`bool` → `Bool`, tên struct theo dòng StructData đầu tiên, struct hệ thống theo đúng tên hệ thống). So địa chỉ cũng không phân biệt hoa thường. Không kiểm tra cú pháp địa chỉ theo hãng (giống import CSV).
 - Label và SignalName theo luật tên của app (`isValidTagName`) nhưng không cho dấu chấm, vì dấu chấm là phân cách đường dẫn. StructName cũng không cho dấu chấm; được có dấu cách chỉ với `Unit Station`.
-- Dòng con trong Variables: DataType được để trống; nếu ghi thì phải khớp StructData. Comment của dòng con bị bỏ qua vì app không có chỗ lưu chú thích riêng cho từng signal của từng biến.
+- (Định dạng 1, đã thay bằng sheet struct) Dòng con trong Variables: DataType được để trống; nếu ghi thì phải khớp StructData. Định dạng 2 không có chú thích riêng cho từng signal của từng biến, vì app không có chỗ lưu.
 - Biến kiểu struct hệ thống (vd `Unit Station`) cũng phải có struct đó trong StructData (đã chốt 2026-12-03: mọi struct đều phải liệt kê). Tên signal Unit Station nên giữ đúng như `PROJECT_UNIT_STRUCT_SIGNALS` vì template đọc theo tên; reader không ép điều này. Giai đoạn 2: project cũ còn `unitConfig` thì bảng khác biệt coi các unit đó là mục bị xoá nếu Excel không có, nên cần xuất Excel (giai đoạn 3) trước khi liên kết, chuyển `unitConfig` thành biến Unit Station.
-- StructData có lỗi thì không kiểm tra Variables (tránh lỗi dây chuyền). IOMapping vẫn được kiểm tra.
+- Cách xử lý từng cảnh báo (từ 2026-12-03):
+  - Bỏ dòng: khoá/tên trống, khoá trùng (giữ dòng đầu; nhãn trùng thì bỏ cả các dòng con của nó), StructName trùng tên kiểu cơ bản, dòng con không nằm ngay dưới biến của nó hoặc nằm dưới biến kiểu cơ bản, đường dẫn con lặp lại.
+  - Đọc theo mặc định: DataType trống → `Bool`, VarType trống/sai → `Var`, FormatVersion trống → `1.0`; Address ghi trên dòng struct bị bỏ qua.
+  - Giữ nguyên như ghi: tên sai luật đặt tên, Platform/Direction ngoài danh sách, DataType không có trong StructData, đường dẫn signal mà struct không có, DataType dòng con không khớp (StructData thắng), lồng quá 3 cấp (phần sâu hơn không bung ra), lồng struct hệ thống, trùng địa chỉ, PLCAddress trống.
+  - (Các mục về dòng con ở trên thuộc định dạng 1; định dạng 2 xem mục "Sheet struct".) Biến có kiểu không có trong StructData: các dòng con được lấy đúng như liệt kê (thành `SignalAddresses`), có dòng con thì coi là biến struct. Nhờ vậy xuất rồi Sync ngay không làm mất gì.
+- StructData có cảnh báo vẫn kiểm tra Variables (trước đây thì bỏ qua).
 - Cột thừa bên phải các cột chuẩn bị bỏ qua (vd cột AppVariable của file cũ). Ô công thức lấy giá trị Excel đã lưu, không tính lại.
 - FormatVersion chấp nhận cùng số chính (1.x). Platform: Keyence / Siemens / TwinCAT.
+
+## Giai đoạn 2: đã làm
+- Nút: menu Tools › **Sync from Excel**, và nút **📗 Sync Excel** ở bảng Variables. Web gửi `READ_VARIABLE_WORKBOOK` (`path` trống = hỏi chọn file; giai đoạn 4 sẽ gửi sẵn đường dẫn đã liên kết). C# đọc trên luồng nền và trả về `receiveVariableWorkbook` (JSON từ `VariableWorkbookMessage`).
+- File có lỗi chặn: modal liệt kê lỗi theo sheet + dòng, không đổi gì. File chỉ có cảnh báo: bảng khác biệt vẫn hiện như thường, kèm khung "⚠ N warning(s)" ở trên (mở sẵn khi ≤ 10 cảnh báo), Apply được.
+- Bảng khác biệt (`src/web/ts/editor/workbook-sync.ts`, phần thuần, test bằng `tests/web/workbook-sync.test.js`; giao diện ở `workbook-sync-ui.ts`): 3 nhóm Struct Data / Variables / Physical IO, mỗi dòng là thêm / sửa / xoá kèm chi tiết từng thay đổi. Mỗi dòng có ô chọn, mặc định chọn hết.
+- Cảnh báo mục đang dùng, dò ở: action của step (variable, value, sensorRef, complete.sensor), điều kiện transition, IO Mapping, kiểu của biến local trong diagram. Biến bị xoá thì dò theo tên; biến bị bớt signal thì dò theo `Tên.đường_dẫn`; IO bị xoá thì báo nếu đang được map. Apply có mục đang dùng thì hỏi xác nhận trước.
+- Apply chạy thử trên bản sao trước. Nếu chọn dở dang làm struct bị trỏ tới mà không còn (từ struct khác, từ biến, hoặc từ biến local của diagram) thì không áp dụng gì và báo lý do. Apply có Undo như các thao tác xoá khác.
+
+Các điểm tự quyết khi code (cần duyệt):
+- Biến do Excel quản lý = mọi biến toàn cục trong `variables.imported`, `variables.user`, `excelVars` và `unitConfig`, trừ biến `ST_<Flow>` của shared flow struct (`source: 'flowStruct'`) và biến Siemens block (`declarationMode: 'SymbolicBlock'`); hai loại này không bao giờ bị sửa hay xoá.
+- Biến sửa thì giữ nguyên `id` và chỗ đang nằm; biến mới vào `variables.imported` với `source: 'excel'`. Bản cũ ở `excelVars` hoặc `unitConfig` được chuyển thành biến trong `variables.imported`; nhãn bị trùng ở nhiều chỗ thì gộp lại còn một.
+- Struct sửa giữ `id`, nhóm (category) và thư mục; struct mới vào nhóm `cat-other`. Member kiểu struct được ghim lại bằng `nestedTypeId` như hộp thoại Struct Data.
+- Kiểu cơ bản so không phân biệt hoa thường (dữ liệu cũ có `BOOL`), tên struct so chính xác.
+- IO khớp theo DeviceTag: IO sửa giữ `id` nên giữ mapping; IO xoá thì mất mapping của nó; IO mới được tự dò mapping, mapping đang có không bị đụng. Mapping trỏ tới biến hoặc signal đã bị xoá thì được gỡ (về `unmatched`), không để trỏ vào chỗ không tồn tại.
+- Xoá struct mà biến local của diagram còn dùng thì bị chặn (không chỉ cảnh báo), vì kiểu đó sẽ hỏng khi sinh code.
+
+## Giai đoạn 3: đã làm
+- Nút: menu Tools › **Export to Excel**, và nút **📗 Export Excel** ở bảng Variables. App hỏi Platform (Keyence / Siemens / TwinCAT; project chưa lưu hãng PLC nên phải hỏi), rồi hỏi chỗ lưu (tên gợi ý `<Project>_Variables.xlsx`).
+- Web dựng mô hình từ project (`GrafcetStudioWorkbookSync.buildWorkbook`, cùng phạm vi biến mà Sync quản lý) và gửi `EXPORT_VARIABLE_WORKBOOK`. C# ghi file mới từ đầu (`VariableWorkbookWriter`, ClosedXML) giống file mẫu: README, Meta, StructData, StructView (sinh lại), Variables (dòng signal group theo cấp), IOMapping, `_Lists` ẩn, danh sách thả xuống, tô đỏ chỗ trùng / sai kiểu, cố định dòng tiêu đề, lọc. Meta.UpdatedBy = user Windows, UpdatedAt = ngày xuất.
+- Ghi xong, C# đọc lại chính file đó. Có chỗ trái quy tắc thì app liệt kê (file vẫn được ghi, dữ liệu giữ nguyên như trong project); Sync vẫn dùng được, các chỗ này hiện thành cảnh báo.
+- Đảm bảo bằng test: đọc file mẫu → ghi → đọc lại ra đúng mô hình cũ; xuất project rồi so với chính nó thì bảng khác biệt trống.
+
+Các điểm tự quyết khi code (cần duyệt):
+- Ghi nguyên dữ liệu kể cả chỗ sai (kiểu struct không có, signal không còn trong struct, trùng địa chỉ...) để không mất gì; reader chỉ ra chỗ cần sửa. Địa chỉ của đường dẫn signal mà struct không còn vẫn được ghi thành cột riêng (tiêu đề tô đỏ) ở sheet struct để người dùng thấy.
+- Kiểu cơ bản được ghi theo cách viết chuẩn (`BOOL` → `Bool`), Direction chuẩn hoá (`in` → `Input`). VarType trống của signal ghi thành `Var`.
+- Struct mà app chỉ ngầm có thì được ghi ra StructData: `Unit Station` (khi có Unit config hoặc biến Unit Station mà project chưa có struct này) và `Cylinder` (khi có biến Cylinder mà chưa có struct, lấy signal mặc định của app). Unit config được ghi thành biến Unit Station.
+- Nhãn bị trùng ở nhiều chỗ trong project: chỉ ghi bản đầu tiên (cũng là bản Sync khớp tới).
 
 ## Ghi chú kỹ thuật (đã kiểm tra trong code 2026-12-02)
 - `MAX_DEPTH = 3` và `PRIMITIVE_TYPES` (12 kiểu ở trên) nằm ở `src/web/ts/core/struct-nesting.ts`, khớp sheet `_Lists`.

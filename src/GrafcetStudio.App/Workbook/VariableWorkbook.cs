@@ -1,4 +1,6 @@
 using System.Collections.Generic;
+using System.Linq;
+using GrafcetStudio.Domain.Models;
 
 namespace GrafcetStudio.App.Workbook;
 
@@ -6,7 +8,7 @@ namespace GrafcetStudio.App.Workbook;
 // what the diff compares against the project and what the exporter writes. Strings match the web side
 // ("Input"/"Output"/"Var", primitive type names) so the model serializes straight to the web UI.
 
-/// <summary>Everything one workbook holds. Only produced when the file passed every check.</summary>
+/// <summary>Everything one workbook holds. Produced unless a blocking issue made the file unreadable.</summary>
 public sealed record VariableWorkbook(
     WorkbookMeta Meta,
     IReadOnlyList<WorkbookStruct> Structs,
@@ -50,22 +52,32 @@ public sealed record WorkbookVariable(
 public sealed record WorkbookPhysicalIO(string DeviceTag, string PlcAddress, string Direction, string Description, int Row);
 
 /// <summary>A problem found while reading, tied to a sheet and row (0 when it concerns the whole sheet or file).</summary>
-public sealed record WorkbookIssue(string Sheet, int Row, string Message)
+/// <param name="Blocking">
+/// True when the file cannot be read at all (missing sheet or header, unsupported format, struct loop).
+/// Otherwise it is a warning: the message says how the row was read, and the model is still produced.
+/// </param>
+public sealed record WorkbookIssue(string Sheet, int Row, string Message, bool Blocking = false)
 {
     public override string ToString() => Row > 0 ? $"{Sheet} row {Row}: {Message}" : $"{Sheet}: {Message}";
 }
 
-/// <summary>Result of reading a workbook: either the model, or the issues that stopped it (nothing is half-read).</summary>
+/// <summary>Result of reading a workbook: the model plus warnings, or no model when an issue is blocking.</summary>
 public sealed record VariableWorkbookReadResult(VariableWorkbook? Workbook, IReadOnlyList<WorkbookIssue> Issues)
 {
     public bool Ok => Workbook is not null;
 }
 
-/// <summary>Sheet names, headers and fixed values of format version 1.</summary>
+/// <summary>Sheet names, headers and fixed values of format version 2.</summary>
+/// <remarks>
+/// Version 2: struct variables are not in Variables. Each struct used as a variable type has its own sheet
+/// (named after the struct, see <see cref="StructSheetNames"/>): one row per variable, columns Label, Comment,
+/// then one column per leaf path ("Valve.CoilA") holding its address.
+/// </remarks>
 public static class WorkbookFormat
 {
-    public const string FormatVersion = "1.0";
+    public const string FormatVersion = "2.0";
 
+    public const string ReadmeSheet = "README";
     public const string MetaSheet = "Meta";
     public const string StructDataSheet = "StructData";
     public const string StructViewSheet = "StructView";
@@ -78,6 +90,43 @@ public static class WorkbookFormat
     public static readonly IReadOnlyList<string> StructDataHeaders = new[] { "StructName", "SignalName", "DataType", "VarType", "Comment" };
     public static readonly IReadOnlyList<string> VariablesHeaders = new[] { "Label", "DataType", "Address", "Comment" };
     public static readonly IReadOnlyList<string> IOMappingHeaders = new[] { "DeviceTag", "PLCAddress", "Direction", "Description" };
+    /// <summary>First columns of a struct sheet; leaf path columns follow.</summary>
+    public static readonly IReadOnlyList<string> StructSheetHeaders = new[] { "Label", "Comment" };
+
+    /// <summary>Sheets that are never a struct sheet (FileSheet included so issues about the file never clash).</summary>
+    public static readonly IReadOnlyList<string> ReservedSheetNames = new[]
+    {
+        ReadmeSheet, MetaSheet, StructDataSheet, StructViewSheet, VariablesSheet, IOMappingSheet, ListsSheet, FileSheet
+    };
+
+    public const int MaxSheetNameLength = 31;
+
+    /// <summary>
+    /// Sheet name of each struct, assigned in the given order: the struct name with characters Excel forbids
+    /// replaced by '_', cut to 31 characters; a name already taken (Excel ignores case) or reserved gets "~2", "~3"...
+    /// The writer and the reader both call this with the StructData order, so they agree.
+    /// </summary>
+    public static IReadOnlyDictionary<string, string> StructSheetNames(IEnumerable<string> structNames)
+    {
+        var result = new Dictionary<string, string>(System.StringComparer.OrdinalIgnoreCase);
+        var taken = new HashSet<string>(ReservedSheetNames, System.StringComparer.OrdinalIgnoreCase);
+        foreach (var name in structNames)
+        {
+            if (result.ContainsKey(name)) continue;
+            var baseName = new string(name.Select(c => @":\/?*[]".IndexOf(c) >= 0 ? '_' : c).ToArray()).Trim('\'');
+            if (baseName.Length == 0) baseName = "Struct";
+            if (baseName.Length > MaxSheetNameLength) baseName = baseName[..MaxSheetNameLength];
+            var candidate = baseName;
+            for (var n = 2; taken.Contains(candidate); n++)
+            {
+                var suffix = "~" + n;
+                candidate = (baseName.Length + suffix.Length > MaxSheetNameLength ? baseName[..(MaxSheetNameLength - suffix.Length)] : baseName) + suffix;
+            }
+            taken.Add(candidate);
+            result[name] = candidate;
+        }
+        return result;
+    }
 
     public static readonly IReadOnlyList<string> Platforms = new[] { "Keyence", "Siemens", "TwinCAT" };
 
@@ -92,4 +141,19 @@ public static class WorkbookFormat
 
     /// <summary>Codegen looks these up by exact name, so they never nest or get nested (GrafcetStudioStructNesting.SYSTEM_STRUCT_NAMES).</summary>
     public static readonly IReadOnlyList<string> SystemStructNames = new[] { "Unit Station", "MacroPort", "SystemControl" };
+}
+
+/// <summary>StructData as app device types, so StructNesting can walk it the same way the app does.</summary>
+internal static class WorkbookStructTypes
+{
+    public static List<DeviceType> ToDeviceTypes(IEnumerable<WorkbookStruct> structs) =>
+        structs.Select(s => new DeviceType
+        {
+            Id = s.Name,
+            Name = s.Name,
+            Signals = s.Signals.Select(signal => new DeviceSignal
+            {
+                Id = signal.Name, Name = signal.Name, DataType = signal.DataType, Comment = signal.Comment
+            }).ToList()
+        }).ToList();
 }
