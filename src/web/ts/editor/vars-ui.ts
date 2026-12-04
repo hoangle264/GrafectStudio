@@ -4,7 +4,6 @@ type VuiProjectVariable = GrafcetStudioProject.ProjectVariable;
 type VuiUnitConfig = GrafcetStudioProject.UnitConfig;
 type VuiDeviceSignal = GrafcetStudioProject.DeviceSignal;
 type VuiVarEntry = GrafcetStudioVars.VarEntry;
-type VuiPlcBlock = GrafcetStudioProject.PlcBlock;
 
 declare function updateVarDatalist(): void;
 declare function init(): void;
@@ -184,162 +183,6 @@ function gvtTypeSelectHtml(structOptions: string[], v: VuiProjectVariable): stri
   return html.join('');
 }
 
-
-function gvtEnsurePlcBlocks(): VuiPlcBlock[] {
-  if (!Array.isArray(project.blocks)) project.blocks = [];
-  return project.blocks;
-}
-
-function gvtBlockIdFromName(name: string): string {
-  const base = String(name || 'DB_Block').trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'block';
-  let id = 'plc-block-' + base;
-  const blocks = gvtEnsurePlcBlocks();
-  let index = 2;
-  while (blocks.some(function(block) { return block.id === id; })) id = 'plc-block-' + base + '-' + (index++);
-  return id;
-}
-
-function gvtVariableEntriesForBlocks(): VuiVarEntry[] {
-  return gvtGetEntries().filter(function(entry) { return entry.source === 'imported' || entry.source === 'user' || entry.source === 'excel'; });
-}
-
-function gvtSyncPlcBlockMemberIds(): void {
-  const blocks = gvtEnsurePlcBlocks();
-  blocks.forEach(function(block) { block.memberVarIds = []; });
-  gvtVariableEntriesForBlocks().forEach(function(entry) {
-    const variable = entry.data as VuiProjectVariable;
-    if (!variable || !variable.blockId) return;
-    const block = blocks.find(function(item) { return item.id === variable.blockId; });
-    if (!block) return;
-    if (!block.memberVarIds) block.memberVarIds = [];
-    const variableId = variable.id || (entry.source + '-' + entry.key);
-    if (block.memberVarIds.indexOf(variableId) < 0) block.memberVarIds.push(variableId);
-  });
-}
-
-function gvtBlockOptionsHtml(selectedBlockId: string): string {
-  const options = ['<option value="">(Address mapped / no block)</option>'];
-  gvtEnsurePlcBlocks().forEach(function(block) {
-    options.push('<option value="' + esc2(block.id) + '" ' + (block.id === selectedBlockId ? 'selected' : '') + '>' + esc2(block.kind || 'DB') + ' ? ' + esc2(block.name || block.id) + '</option>');
-  });
-  return options.join('');
-}
-
-function gvtAddPlcBlockFromModal(): void {
-  const name = ((document.getElementById('gvt-block-name') as HTMLInputElement | null)?.value || '').trim();
-  const kind = ((document.getElementById('gvt-block-kind') as HTMLSelectElement | null)?.value || 'DB').trim() || 'DB';
-  const comment = ((document.getElementById('gvt-block-comment') as HTMLInputElement | null)?.value || '').trim();
-  if (!name) { toast('PLC block name is required'); return; }
-  const blocks = gvtEnsurePlcBlocks();
-  if (blocks.some(function(block) { return String(block.name || '').toLowerCase() === name.toLowerCase(); })) { toast('PLC block name already exists'); return; }
-  blocks.push({ id: gvtBlockIdFromName(name), name, kind, comment, memberVarIds: [] });
-  gvtSyncPlcBlockMemberIds();
-  saveProject();
-  gvtRenderPlcBlockManager();
-}
-
-function gvtUpdatePlcBlock(blockId: string, field: string, value: string): void {
-  const block = gvtEnsurePlcBlocks().find(function(item) { return item.id === blockId; });
-  if (!block) return;
-  if (field === 'name') block.name = value;
-  else if (field === 'kind') block.kind = value;
-  else if (field === 'comment') block.comment = value;
-  gvtSyncPlcBlockMemberIds();
-  saveProject();
-}
-
-async function gvtDeletePlcBlock(blockId: string): Promise<void> {
-  const blocks = gvtEnsurePlcBlocks();
-  const idx = blocks.findIndex(function(block) { return block.id === blockId; });
-  if (idx < 0) return;
-  const block = blocks[idx];
-  const blockName = block.name || block.id;
-  if (!(await confirmDialog('Delete PLC block', 'Delete PLC block "' + blockName + '"? Variables assigned to it will become address-mapped.', 'Delete', true))) return;
-  runUndoableProjectChange('Deleted PLC block "' + blockName + '"', function() {
-    // Re-resolve: the list may have changed while the dialog was open.
-    const liveBlocks = gvtEnsurePlcBlocks();
-    const liveIdx = liveBlocks.findIndex(function(b) { return b.id === blockId; });
-    if (liveIdx < 0) return false;
-    liveBlocks.splice(liveIdx, 1);
-    gvtVariableEntriesForBlocks().forEach(function(entry) {
-      const variable = entry.data as VuiProjectVariable;
-      if (variable && variable.blockId === blockId) {
-        variable.blockId = '';
-        variable.declarationMode = 'AddressMapped';
-      }
-    });
-    saveProject();
-    renderGlobalVarTable();
-    gvtRenderPlcBlockManager();
-    return true;
-  });
-}
-
-function gvtAssignVariableBlock(source: string, key: string, blockId: string): void {
-  const hit = gvtResolveEntry(source, key);
-  if (!hit.item) return;
-  hit.item.blockId = blockId || '';
-  hit.item.declarationMode = blockId ? 'SymbolicBlock' : 'AddressMapped';
-  gvtSyncPlcBlockMemberIds();
-  saveProject();
-  renderGlobalVarTable();
-  gvtRenderPlcBlockManager();
-}
-
-function gvtRenderPlcBlockManager(): void {
-  const body = document.getElementById('gvt-block-manager-body');
-  if (!body) return;
-  const blocks = gvtEnsurePlcBlocks();
-  gvtSyncPlcBlockMemberIds();
-  const blockRows = blocks.length ? blocks.map(function(block) {
-    const count = gvtVariableEntriesForBlocks().filter(function(entry) { return (entry.data as VuiProjectVariable).blockId === block.id; }).length;
-    const udtNote = String(block.kind || '').toUpperCase() === 'UDT' ? '<span class="pb-note-amber">manual import only</span>' : '<span class="pb-note-cyan">pushable DB</span>';
-    return '<tr>'
-      + '<td><input value="' + esc2(block.name || '') + '" onchange="gvtUpdatePlcBlock(\'' + esc2(block.id) + '\',\'name\',this.value)" class="pb-input pb-w-full"></td>'
-      + '<td><select onchange="gvtUpdatePlcBlock(\'' + esc2(block.id) + '\',\'kind\',this.value)" class="pb-input"><option value="DB" ' + (String(block.kind).toUpperCase()==='DB'?'selected':'') + '>DB</option><option value="UDT" ' + (String(block.kind).toUpperCase()==='UDT'?'selected':'') + '>UDT</option></select></td>'
-      + '<td class="pb-count">' + count + ' vars<br>' + udtNote + '</td>'
-      + '<td><input value="' + esc2(block.comment || '') + '" onchange="gvtUpdatePlcBlock(\'' + esc2(block.id) + '\',\'comment\',this.value)" class="pb-input pb-w-full pb-muted"></td>'
-      + '<td><button class="btn r btn-sm" onclick="gvtDeletePlcBlock(\'' + esc2(block.id) + '\')">Delete</button></td>'
-      + '</tr>';
-  }).join('') : '<tr><td colspan="5" class="pb-empty">No PLC blocks yet.</td></tr>';
-
-  const variableRows = gvtVariableEntriesForBlocks().map(function(entry) {
-    const variable = entry.data as VuiProjectVariable;
-    const key = String(entry.key).replace(/'/g, '&#39;');
-    return '<tr>'
-      + '<td class="pb-cell-label">' + esc2(variable.label || '') + '</td>'
-      + '<td class="pb-cell-type">' + esc2(variable.format || variable.dataType || '') + '</td>'
-      + '<td><select onchange="gvtAssignVariableBlock(\'' + esc2(entry.source) + '\',\'' + key + '\',this.value)" class="pb-input pb-w-full">' + gvtBlockOptionsHtml(variable.blockId || '') + '</select></td>'
-      + '<td class="pb-cell-mode' + (variable.declarationMode === 'SymbolicBlock' ? ' on' : '') + '">' + esc2(variable.declarationMode || 'AddressMapped') + '</td>'
-      + '</tr>';
-  }).join('');
-
-  body.innerHTML = '<div class="pb-grid">'
-    + '<div class="pb-col"><div class="pb-col-title">BLOCKS</div>'
-    + '<div class="pb-add-row"><input id="gvt-block-name" placeholder="DB_Motor" class="pb-input"><select id="gvt-block-kind" class="pb-input"><option value="DB">DB</option><option value="UDT">UDT</option></select><input id="gvt-block-comment" placeholder="Comment" class="pb-input pb-muted"><button class="btn" onclick="gvtAddPlcBlockFromModal()">Add</button></div>'
-    + '<div class="pb-scroll pb-scroll-360"><table class="vt-table table-full"><thead><tr><th>Name</th><th>Kind</th><th>Status</th><th>Comment</th><th></th></tr></thead><tbody>' + blockRows + '</tbody></table></div></div>'
-    + '<div class="pb-col"><div class="pb-col-title">VARIABLE ASSIGNMENT</div>'
-    + '<div class="pb-help">Assigning a variable to a block sets declarationMode=SymbolicBlock and blockId. Clearing it restores AddressMapped.</div>'
-    + '<div class="pb-scroll pb-scroll-410"><table class="vt-table table-full"><thead><tr><th>Variable</th><th>Type</th><th>Block</th><th>Mode</th></tr></thead><tbody>' + (variableRows || '<tr><td colspan="4" class="pb-empty">No variables.</td></tr>') + '</tbody></table></div></div>'
-    + '</div>';
-}
-
-function gvtOpenPlcBlockManager(): void {
-  if (typeof ensureProjectVariables === 'function') ensureProjectVariables();
-  gvtEnsurePlcBlocks();
-  const existing = document.getElementById('modal-plc-blocks');
-  if (existing) existing.remove();
-  const el = document.createElement('div');
-  el.id = 'modal-plc-blocks';
-  el.className = 'modal-bg show';
-  el.innerHTML = '<div class="modal dlg-modal pb-modal">'
-    + '<div class="dlg-head"><span class="pb-title">PLC BLOCK MANAGER</span><span class="pb-sub">DB can be pushed via bridge; UDT generates XML for manual import.</span><span class="dlg-spacer"></span><button class="btn pb-close" onclick="closeModal(\'modal-plc-blocks\')">X</button></div>'
-    + '<div id="gvt-block-manager-body" class="pb-body"></div>'
-    + '<div class="dlg-foot"><button class="btn a" onclick="gvtSyncPlcBlockMemberIds(); saveProject(); renderGlobalVarTable(); closeModal(\'modal-plc-blocks\')">Done</button></div>'
-    + '</div>';
-  document.body.appendChild(el);
-  gvtRenderPlcBlockManager();
-}
 
 // What each data row of the variable table stands for; indexed by the row's data-gvt attribute.
 interface GvtRowMeta {
@@ -809,7 +652,6 @@ async function gvtClearAllVariables(): Promise<void> {
     live.user = live.user.filter(function(v) { return !!v && v.source === flowSource; });
     project.excelVars = [];
     project.unitConfig = {};
-    gvtSyncPlcBlockMemberIds();
     saveProject();
     renderGlobalVarTable();
     if (typeof updateVarDatalist === 'function') updateVarDatalist();
