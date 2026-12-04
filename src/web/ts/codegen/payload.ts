@@ -13,7 +13,6 @@ namespace GrafcetStudioCodegenPayload {
   type FlowInfo = GrafcetStudioProject.FlowInfo;
   type CodegenPayload = GrafcetStudioProject.CodegenPayload;
   type UnitInfo = GrafcetStudioProject.UnitInfo;
-  type PlcBlock = GrafcetStudioProject.PlcBlock;
 
   export interface CodegenAssets {
     deviceLibraryPath: string;
@@ -363,8 +362,7 @@ namespace GrafcetStudioCodegenPayload {
         format: normalizeVariableFormat(variable as any),
         address: variable.address || null,
         signalAddresses: signalAddresses,
-        declarationMode: variable.declarationMode,
-        blockId: variable.blockId || ''
+        declarationMode: variable.declarationMode
       });
     };
 
@@ -478,16 +476,6 @@ namespace GrafcetStudioCodegenPayload {
         deviceCode: String(plcConfig.deviceCode ?? '').trim()
       }
     };
-  }
-
-  function buildBlocksInfo(context: PayloadContext): PlcBlock[] {
-    return ((context.project && context.project.blocks) || []).map(block => ({
-      id: block.id || '',
-      name: block.name || block.id || '',
-      kind: block.kind || '',
-      memberVarIds: (block.memberVarIds || []).slice(),
-      comment: block.comment || ''
-    }));
   }
 
   function buildUnitsInfo(context: PayloadContext): UnitInfo[] {
@@ -617,7 +605,6 @@ namespace GrafcetStudioCodegenPayload {
       units,
       flows,
       variables: allVars,
-      blocks: buildBlocksInfo(context),
       deviceTypes: getCSharpDeviceTypes(context),
       sharedFlowStruct: sharedStruct,
       ioMapping: JSON.parse(JSON.stringify((context.project && context.project.ioMapping) || { physicalIOs: [], entries: [] })),

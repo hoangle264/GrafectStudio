@@ -16,7 +16,6 @@ namespace GrafcetStudioProject {
   export type VariableKind = 'primitive' | 'struct' | string;
   export type VariableSource = 'csv' | 'manual' | 'excel' | string;
   export type DeclarationMode = 'AddressMapped' | 'SymbolicBlock' | string;
-  export type BlockKind = 'DB' | 'UDT' | 'GVL' | string;
   export type ActionQualifier = 'N' | 'S' | 'R' | 'P' | 'P0' | 'L' | 'D' | 'SD' | 'DS' | 'SL';
 
   export interface SharedFlowStructMember {
@@ -33,14 +32,6 @@ namespace GrafcetStudioProject {
     members: SharedFlowStructMember[];
   }
 
-  export interface PlcBlock {
-    id: string;
-    name: string;              // vd "DB_Motor", "UDT_Cylinder", "GVL_IO"
-    kind: BlockKind;
-    memberVarIds?: string[];   // ProjectVariable.id references owned by this block
-    comment?: string;
-    [key: string]: unknown;
-  }
   export interface Project {
     id: string;
     name: string;
@@ -54,7 +45,6 @@ namespace GrafcetStudioProject {
     ioMapping: IOMapping;
     plcConfig?: PlcConfig;
     plcName?: string;
-    blocks?: PlcBlock[];
     sharedFlowStruct?: SharedFlowStructSchema;
     structFolders?: StructFolder[];  // one level under Structure > User; tree grouping only, never read by code generation
     /** Set once the project is linked to a variable workbook: structs, variables and physical IO are then edited in Excel. */
@@ -231,7 +221,6 @@ namespace GrafcetStudioProject {
     address?: string | null;
     signalAddresses?: Record<string, string>;
     declarationMode?: DeclarationMode;   // absent => AddressMapped (legacy behavior)
-    blockId?: string;   // id PlcBlock; '' = no block
   }
 
   export interface ProjectVariable extends DeviceVariable {
@@ -315,7 +304,6 @@ namespace GrafcetStudioProject {
     units: UnitInfo[];
     flows: FlowInfo[];
     variables: DeviceVariable[];
-    blocks?: PlcBlock[];
     deviceTypes: DeviceType[];
     deviceLibraryPath: string;
     templateProfile: string;

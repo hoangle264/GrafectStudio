@@ -194,6 +194,30 @@ namespace GrafcetStudioStoreHelpers {
     return changed;
   }
 
+  // PLC Blocks were removed: drop project.blocks and return the variables that were assigned to a
+  // block to AddressMapped. ST_<Flow> variables keep SymbolicBlock; they never had a blockId.
+  export function migrateRemovedPlcBlocks(context: StoreContext): boolean {
+    const currentProject = context.getProject();
+    let changed = false;
+    if (Object.prototype.hasOwnProperty.call(currentProject, 'blocks')) {
+      delete currentProject.blocks;
+      changed = true;
+    }
+    const vars = ensureProjectVariables(context);
+    [vars.imported, vars.user, currentProject.excelVars || []].forEach(function(list) {
+      (list || []).forEach(function(v) {
+        const record = v as unknown as Record<string, unknown>;
+        if (!record || !Object.prototype.hasOwnProperty.call(record, 'blockId')) return;
+        if (record.blockId && v.declarationMode === 'SymbolicBlock' && v.source !== FLOW_STRUCT_VAR_SOURCE) {
+          v.declarationMode = 'AddressMapped';
+        }
+        delete record.blockId;
+        changed = true;
+      });
+    });
+    return changed;
+  }
+
   function ensureStructDataType(context: StoreContext, name: string, signals: DeviceSignal[], categoryId?: string): boolean {
     const currentProject = context.getProject();
     if (!name) return false;
@@ -432,6 +456,7 @@ namespace GrafcetStudioStoreHelpers {
     ensureFlowAddressConfig(context: StoreContext, diag: DiagramMeta | null | undefined, assignUniqueBase: boolean): boolean;
     migrateFlowAddressConfigs(context: StoreContext): boolean;
     migrateFlowControlState(context: StoreContext): boolean;
+    migrateRemovedPlcBlocks(context: StoreContext): boolean;
   }
 
   export const api: StoreHelperApi = {
@@ -446,6 +471,7 @@ namespace GrafcetStudioStoreHelpers {
     ensureFlowAddressConfig,
     migrateFlowAddressConfigs,
     migrateFlowControlState,
+    migrateRemovedPlcBlocks,
   };
 }
 
@@ -475,6 +501,10 @@ function migrateFlowAddressConfigs(): boolean {
 
 function migrateFlowControlState(): boolean {
   return GrafcetStudioStoreHelpers.migrateFlowControlState(getStoreContext());
+}
+
+function migrateRemovedPlcBlocks(): boolean {
+  return GrafcetStudioStoreHelpers.migrateRemovedPlcBlocks(getStoreContext());
 }
 
 // -- Persistence wrappers ----------------------------------------
@@ -547,6 +577,7 @@ function loadProject(): void {
       projectChanged = syncVariableSignalAddressesFromDeviceTypes() || projectChanged;
       projectChanged = migrateFlowAddressConfigs() || projectChanged;
       projectChanged = migrateFlowControlState() || projectChanged;
+      projectChanged = migrateRemovedPlcBlocks() || projectChanged;
       if (projectChanged) saveProject();
       const lastId = localStorage.getItem('gf2-active');
       if (lastId && project.diagrams.find(function(diagram) { return diagram.id === lastId; })) {
