@@ -28,5 +28,6 @@ public interface IWebViewBridgeService
     Task SendSiemensTiaPushResultAsync(object result);
     Task SendVariableWorkbookAsync(string json);
     Task SendVariableWorkbookExportAsync(string json);
+    Task SendVariableWorkbookFileAsync(string json);
 }
 

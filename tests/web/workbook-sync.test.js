@@ -317,3 +317,48 @@ run('export keeps the first copy of a duplicated label', () => {
   p.excelVars.push({ label: 'g_auto', format: 'Int', address: 'DM1' });
   return S.buildWorkbook(ctx(p), 'Keyence').variables.map(v => v.label + ':' + v.dataType).join(',');
 }, 'OK CY1:Cyl,G_Auto:Bool');
+
+// ---- Linked workbook (phase 4) ------------------------------------------------------------------------
+
+run('fingerprint ignores diagrams and moves with managed data', () => {
+  const p = project();
+  const before = S.fingerprint(ctx(p));
+  const same = S.fingerprint(ctx(project(), { state: { steps: [{ id: 's9', actions: [] }], transitions: [] } }));
+  p.ioMapping.physicalIOs[0].plcAddress = 'R999';
+  return [before === same, before === S.fingerprint(ctx(p)), /^[0-9a-f]+$/.test(before)].join(',');
+}, 'OK true,false,true');
+
+run('fingerprint ignores IO mapping entries (app-owned)', () => {
+  const p = project();
+  const before = S.fingerprint(ctx(p));
+  p.ioMapping.entries.push({ physicalIOId: 'x', appVariable: 'G_Auto', status: 'manual' });
+  return before === S.fingerprint(ctx(p));
+}, 'OK true');
+
+run('drift tells which side moved since the last sync', () => {
+  const link = S.makeLink('C:\\w\\a.xlsx', 'Keyence', 'f1', 'p1', new Date(0));
+  return [
+    S.drift(link, { exists: true, hash: 'f1' }, 'p1'),
+    S.drift(link, { exists: true, hash: 'f2' }, 'p1'),
+    S.drift(link, { exists: true, hash: 'f1' }, 'p2'),
+    S.drift(link, { exists: true, hash: 'f2' }, 'p2'),
+    S.drift(link, { exists: false, hash: '' }, 'p1'),
+    S.drift(link, { exists: true, hash: '' }, 'p1')
+  ].join(',');
+}, 'OK in-sync,file-changed,project-changed,both-changed,missing,unreadable');
+
+run('link helpers: getLink, makeLink, samePath', () => {
+  const p = project();
+  const none = S.getLink(p);
+  p.workbookLink = S.makeLink('C:/Work/Line.xlsx', '', 'h', 'p', new Date(Date.UTC(2026, 11, 4)));
+  const link = S.getLink(p);
+  return [none, link.platform, link.syncedAt, S.samePath('c:\\work\\LINE.xlsx', link.path), S.samePath('', ''), S.getLink({ workbookLink: { path: '' } })].join('|');
+}, 'OK |Keyence|2026-12-04T00:00:00.000Z|true|false|');
+
+run('workbook-managed variables exclude flow-struct and Siemens block variables', () => {
+  return [
+    S.isManagedVariable({ label: 'A', format: 'Bool' }),
+    S.isManagedVariable({ label: 'ST_Main', source: 'flowStruct' }),
+    S.isManagedVariable({ label: 'DB1', declarationMode: 'SymbolicBlock' })
+  ].join(',');
+}, 'OK true,false,false');

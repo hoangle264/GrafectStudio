@@ -45,7 +45,7 @@
                 <div class="menu-pop"> 
                     <button onclick="showWorkbookExport()">Export to Excel</button> 
                     <button onclick="showWorkbookSync()">Sync from Excel</button> 
-                    <button onclick="showExcelImportModal()">Import CSV/Excel</button> 
+                    <button class="wb-edit" onclick="showExcelImportModal()">Import CSV/Excel</button> 
                     <button onclick="showExportTablesModal()">Tables</button> 
                     <button onclick="showGenerateCodeModal()">Code</button> 
                     <button onclick="toggleAiChatPanel(true)">AI Preview</button> 
@@ -141,11 +141,12 @@
                     <span class="sub-panel-title">📋 VARIABLES</span> 
                     <button class="panel-head-btn btn-cyan" onclick="showWorkbookSync()" title="Read the variable workbook (.xlsx) and review the changes">📗 Sync Excel</button>
                     <button class="panel-head-btn" onclick="showWorkbookExport()" title="Write structs, variables and physical IO to a new variable workbook (.xlsx)">📗 Export Excel</button>
-                    <button class="panel-head-btn btn-cyan" onclick="showExcelImportModal()" title="Import to CSV/Excel">📥 Import</button>
+                    <button class="panel-head-btn btn-cyan wb-edit" onclick="showExcelImportModal()" title="Import to CSV/Excel">📥 Import</button>
                     <button class="panel-head-btn" onclick="gvtExportVariablesCSV()" title="Export variables as CSV files that Import can read back">⬇ Export</button>
-                    <button class="panel-head-btn" onclick="gvtAddUserVar()" title="Add user variable">+ User Var</button>
+                    <button class="panel-head-btn wb-edit" onclick="gvtAddUserVar()" title="Add user variable">+ User Var</button>
                     <button class="panel-head-btn" onclick="gvtOpenPlcBlockManager()" title="Manage PLC DB/UDT blocks">PLC Blocks</button>
-                    <button class="panel-head-btn" onclick="gvtClearAllVariables()" title="Delete all variables and unit stations">Clear Data</button> </div>
+                    <button class="panel-head-btn wb-edit" onclick="gvtClearAllVariables()" title="Delete all variables and unit stations">Clear Data</button> </div>
+                <div class="wb-link-bar is-hidden"></div>
                 <div class="gvt-toolbar"> 
                     <input id="gvt-search" type="text" placeholder="🔍 Filter..." class="gvt-search-input" oninput="gvtOnSearchInput()"> 
                     <span id="gvt-count" class="muted-mini">0 struct data</span> 
@@ -168,9 +169,10 @@
             </section>
             <section id="iomap-main-panel" class="virtual-panel is-hidden" aria-label="IO Mapping">
                 <div class="sub-panel-head sub-panel-head-fixed"> <span class="sub-panel-title">🔗 IO MAPPING</span> 
-                    <button class="panel-head-btn btn-cyan" onclick="showExcelImportModal('physical-io')" title="Import Physical IO">📥 Import</button> 
-                    <button class="panel-head-btn" onclick="exportIOCode()" title="Export IO Mapping Code">⬇ Export Code</button> <button class="panel-head-btn" onclick="clearIOMappingImport()" title="Clear IO Mapping imported data">Clear Data</button> 
+                    <button class="panel-head-btn btn-cyan wb-edit" onclick="showExcelImportModal('physical-io')" title="Import Physical IO">📥 Import</button> 
+                    <button class="panel-head-btn" onclick="exportIOCode()" title="Export IO Mapping Code">⬇ Export Code</button> <button class="panel-head-btn wb-edit" onclick="clearIOMappingImport()" title="Clear IO Mapping imported data">Clear Data</button> 
                 </div>
+                <div class="wb-link-bar is-hidden"></div>
                 <div class="gvt-toolbar"> <select id="iomap-filter" class="gvt-search-input iomap-filter" onchange="renderIOMappingTable(this.value)">
                         <option value="All">All</option>
                         <option value="Input">Input</option>
@@ -556,6 +558,7 @@
     <script src="js/editor/excel-import.js"></script>
     <script src="js/editor/workbook-sync.js"></script>
     <script src="js/editor/workbook-sync-ui.js"></script>
+    <script src="js/editor/workbook-link-ui.js"></script>
     <script src="js/editor/excel-import-ui.js"></script> <!-- Force generation via C# host in the WPF app; disable in-browser JS generators -->
     <script>
         window.__ONLY_CSHARP_CODEGEN__ = true;

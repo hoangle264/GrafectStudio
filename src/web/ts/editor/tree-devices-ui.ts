@@ -286,6 +286,7 @@ function makeMissingSystemStructRow(name: string): HTMLElement {
 }
 
 function createSystemStruct(name: string): void {
+  if (wbEditLocked('Structs')) return;
   // Unit Station has a fixed signal list; MacroPort/SystemControl signals depend on the template, so start empty.
   const signals = name === 'Unit Station' && typeof PROJECT_UNIT_STRUCT_SIGNALS !== 'undefined'
     ? PROJECT_UNIT_STRUCT_SIGNALS.map(s => ({ id: s.id, name: s.name || s.id, dataType: s.dataType || 'Bool', varType: s.varType || 'Var', comment: s.comment || '' }))
@@ -513,6 +514,8 @@ function plcPingTest(): void {
 let _devModalDevId: string | null = null;
 
 function openDeviceTypeModal(devId: string | null, folderId?: string): void {
+  // A linked project shows existing structs read-only; new ones are added in the workbook.
+  if (!devId && wbEditLocked('Structs')) return;
   _devModalDevId=devId;
   const dev=devId?(project.devices||[]).find(d=>d.id===devId):null;
 
@@ -576,8 +579,10 @@ function openDeviceTypeModal(devId: string | null, folderId?: string): void {
         </table>
       </div>
       <div class="dlg-foot">
-        <button class="btn" onclick="closeModal('modal-device-type')">Cancel</button>
-        <button class="btn a" onclick="confirmDeviceType()">Save</button>
+        ${typeof wbLink === 'function' && wbLink()
+          ? '<span class="ws-stat">🔒 Read-only: this project is linked to an Excel workbook. Edit structs in its StructData sheet.</span><button class="btn" onclick="closeModal(\'modal-device-type\')">Close</button>'
+          : `<button class="btn" onclick="closeModal('modal-device-type')">Cancel</button>
+        <button class="btn a" onclick="confirmDeviceType()">Save</button>`}
       </div>
     </div>`;
   document.body.appendChild(el);
@@ -658,6 +663,7 @@ function devModalAddRow(sig?: DevDeviceSignal): void {
 }
 
 function confirmDeviceType(): void {
+  if (wbEditLocked('Structs')) return;
   const name=((document.getElementById('dev-modal-name') as HTMLInputElement).value||'').trim();
   if(!name){notifyError('Please enter a struct data name.');return;}
   const catId=(document.getElementById('dev-modal-cat') as HTMLSelectElement).value;
@@ -693,6 +699,7 @@ function confirmDeviceType(): void {
 }
 async function removeDeviceType(devId: string, e?: Event): Promise<void> {
   if(e)e.stopPropagation();
+  if (wbEditLocked('Structs')) return;
   const d=(project.devices||[]).find(x=>x.id===devId);
   if(!(await confirmDialog('Delete struct data', `Delete struct data "${d?.name}"?`, 'Delete', true))) return;
   runUndoableProjectChange(`Deleted struct data "${d?.name}"`, () => {
@@ -704,6 +711,7 @@ async function removeDeviceType(devId: string, e?: Event): Promise<void> {
 }
 function removeDeviceSignal(devId: string, sigId: string, e?: Event): void {
   if(e)e.stopPropagation();
+  if (wbEditLocked('Structs')) return;
   const d=(project.devices||[]).find(x=>x.id===devId);
   if(!d)return;
   d.signals=(d.signals||[]).filter(s=>s.id!==sigId);
@@ -733,6 +741,7 @@ function exportStructData(devId: string): void {
 }
 
 function triggerStructImport(): void {
+  if (wbEditLocked('Structs')) return;
   const input = document.getElementById('struct-import-input') as HTMLInputElement | null;
   if (input) { input.value = ''; input.click(); }
 }

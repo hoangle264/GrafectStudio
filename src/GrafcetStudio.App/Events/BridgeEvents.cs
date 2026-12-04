@@ -77,3 +77,8 @@ public class ReadVariableWorkbookRequestedEvent : PubSubEvent<ReadVariableWorkbo
 public class ExportVariableWorkbookRequestedEvent : PubSubEvent<ExportVariableWorkbookPayload>
 {
 }
+
+/// <summary>Linked workbook file: check, open in Excel, watch, back up.</summary>
+public class VariableWorkbookFileRequestedEvent : PubSubEvent<VariableWorkbookFilePayload>
+{
+}

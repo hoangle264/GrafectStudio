@@ -57,7 +57,22 @@ namespace GrafcetStudioProject {
     blocks?: PlcBlock[];
     sharedFlowStruct?: SharedFlowStructSchema;
     structFolders?: StructFolder[];  // one level under Structure > User; tree grouping only, never read by code generation
+    /** Set once the project is linked to a variable workbook: structs, variables and physical IO are then edited in Excel. */
+    workbookLink?: WorkbookLink;
     [key: string]: unknown;
+  }
+
+  /** The variable workbook (.xlsx) a project is linked to (docs/DESIGN_EXCEL_SOURCE_OF_TRUTH.md, phase 4). */
+  export interface WorkbookLink {
+    path: string;
+    /** Keyence / Siemens / TwinCAT: written to Meta when the project is exported again. */
+    platform: string;
+    /** SHA-256 of the file as last synced (read and reviewed in Sync, or written by Export). */
+    fileHash: string;
+    /** GrafcetStudioWorkbookSync.fingerprint() of the project right after that sync. */
+    projectHash: string;
+    /** ISO time of that sync. */
+    syncedAt: string;
   }
 
   export interface StructFolder {

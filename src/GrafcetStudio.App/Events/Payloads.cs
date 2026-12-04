@@ -71,6 +71,16 @@ public class ExportVariableWorkbookPayload
     public string RequestId { get; set; } = string.Empty;
     /// <summary>VariableWorkbook as JSON (camelCase), built by the web side.</summary>
     public string WorkbookJson { get; set; } = string.Empty;
+    /// <summary>Write here without asking (the linked file); empty = ask where to save.</summary>
+    public string Path { get; set; } = string.Empty;
+}
+
+public class VariableWorkbookFilePayload
+{
+    /// <summary>"check", "open", "watch" (empty Path stops watching) or "backup".</summary>
+    public string Action { get; set; } = string.Empty;
+    public string RequestId { get; set; } = string.Empty;
+    public string Path { get; set; } = string.Empty;
 }
 
 public class ReadTemplateFilePayload

@@ -27,6 +27,8 @@ namespace GrafcetStudioWorkbookSync {
   export interface WorkbookMessage {
     requestId: string; path: string; ok: boolean; cancelled: boolean;
     workbook: Workbook | null; issues: WorkbookIssue[];
+    /** SHA-256 of the bytes the host read. */
+    hash?: string;
   }
 
   // ---- Diff -------------------------------------------------------------------------------------------
@@ -620,13 +622,76 @@ namespace GrafcetStudioWorkbookSync {
     };
   }
 
+  // ---- Linked workbook (phase 4) ----------------------------------------------------------------------
+
+  type WorkbookLink = GrafcetStudioProject.WorkbookLink;
+
+  /** How the linked file and the project stand against the last sync. */
+  export type Drift = 'in-sync' | 'missing' | 'unreadable' | 'file-changed' | 'project-changed' | 'both-changed';
+
+  /** cyrb53: a fast 53-bit string hash; enough to notice that the managed data changed. */
+  function hashText(value: string): string {
+    let h1 = 0xdeadbeef;
+    let h2 = 0x41c6ce57;
+    for (let i = 0; i < value.length; i++) {
+      const ch = value.charCodeAt(i);
+      h1 = Math.imul(h1 ^ ch, 2654435761);
+      h2 = Math.imul(h2 ^ ch, 1597334677);
+    }
+    h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+    h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+    return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(16);
+  }
+
+  /** What Export would write for this project (structs, variables, physical IO), as a short hash. */
+  export function fingerprint(ctx: SyncContext): string {
+    const workbook = buildWorkbook(ctx, '');
+    return hashText(JSON.stringify({ structs: workbook.structs, variables: workbook.variables, physicalIOs: workbook.physicalIOs }));
+  }
+
+  /** The project's link, or null when it has none (or a broken one). */
+  export function getLink(project: Project): WorkbookLink | null {
+    const link = project && project.workbookLink;
+    return link && typeof link === 'object' && typeof link.path === 'string' && link.path ? link : null;
+  }
+
+  export function makeLink(path: string, platform: string, fileHash: string, projectHash: string, now: Date): WorkbookLink {
+    return { path, platform: platform || 'Keyence', fileHash, projectHash, syncedAt: now.toISOString() };
+  }
+
+  export function samePath(a: string, b: string): boolean {
+    const norm = (p: string) => text(p).replace(/\//g, '\\').toLowerCase();
+    return !!a && norm(a) === norm(b);
+  }
+
+  /**
+   * Compares the file and the project with the state saved at the last sync. The file side uses the content
+   * hash from the host; the project side uses fingerprint().
+   */
+  export function drift(link: WorkbookLink, status: { exists: boolean; hash: string }, projectHash: string): Drift {
+    if (!status.exists) return 'missing';
+    if (!status.hash) return 'unreadable';
+    const fileChanged = status.hash !== link.fileHash;
+    const projectChanged = projectHash !== link.projectHash;
+    if (fileChanged && projectChanged) return 'both-changed';
+    if (fileChanged) return 'file-changed';
+    if (projectChanged) return 'project-changed';
+    return 'in-sync';
+  }
+
   export interface WorkbookSyncApi {
     buildWorkbook(ctx: SyncContext, platform: string): Workbook;
     buildUsageIndex(ctx: SyncContext): UsageIndex;
     findUsages(index: UsageIndex, name: string): string[];
     computeDiff(ctx: SyncContext, workbook: Workbook, index?: UsageIndex): DiffRow[];
     apply(ctx: SyncContext, workbook: Workbook, selectedIds: string[]): ApplyResult;
+    fingerprint(ctx: SyncContext): string;
+    getLink(project: Project): WorkbookLink | null;
+    makeLink(path: string, platform: string, fileHash: string, projectHash: string, now: Date): WorkbookLink;
+    samePath(a: string, b: string): boolean;
+    drift(link: WorkbookLink, status: { exists: boolean; hash: string }, projectHash: string): Drift;
+    isManagedVariable(variable: ProjectVariable | null | undefined): boolean;
   }
 
-  export const api: WorkbookSyncApi = { buildWorkbook, buildUsageIndex, findUsages, computeDiff, apply };
+  export const api: WorkbookSyncApi = { buildWorkbook, buildUsageIndex, findUsages, computeDiff, apply, fingerprint, getLink, makeLink, samePath, drift, isManagedVariable: isManaged };
 }

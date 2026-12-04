@@ -1,6 +1,9 @@
 ﻿using GrafcetStudio.App.Events;
+using GrafcetStudio.App.Workbook;
 using Prism.Events;
 using System;
+using System.Diagnostics;
+using System.IO;
 
 namespace GrafcetStudio.App.Services;
 
@@ -16,6 +19,7 @@ public class FileIOOrchestrator
     private readonly IFileService _files;
     private readonly IWebViewBridgeService _bridge;
     private readonly ConfigService _config;
+    private readonly VariableWorkbookWatcher _workbookWatcher;
 
     public FileIOOrchestrator(IEventAggregator events, IFileService files, IWebViewBridgeService bridge, ConfigService config)
     {
@@ -23,6 +27,7 @@ public class FileIOOrchestrator
         _files = files;
         _bridge = bridge;
         _config = config;
+        _workbookWatcher = new VariableWorkbookWatcher(OnWatchedWorkbookChanged);
     }
 
     public void Init()
@@ -40,33 +45,39 @@ public class FileIOOrchestrator
         _events.GetEvent<WriteTemplateFileRequestedEvent>().Subscribe(OnWriteTemplateFileRequested);
         _events.GetEvent<ReadVariableWorkbookRequestedEvent>().Subscribe(OnReadVariableWorkbookRequested);
         _events.GetEvent<ExportVariableWorkbookRequestedEvent>().Subscribe(OnExportVariableWorkbookRequested);
+        _events.GetEvent<VariableWorkbookFileRequestedEvent>().Subscribe(OnVariableWorkbookFileRequested);
     }
 
     private async void OnExportVariableWorkbookRequested(ExportVariableWorkbookPayload payload)
     {
-        var path = string.Empty;
+        var path = payload.Path ?? string.Empty;
         try
         {
-            var model = GrafcetStudio.App.Workbook.VariableWorkbookMessage.ParseModel(payload.WorkbookJson);
-            path = await _files.PickVariableWorkbookSavePathAsync(GrafcetStudio.App.Workbook.VariableWorkbookWriter.SuggestedFileName(model.Meta.ProjectName)) ?? string.Empty;
+            var model = VariableWorkbookMessage.ParseModel(payload.WorkbookJson);
+            if (path.Length == 0)
+                path = await _files.PickVariableWorkbookSavePathAsync(VariableWorkbookWriter.SuggestedFileName(model.Meta.ProjectName)) ?? string.Empty;
             if (path.Length == 0)
             {
-                await _bridge.SendVariableWorkbookExportAsync(GrafcetStudio.App.Workbook.VariableWorkbookMessage.ExportCancelled(payload.RequestId));
+                await _bridge.SendVariableWorkbookExportAsync(VariableWorkbookMessage.ExportCancelled(payload.RequestId));
                 return;
             }
 
-            var stamped = GrafcetStudio.App.Workbook.VariableWorkbookWriter.Stamp(model, Environment.UserName, DateTime.Now);
-            // Read the written file back so the user learns right away what Sync would refuse.
-            var check = await System.Threading.Tasks.Task.Run(() =>
+            var stamped = VariableWorkbookWriter.Stamp(model, Environment.UserName, DateTime.Now);
+            // Our own write is not an edit made in Excel.
+            if (_workbookWatcher.IsWatching(path)) _workbookWatcher.Suppress(TimeSpan.FromSeconds(3));
+            // Read the written file back so the user learns right away what Sync will warn about.
+            var (check, hash, backupPath) = await System.Threading.Tasks.Task.Run(() =>
             {
-                GrafcetStudio.App.Workbook.VariableWorkbookWriter.Write(stamped, path);
-                return GrafcetStudio.App.Workbook.VariableWorkbookReader.Read(path);
+                var backup = VariableWorkbookFile.Backup(path, DateTime.Now) ?? string.Empty;
+                VariableWorkbookWriter.Write(stamped, path);
+                var (result, written) = VariableWorkbookFile.ReadWithHash(path);
+                return (result, written, backup);
             });
-            await _bridge.SendVariableWorkbookExportAsync(GrafcetStudio.App.Workbook.VariableWorkbookMessage.Exported(payload.RequestId, path, check));
+            await _bridge.SendVariableWorkbookExportAsync(VariableWorkbookMessage.Exported(payload.RequestId, path, check, hash, backupPath));
         }
         catch (Exception ex)
         {
-            await _bridge.SendVariableWorkbookExportAsync(GrafcetStudio.App.Workbook.VariableWorkbookMessage.ExportFailed(payload.RequestId, path, ex.Message));
+            await _bridge.SendVariableWorkbookExportAsync(VariableWorkbookMessage.ExportFailed(payload.RequestId, path, ex.Message));
         }
     }
 
@@ -80,18 +91,71 @@ public class FileIOOrchestrator
                 path = await _files.BrowseVariableWorkbookAsync() ?? string.Empty;
                 if (path.Length == 0)
                 {
-                    await _bridge.SendVariableWorkbookAsync(GrafcetStudio.App.Workbook.VariableWorkbookMessage.Cancelled(payload.RequestId));
+                    await _bridge.SendVariableWorkbookAsync(VariableWorkbookMessage.Cancelled(payload.RequestId));
                     return;
                 }
             }
 
-            var result = await System.Threading.Tasks.Task.Run(() => GrafcetStudio.App.Workbook.VariableWorkbookReader.Read(path));
-            await _bridge.SendVariableWorkbookAsync(GrafcetStudio.App.Workbook.VariableWorkbookMessage.Read(payload.RequestId, path, result));
+            var (result, hash) = await System.Threading.Tasks.Task.Run(() => VariableWorkbookFile.ReadWithHash(path));
+            await _bridge.SendVariableWorkbookAsync(VariableWorkbookMessage.Read(payload.RequestId, path, result, hash));
         }
         catch (Exception ex)
         {
-            await _bridge.SendVariableWorkbookAsync(GrafcetStudio.App.Workbook.VariableWorkbookMessage.Failed(payload.RequestId, path, ex.Message));
+            await _bridge.SendVariableWorkbookAsync(VariableWorkbookMessage.Failed(payload.RequestId, path, ex.Message));
         }
+    }
+
+    private async void OnVariableWorkbookFileRequested(VariableWorkbookFilePayload payload)
+    {
+        var path = payload.Path ?? string.Empty;
+        try
+        {
+            switch (payload.Action)
+            {
+                case "check":
+                    {
+                        var status = await System.Threading.Tasks.Task.Run(() => VariableWorkbookFile.Status(path));
+                        await _bridge.SendVariableWorkbookFileAsync(VariableWorkbookMessage.File("status", payload.RequestId, path, status));
+                        break;
+                    }
+                case "open":
+                    if (!File.Exists(path)) throw new FileNotFoundException("The workbook was not found.", path);
+                    Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
+                    break;
+                case "watch":
+                    _workbookWatcher.Watch(path);
+                    break;
+                case "backup":
+                    {
+                        var backupPath = await System.Threading.Tasks.Task.Run(() => VariableWorkbookFile.Backup(path, DateTime.Now)) ?? string.Empty;
+                        await _bridge.SendVariableWorkbookFileAsync(VariableWorkbookMessage.File("backup", payload.RequestId, path, backupPath: backupPath));
+                        break;
+                    }
+                default:
+                    throw new InvalidOperationException($"Unknown workbook file action \"{payload.Action}\".");
+            }
+        }
+        catch (Exception ex)
+        {
+            await _bridge.SendVariableWorkbookFileAsync(VariableWorkbookMessage.File("error", payload.RequestId, path, error: ex.Message));
+        }
+    }
+
+    /// <summary>Runs on a thread-pool thread; the bridge must be called on the UI thread.</summary>
+    private void OnWatchedWorkbookChanged(string path)
+    {
+        var status = VariableWorkbookFile.Status(path);
+        System.Windows.Application.Current?.Dispatcher.InvokeAsync(async () =>
+        {
+            try
+            {
+                await _bridge.SendVariableWorkbookFileAsync(VariableWorkbookMessage.File("changed", string.Empty, path, status));
+            }
+            catch (InvalidOperationException)
+            {
+                // WebView not ready (app closing); nothing to tell.
+            }
+        });
     }
 
     private async void OnSaveRequested(string projectJson)

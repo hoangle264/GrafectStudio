@@ -1,6 +1,6 @@
 # Excel làm nguồn dữ liệu gốc (source of truth) cho biến/struct
 
-Trạng thái: đã chốt thiết kế (2026-12-02). Giai đoạn 1, 2 và 3 xong (2026-12-03, branch `feat/excel-source-of-truth`), giai đoạn 4–5 chưa code. Định dạng file 2.0 (sheet riêng cho mỗi struct) từ 2026-12-03.
+Trạng thái: đã chốt thiết kế (2026-12-02). Giai đoạn 1, 2, 3 xong (2026-12-03), giai đoạn 4 xong (2026-12-04), branch `feat/excel-source-of-truth`; giai đoạn 5 chưa code. Định dạng file 2.0 (sheet riêng cho mỗi struct) từ 2026-12-03.
 
 ## Vấn đề
 Đồng bộ biến, struct, IO giữa app và phần mềm PLC đang khó: app chỉ import từng CSV lẻ (Struct Data, Variables, Physical IO, Unit Station), dữ liệu dễ lệch.
@@ -121,6 +121,33 @@ Các điểm tự quyết khi code (cần duyệt):
 - Kiểu cơ bản được ghi theo cách viết chuẩn (`BOOL` → `Bool`), Direction chuẩn hoá (`in` → `Input`). VarType trống của signal ghi thành `Var`.
 - Struct mà app chỉ ngầm có thì được ghi ra StructData: `Unit Station` (khi có Unit config hoặc biến Unit Station mà project chưa có struct này) và `Cylinder` (khi có biến Cylinder mà chưa có struct, lấy signal mặc định của app). Unit config được ghi thành biến Unit Station.
 - Nhãn bị trùng ở nhiều chỗ trong project: chỉ ghi bản đầu tiên (cũng là bản Sync khớp tới).
+
+## Giai đoạn 4: đã làm (2026-12-04)
+- Liên kết: `project.workbookLink = { path, platform, fileHash, projectHash, syncedAt }` (kiểu `WorkbookLink` trong `types/project.ts`). `fileHash` = SHA-256 của file lúc đồng bộ lần cuối (đọc ở Sync hoặc ghi ở Export, C# `VariableWorkbookFile`). `projectHash` = `GrafcetStudioWorkbookSync.fingerprint()`: hash của đúng phần Export sẽ ghi (struct, biến, IO thật; không gồm mapping, diagram).
+- Tạo liên kết: sau Export, hoặc sau Sync (Apply, hoặc file đã khớp), app hỏi "Link this project to <file>?". Không tự liên kết. Liên kết sang file khác cũng qua câu hỏi này. Bỏ liên kết: nút Unlink.
+- Khi đã liên kết:
+  - Thanh trạng thái ở bảng Variables và IO Mapping: tên file, hãng, lần đồng bộ cuối, tình trạng lệch, nút Open in Excel / Sync now / Check / Unlink.
+  - Sync from Excel đọc thẳng file liên kết (không hỏi file). Export ghi đè file liên kết sau khi xác nhận, dùng hãng đã lưu, sao lưu file cũ trước.
+  - Khoá sửa (chỉ xem): ô trong bảng biến thành chỉ đọc, ẩn nút + User Var / Import / Clear Data (Variables, IO Mapping) / Import CSV/Excel; Struct Data mở được để xem, không có Save; không tạo / xoá struct, signal, struct hệ thống, import struct. AI không được áp dụng đề xuất create-variable / clone-variable / create-structure. Các hàm sửa đều có chốt chặn (`wbEditLocked`), không chỉ ẩn nút.
+  - App không tự tạo struct khi nạp project (`syncStructData` bỏ qua Cylinder / Unit Station / struct sinh từ excelVars).
+  - Vẫn sửa được trong app: IO Mapping (nối IO với biến), diagram, unit, thư mục struct, PLC blocks; biến `ST_<Flow>` và biến Siemens block (không do Excel quản lý).
+- Theo dõi file: C# `VariableWorkbookWatcher` (FileSystemWatcher trên thư mục, lọc đúng tên file, gom sự kiện 0,8 s; Excel lưu qua file tạm + đổi tên nên bắt cả Created/Renamed). Thấy lưu và hash khác `fileHash` → toast + mở bảng khác biệt. Nếu không có gì để áp dụng và không có cảnh báo thì chỉ ghi nhận + toast, không mở hộp thoại. Lúc app tự ghi file (Export) thì bỏ qua sự kiện 3 s.
+- Sao lưu: mỗi lần Apply từ file liên kết, và trước mỗi lần Export ghi đè file có sẵn, C# chép file vào thư mục `<tên file>_backup` cạnh file, tên `<tên>_yyyyMMdd-HHmmss.xlsx`, giữ 10 bản mới nhất.
+- Phát hiện lệch khi mở app (`wbOnProjectLoaded` sau `init`), hoặc bấm Check: so hash file và fingerprint project với lần đồng bộ cuối.
+  - Khớp cả hai: không làm gì.
+  - Chỉ file đổi: mở bảng khác biệt.
+  - Chỉ project đổi: hỏi "Write to workbook" (Export đè) hay "Take the workbook" (mở bảng khác biệt để đưa project về theo file).
+  - Cả hai đổi: hỏi "Review workbook changes" (Excel thắng) hay "Overwrite the workbook".
+  - Mất file: "Export again" (ghi lại đúng đường dẫn) / "Use another file" (chọn file khác, Sync, rồi hỏi liên kết sang file đó) / "Unlink".
+- Host: message `VARIABLE_WORKBOOK_FILE {action: check|open|watch|backup, requestId, path}` → `receiveVariableWorkbookFile({action: status|changed|backup|error, ...})`. `READ_VARIABLE_WORKBOOK` trả thêm `hash`; `EXPORT_VARIABLE_WORKBOOK` nhận thêm `path` (ghi thẳng, không hỏi) và trả `hash`, `backupPath`.
+- Test: C# `VariableWorkbookFileTests` (hash, trạng thái, sao lưu giữ 10 bản, watcher bắt lưu kiểu Excel và bỏ qua file khác / lúc tạm dừng); web: fingerprint, drift, link helpers.
+
+Các điểm tự quyết khi code (cần duyệt):
+- "File cũ hơn app" trong thiết kế được hiểu là project đổi sau lần đồng bộ cuối mà file không đổi; phát hiện bằng fingerprint của project, không so ngày giờ file.
+- Apply một phần (bỏ chọn vài dòng) vẫn ghi nhận đã đồng bộ với file đó; dòng bỏ chọn không bị hỏi lại cho tới khi file đổi. Muốn xem lại thì bấm Sync now.
+- Undo một lần Apply cũng trả liên kết về lần đồng bộ trước (cùng một thay đổi), nên lần Check sau sẽ thấy file đổi và mở lại bảng khác biệt.
+- Import project (Replace) tạo project mới không có liên kết; liên kết không đi theo file project xuất ra.
+- Sao lưu nằm cạnh file Excel (không trong %APPDATA%), để người dùng tự thấy và mở.
 
 ## Ghi chú kỹ thuật (đã kiểm tra trong code 2026-12-02)
 - `MAX_DEPTH = 3` và `PRIMITIVE_TYPES` (12 kiểu ở trên) nằm ở `src/web/ts/core/struct-nesting.ts`, khớp sheet `_Lists`.

@@ -342,9 +342,21 @@ public partial class MainWindow : Window
                     var message = new ExportVariableWorkbookPayload
                     {
                         RequestId = GetOptionalString(payload, "requestId"),
-                        WorkbookJson = payload.TryGetProperty("workbook", out var workbookElement) && workbookElement.ValueKind == JsonValueKind.Object ? workbookElement.GetRawText() : string.Empty
+                        WorkbookJson = payload.TryGetProperty("workbook", out var workbookElement) && workbookElement.ValueKind == JsonValueKind.Object ? workbookElement.GetRawText() : string.Empty,
+                        Path = GetOptionalString(payload, "path")
                     };
                     _eventAggregator.GetEvent<ExportVariableWorkbookRequestedEvent>().Publish(message);
+                    break;
+                }
+            case "VARIABLE_WORKBOOK_FILE":
+                {
+                    var message = new VariableWorkbookFilePayload
+                    {
+                        Action = GetOptionalString(payload, "action"),
+                        RequestId = GetOptionalString(payload, "requestId"),
+                        Path = GetOptionalString(payload, "path")
+                    };
+                    _eventAggregator.GetEvent<VariableWorkbookFileRequestedEvent>().Publish(message);
                     break;
                 }
         }

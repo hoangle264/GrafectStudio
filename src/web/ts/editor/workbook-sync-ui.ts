@@ -13,6 +13,10 @@ interface WsState {
   rows: WsDiffRow[];
   /** Rules the workbook breaks that did not stop it from being read; each says how the row was taken. */
   warnings: GrafcetStudioWorkbookSync.WorkbookIssue[];
+  /** SHA-256 of the file as read: stored on the link once this read is applied (or found to match). */
+  hash: string;
+  /** Opened by the app itself (file saved, startup check): no dialog when there is nothing to apply. */
+  quiet: boolean;
 }
 
 let wsState: WsState | null = null;
@@ -38,16 +42,21 @@ function wsHost(): { postMessage(message: unknown): void } | null {
   return webview && typeof webview.postMessage === 'function' ? { postMessage: webview.postMessage.bind(webview) } : null;
 }
 
-/** Asks the host to pick and read a workbook; the answer arrives in receiveVariableWorkbook. */
-function showWorkbookSync(path?: string): void {
+/**
+ * Asks the host to read a workbook; the answer arrives in receiveVariableWorkbook. Without a path it reads the
+ * linked workbook, or lets the user pick one (always, with <paramref name="pick"/>).
+ */
+function showWorkbookSync(path?: string, quiet?: boolean, pick?: boolean): void {
   const host = wsHost();
   if (!host) {
     notifyError('Sync from Excel needs the desktop app: the workbook is read by the host.');
     return;
   }
+  const link = typeof wbLink === 'function' ? wbLink() : null;
+  const target = path || (!pick && link ? link.path : '');
   const requestId = 'wb-' + Date.now();
-  wsState = { requestId, path: path || '', workbook: null, rows: [], warnings: [] };
-  host.postMessage({ type: 'READ_VARIABLE_WORKBOOK', payload: { requestId, path: path || '' } });
+  wsState = { requestId, path: target, workbook: null, rows: [], warnings: [], hash: '', quiet: !!quiet };
+  host.postMessage({ type: 'READ_VARIABLE_WORKBOOK', payload: { requestId, path: target } });
 }
 
 function receiveVariableWorkbook(message: WsMessage): void {
@@ -62,8 +71,26 @@ function receiveVariableWorkbook(message: WsMessage): void {
   // Persist the open canvas first so the usage scan sees what is on screen.
   if (typeof saveAutoDiagram === 'function') saveAutoDiagram();
   wsState.workbook = message.workbook;
+  wsState.hash = message.hash || '';
   wsState.warnings = issues.filter(issue => !issue.blocking);
   wsState.rows = GrafcetStudioWorkbookSync.computeDiff(wsSyncContext(), message.workbook);
+  if (!wsState.rows.length) {
+    // Nothing to apply: the file as read is what the project already has.
+    const { path, hash, quiet, warnings } = wsState;
+    const platform = message.workbook.meta.platform;
+    if (wbLinkedTo(path)) {
+      wbRecordSync(path, hash, platform);
+      saveProject();
+      wbRefreshUi();
+      if (quiet && !warnings.length) {
+        wsState = null;
+        toast('✓ ' + wsFileName(path) + ' matches the project.');
+        return;
+      }
+    } else {
+      void wbOfferLink(path, hash, platform);
+    }
+  }
   wsRenderDiff();
 }
 
@@ -200,6 +227,11 @@ async function wsApply(): Promise<void> {
   }
 
   const workbook = state.workbook;
+  const path = state.path;
+  const hash = state.hash;
+  const platform = workbook.meta.platform;
+  const linkedHere = wbLinkedTo(path);
+  let applied = false;
   runUndoableProjectChange('Excel sync applied', function() {
     const result = GrafcetStudioWorkbookSync.apply(wsSyncContext(), workbook, ids);
     if (!result.ok) {
@@ -210,6 +242,8 @@ async function wsApply(): Promise<void> {
     }
     if (typeof syncVariableSignalAddressesFromDeviceTypes === 'function') syncVariableSignalAddressesFromDeviceTypes();
     if (result.addedPhysicalIOIds.length) wsAutoMatchNew();
+    // Part of the same change, so Undo also puts the link back to the previous sync.
+    if (linkedHere) wbRecordSync(path, hash, platform);
     saveProject();
     if (typeof renderTree === 'function') renderTree();
     if (typeof renderGlobalVarTable === 'function') renderGlobalVarTable();
@@ -219,8 +253,16 @@ async function wsApply(): Promise<void> {
     }
     closeModal('modal-workbook-sync');
     wsState = null;
+    applied = true;
     return true;
   });
+  if (!applied) return;
+  if (linkedHere) {
+    wbPost('backup', path);
+    wbRefreshUi();
+  } else {
+    void wbOfferLink(path, hash, platform);
+  }
 }
 
 /** Auto-matches only IO rows without a mapping (the ones just added); existing mappings stay as they are. */
@@ -234,38 +276,59 @@ function wsAutoMatchNew(): void {
 
 interface WsExportMessage {
   requestId: string; path: string; ok: boolean; cancelled: boolean; error: string;
+  /** SHA-256 of the written file. */
+  hash: string;
+  /** Copy of the file that was overwritten; empty when there was none. */
+  backupPath: string;
   issues: GrafcetStudioWorkbookSync.WorkbookIssue[];
 }
 
-let wsExportRequestId = '';
+/** The export in flight: what was written, to record on the link once the host confirms. */
+let wsExportPending: { requestId: string; platform: string; projectHash: string } | null = null;
 
-/** Writes the project's structs, global variables and physical IO to a new .xlsx the user picks. */
+/**
+ * Writes the project's structs, global variables and physical IO to a workbook: over the linked one
+ * (after a confirmation, the old file is backed up), or to a new .xlsx the user picks.
+ */
 async function showWorkbookExport(): Promise<void> {
   const host = wsHost();
   if (!host) {
     notifyError('Export to Excel needs the desktop app: the workbook is written by the host.');
     return;
   }
-  const platform = await choiceDialog<string>({
-    title: 'Export to Excel',
-    message: 'PLC platform of this workbook (one workbook holds the addresses of one platform):',
-    choices: [
-      { label: 'Keyence', value: 'Keyence', style: 'primary' },
-      { label: 'Siemens', value: 'Siemens' },
-      { label: 'TwinCAT', value: 'TwinCAT' }
-    ],
-    cancelValue: ''
-  });
-  if (!platform) return;
+  const link = wbLink();
+  let platform = '';
+  if (link) {
+    const ok = await confirmDialog('Write to linked workbook',
+      'Write the project\'s structs, variables and physical IO over ' + wsFileName(link.path) + '?\n\n'
+      + 'Edits in that file that were not synced are lost from it; the current file is copied to its backup folder first. '
+      + 'Close the file in Excel before writing.', 'Write', true);
+    if (!ok) return;
+    platform = link.platform || 'Keyence';
+  } else {
+    platform = await choiceDialog<string>({
+      title: 'Export to Excel',
+      message: 'PLC platform of this workbook (one workbook holds the addresses of one platform):',
+      choices: [
+        { label: 'Keyence', value: 'Keyence', style: 'primary' },
+        { label: 'Siemens', value: 'Siemens' },
+        { label: 'TwinCAT', value: 'TwinCAT' }
+      ],
+      cancelValue: ''
+    });
+    if (!platform) return;
+  }
   if (typeof saveAutoDiagram === 'function') saveAutoDiagram();
-  const workbook = GrafcetStudioWorkbookSync.buildWorkbook(wsSyncContext(), platform);
-  wsExportRequestId = 'wbx-' + Date.now();
-  host.postMessage({ type: 'EXPORT_VARIABLE_WORKBOOK', payload: { requestId: wsExportRequestId, workbook } });
+  const ctx = wsSyncContext();
+  const workbook = GrafcetStudioWorkbookSync.buildWorkbook(ctx, platform);
+  wsExportPending = { requestId: 'wbx-' + Date.now(), platform, projectHash: GrafcetStudioWorkbookSync.fingerprint(ctx) };
+  host.postMessage({ type: 'EXPORT_VARIABLE_WORKBOOK', payload: { requestId: wsExportPending.requestId, workbook, path: link ? link.path : '' } });
 }
 
 function receiveVariableWorkbookExport(message: WsExportMessage): void {
-  if (!message || message.requestId !== wsExportRequestId) return;
-  wsExportRequestId = '';
+  const pending = wsExportPending;
+  if (!message || !pending || message.requestId !== pending.requestId) return;
+  wsExportPending = null;
   if (message.cancelled) return;
   if (!message.ok) {
     notifyError('Export to Excel failed: ' + (message.error || 'unknown error') + (/being used|locked/i.test(message.error || '') ? ' Close the file in Excel and try again.' : ''));
@@ -273,8 +336,15 @@ function receiveVariableWorkbookExport(message: WsExportMessage): void {
   }
   const name = wsFileName(message.path);
   const issues = message.issues || [];
+  if (wbLinkedTo(message.path)) {
+    wbRecordSync(message.path, message.hash, pending.platform, pending.projectHash);
+    saveProject();
+    wbRefreshUi();
+  } else {
+    void wbOfferLink(message.path, message.hash, pending.platform, pending.projectHash);
+  }
   if (!issues.length) {
-    toast('✓ Exported to ' + name + '. Edit it in Excel, save, then use Sync from Excel.');
+    toast('✓ Exported to ' + name + (message.backupPath ? ' (previous file backed up)' : '') + '. Edit it in Excel and save, then sync.');
     return;
   }
   // The file is written either way; Sync shows the same list as warnings (or refuses the file on a blocking one).

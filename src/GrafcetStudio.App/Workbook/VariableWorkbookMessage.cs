@@ -12,11 +12,13 @@ public static class VariableWorkbookMessage
 {
     private static readonly JsonSerializerOptions Options = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
 
-    public static string Read(string requestId, string path, VariableWorkbookReadResult result) =>
+    /// <param name="hash">SHA-256 of the bytes that were read; the web side stores it as "last synced".</param>
+    public static string Read(string requestId, string path, VariableWorkbookReadResult result, string hash = "") =>
         JsonSerializer.Serialize(new
         {
             requestId,
             path,
+            hash,
             ok = result.Ok,
             cancelled = false,
             workbook = result.Workbook,
@@ -28,6 +30,7 @@ public static class VariableWorkbookMessage
         {
             requestId,
             path = string.Empty,
+            hash = string.Empty,
             ok = false,
             cancelled = true,
             workbook = (VariableWorkbook?)null,
@@ -60,15 +63,33 @@ public static class VariableWorkbookMessage
                 S(p.DeviceTag), S(p.PlcAddress), S(p.Direction), S(p.Description), p.Row)).ToList());
     }
 
-    /// <param name="check">The written file read back: its issues are what Sync would refuse until fixed in Excel.</param>
-    public static string Exported(string requestId, string path, VariableWorkbookReadResult check) =>
-        JsonSerializer.Serialize(new { requestId, path, ok = true, cancelled = false, error = string.Empty, issues = Issues(check.Issues) }, Options);
+    /// <param name="check">The written file read back: its issues are the warnings Sync will show.</param>
+    /// <param name="hash">SHA-256 of the written file.</param>
+    /// <param name="backupPath">Copy of the file that was overwritten, or empty when there was none.</param>
+    public static string Exported(string requestId, string path, VariableWorkbookReadResult check, string hash = "", string backupPath = "") =>
+        JsonSerializer.Serialize(new { requestId, path, hash, backupPath, ok = true, cancelled = false, error = string.Empty, issues = Issues(check.Issues) }, Options);
 
     public static string ExportCancelled(string requestId) =>
-        JsonSerializer.Serialize(new { requestId, path = string.Empty, ok = false, cancelled = true, error = string.Empty, issues = new List<object>() }, Options);
+        JsonSerializer.Serialize(new { requestId, path = string.Empty, hash = string.Empty, backupPath = string.Empty, ok = false, cancelled = true, error = string.Empty, issues = new List<object>() }, Options);
 
     public static string ExportFailed(string requestId, string path, string error) =>
-        JsonSerializer.Serialize(new { requestId, path, ok = false, cancelled = false, error, issues = new List<object>() }, Options);
+        JsonSerializer.Serialize(new { requestId, path, hash = string.Empty, backupPath = string.Empty, ok = false, cancelled = false, error, issues = new List<object>() }, Options);
+
+    // ---- Linked file (host → receiveVariableWorkbookFile) ----------------------------------------------
+
+    /// <param name="action">"status" (answer to check), "changed" (the watcher saw a save), "backup" or "error".</param>
+    public static string File(string action, string requestId, string path, WorkbookFileStatus? status = null, string backupPath = "", string error = "") =>
+        JsonSerializer.Serialize(new
+        {
+            action,
+            requestId,
+            path,
+            exists = status?.Exists ?? false,
+            hash = status?.Hash ?? string.Empty,
+            modifiedAt = status?.ModifiedAt ?? string.Empty,
+            backupPath,
+            error = error.Length > 0 ? error : status?.Error ?? string.Empty
+        }, Options);
 
     private static List<object> Issues(IEnumerable<WorkbookIssue> issues) =>
         issues.Select(issue => (object)new { issue.Sheet, issue.Row, issue.Message, issue.Blocking, text = issue.ToString() }).ToList();

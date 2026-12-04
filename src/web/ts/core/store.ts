@@ -223,6 +223,9 @@ namespace GrafcetStudioStoreHelpers {
     const excelVars = currentProject.excelVars || [];
     const unitConfigs = currentProject.unitConfig || {};
 
+    // A project linked to a variable workbook takes its structs from the workbook only.
+    if (currentProject.workbookLink && currentProject.workbookLink.path) return syncFlowStructVariables(context);
+
     if (
       excelVars.some(function(v) { return v && v.format === 'Cylinder'; }) &&
       !(currentProject.devices || []).some(function(device) { return device && device.name === 'Cylinder'; }) &&

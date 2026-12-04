@@ -144,6 +144,11 @@ public class WebViewBridgeService : IWebViewBridgeService
         await ExecuteAsync($"receiveVariableWorkbookExport({json});");
     }
 
+    public async Task SendVariableWorkbookFileAsync(string json)
+    {
+        await ExecuteAsync($"receiveVariableWorkbookFile({json});");
+    }
+
     private async Task ExecuteAsync(string script)
     {
         if (_webView?.CoreWebView2 is null)

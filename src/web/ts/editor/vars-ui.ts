@@ -170,7 +170,7 @@ function gvtTypeSelectHtml(structOptions: string[], v: VuiProjectVariable): stri
   const upper = currentFormat.toUpperCase();
   const isPrimitive = GVT_PRIMITIVE_TYPES.includes(upper);
   const structSelected = structOptions.includes(currentFormat);
-  const html = ['<select class="vt-cell gvt-type-select" title="' + esc2(currentFormat) + '"><optgroup label="Primitive">'];
+  const html = ['<select class="vt-cell gvt-type-select" title="' + esc2(currentFormat) + '"' + (gvtRowLocked(v) ? ' disabled' : '') + '><optgroup label="Primitive">'];
   GVT_PRIMITIVE_TYPES.forEach(function(t) {
     html.push('<option value="' + t + '"' + (!structSelected && t === upper ? ' selected' : '') + '>' + t + '</option>');
   });
@@ -391,6 +391,8 @@ function renderGlobalVarTable(): void {
   let lastGroup = '';
   filtered.forEach(function(entry){
     const v = entry.data as VuiProjectVariable;
+    // Variables that come from a linked workbook are shown read-only.
+    const ro = gvtRowLocked(v) ? ' readonly' : '';
     const sigList = entry.source === 'unit'
       ? (unitSigs || (unitSigs = gvtGetUnitSigList()))
       : varsGetApi().gvtGetSigList(varsGetContext(), v, sigCache);
@@ -406,10 +408,10 @@ function renderGlobalVarTable(): void {
     const rowIdx = gvtRowMeta.push({ kind: 'head', entry, v, hasSigs: sigList.length > 0, isExpanded }) - 1;
     const togCell = sigList.length
       ? `<td class="gvt-tog"><span class="gvt-tog-inner"> <span>${isExpanded?'▼':'▶'}</span> <span class="gvt-tog-count">${sigList.length} address${sigList.length!==1?'es':''}</span> </span></td>`
-      : `<td class="gvt-tog"><input type="text" class="vt-cell addr" value="${esc2(v.address || '')}" placeholder="%MX0.0"></td>`;
+      : `<td class="gvt-tog"><input type="text" class="vt-cell addr" value="${esc2(v.address || '')}" placeholder="%MX0.0"${ro}></td>`;
     html.push(`<tr class="${sigList.length ? 'vt-dev-instance' : ''}" data-gvt="${rowIdx}">`
-      + `<td class="vt-rownum"><button onclick="gvtDeleteVar('${entry.source}', '${String(entry.key).replace(/'/g, '\\&#39;')}')" title="Delete" class="gvt-del-btn">X</button></td>`
-      + `<td><input class="vt-cell lbl" value="${esc2(v.label||'')}" onchange="gvtEditVar('${entry.source}','${entry.key}','label',this.value)"></td>`
+      + `<td class="vt-rownum"><button onclick="gvtDeleteVar('${entry.source}', '${String(entry.key).replace(/'/g, '\\&#39;')}')" title="Delete" class="gvt-del-btn${ro ? ' is-hidden' : ''}">X</button></td>`
+      + `<td><input class="vt-cell lbl" value="${esc2(v.label||'')}" onchange="gvtEditVar('${entry.source}','${entry.key}','label',this.value)"${ro}></td>`
       + `<td>${gvtTypeSelectHtml(structOptions, v)}</td>`
       + togCell
       + '</tr>');
@@ -445,7 +447,7 @@ function renderGlobalVarTable(): void {
           + `<td><div class="vt-sig-label" style="padding-left:${6 + depth * 14}px"> <span class="vt-sig-indent"></span> `
           + `<span class="vt-sig-name" title="${esc2(v.label||'?')}.${esc2(sig.name)}">${depth ? esc2(parts[depth]) : esc2(v.label||'?') + '.' + esc2(sig.name)}</span> </div></td>`
           + `<td><span class="sdcol-type ${tc}">${esc2(sig.dataType||'Bool')}</span> <span class="sdcol-io ${vc} gvt-sig-io">${vs}</span></td>`
-          + `<td><input type="text" class="vt-cell addr vt-sig-addr" value="${esc2(addr || '')}" placeholder="${placeholder}"></td>`
+          + `<td><input type="text" class="vt-cell addr vt-sig-addr" value="${esc2(addr || '')}" placeholder="${placeholder}"${ro}></td>`
           + '</tr>');
         kinds.push('sig');
       });
@@ -633,6 +635,7 @@ function gvtBindTableEvents(tbody: HTMLElement): void {
     if (!meta) return;
     // Keep keystrokes from triggering handlers outside the table.
     ev.stopPropagation();
+    if (gvtRowLocked(meta.v)) return;
     if (meta.kind === 'sig') {
       if (gvtSetSignalAddress(meta.entry, meta.sig!, input.value)) gvtScheduleSave();
     } else if (meta.kind === 'head') {
@@ -646,6 +649,7 @@ function gvtBindTableEvents(tbody: HTMLElement): void {
     if (!el.classList) return;
     const meta = gvtRowMetaFor(tbody, el);
     if (!meta) return;
+    if (gvtRowLocked(meta.v)) { wbEditLocked('Variables'); renderGlobalVarTable(); return; }
     if (meta.kind === 'head' && el.classList.contains('gvt-type-select')) {
       gvtEditVar(meta.entry.source, String(meta.entry.key), 'format', el.value);
     } else if (meta.kind === 'head' && el.classList.contains('addr')) {
@@ -714,7 +718,17 @@ function gvtResolveEntry(source: string, key: string | number): GrafcetStudioVar
   return varsGetApi().gvtResolveEntry(varsGetContext(), source, key);
 }
 
+/** True when the project is linked to a workbook and this variable comes from it. */
+function gvtRowLocked(v: VuiProjectVariable | null | undefined): boolean {
+  return typeof wbVariableLocked === 'function' && wbVariableLocked(v);
+}
+
 function gvtEditVar(source: string, key: string | number, field: string, value: unknown): void {
+  if (gvtRowLocked(source === 'unit' ? null : gvtResolveEntry(source, key).item as VuiProjectVariable | null) || (source === 'unit' && gvtRowLocked(null))) {
+    wbEditLocked('Variables');
+    renderGlobalVarTable();
+    return;
+  }
   if (field === 'label') {
     value = String(value ?? '').trim();
     if (!isValidTagName(value)) {
@@ -730,6 +744,7 @@ function gvtEditVar(source: string, key: string | number, field: string, value: 
   if(typeof updateVarDatalist==='function') updateVarDatalist();
 }
 function gvtAddUserVar(): void {
+  if (wbEditLocked('Variables')) return;
   if (typeof ensureProjectVariables === 'function') ensureProjectVariables();
   const label = 'UserVar_' + String(project.variables.user.length + 1).padStart(2, '0');
   const base: Partial<VuiProjectVariable> = { label: label, format: 'BOOL', dataType: 'BOOL', address: '', comment: '', source: 'manual' };
@@ -741,6 +756,10 @@ function gvtAddUserVar(): void {
 
 // Single-row deletes skip the confirm dialog: the toast offers Undo instead.
 function gvtDeleteVar(source: string, key: string | number): void {
+  if (gvtRowLocked(source === 'unit' ? null : gvtResolveEntry(source, key).item as VuiProjectVariable | null) || (source === 'unit' && gvtRowLocked(null))) {
+    wbEditLocked('Variables');
+    return;
+  }
   if(source === 'imported' || source === 'user') {
     const hit = gvtResolveEntry(source, key);
     if(!hit.list || !hit.item) return;
@@ -819,6 +838,7 @@ function gvtExportVariablesCSV(): void {
 
 // Deletes every variable and unit station. ST_<Flow> variables are kept: they belong to the shared flow struct.
 async function gvtClearAllVariables(): Promise<void> {
+  if (wbEditLocked('Variables')) return;
   const flowSource = GrafcetStudioStoreHelpers.FLOW_STRUCT_VAR_SOURCE;
   const vars = ensureProjectVariables();
   const varCount = vars.imported.length
@@ -849,6 +869,8 @@ window.addEventListener('load', ()=>{
   document.body.classList.add('unified-vars');
   init();
   setTimeout(fitView, 200);
+  // Linked variable workbook: read-only state, then compare the file with the last sync.
+  if (typeof wbOnProjectLoaded === 'function') wbOnProjectLoaded();
 });
 document.getElementById('modal-input')!.addEventListener('keydown', e=>{ if((e as KeyboardEvent).key==='Enter') confirmRename(); });
 

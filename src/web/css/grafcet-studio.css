@@ -1119,6 +1119,13 @@ textarea.prop-input{resize:vertical;min-height:70px;height:auto;padding:6px 8px;
 .ws-issues ul{margin:0;padding-left:18px;color:var(--text);font-family:var(--font-mono);line-height:1.6;}
 .ws-warnings{margin:6px 20px 4px;padding:6px 10px;border:1px solid var(--border);border-radius:4px;font-size:var(--fs-xs);}
 .ws-warnings summary{cursor:pointer;color:var(--amber);}
+/* Linked variable workbook (phase 4): link bar, and app-side editing hidden for workbook-managed data. */
+.wb-link-bar{display:flex;align-items:center;gap:8px;padding:5px 12px;font-size:var(--fs-xs);background:var(--amber3);border-bottom:1px solid var(--amber2);color:var(--text);}
+.wb-link-bar.is-hidden{display:none;}
+.wb-link-text b{font-family:var(--font-mono);}
+.wb-link-state{color:var(--amber);font-weight:600;}
+body.wb-linked .wb-edit{display:none;}
+body.wb-linked #gvt-tbody input[readonly],body.wb-linked #gvt-tbody select:disabled{background:transparent;border-color:transparent;color:var(--text);cursor:default;opacity:1;}
 .ws-warnings ul{margin:6px 0 0;padding-left:18px;max-height:180px;overflow:auto;color:var(--text);font-family:var(--font-mono);line-height:1.6;}
 .ws-stat{flex:1;font-size:var(--fs-xs);color:var(--text2);align-self:center;}
 

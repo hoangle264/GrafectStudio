@@ -106,6 +106,7 @@ src/web/js/editor/ui-feedback.js
 src/web/js/types/project.js
 src/web/js/editor/workbook-sync.js
 src/web/js/editor/workbook-sync-ui.js
+src/web/js/editor/workbook-link-ui.js
 # Generated icons
 assets/icons/
 

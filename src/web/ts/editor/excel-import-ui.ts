@@ -113,6 +113,7 @@ function eiImportFromCSVText(csvText: string, csvType: string, options?: EiImpor
 }
 // ── Modal ──────────────────────────────────────────────────────────────────
 function showExcelImportModal(defaultType?: string): void {
+  if (wbEditLocked('Structs, variables and physical IO')) return;
   const existing = document.getElementById('modal-excel-import');
   if (existing) existing.remove();
 
@@ -307,6 +308,7 @@ function eiDoImport(): void {
 
 // ── Xoá toàn bộ dữ liệu đã import ────────────────────────────────────────
 async function eiClearExcelVars(): Promise<void> {
+  if (wbEditLocked('Variables')) return;
   if (!(await confirmDialog('Clear Excel data', 'Clear all imported Excel data?', 'Clear', true))) return;
   runUndoableProjectChange('Excel import data cleared', () => {
     if (typeof ensureProjectVariables === 'function') ensureProjectVariables().imported = [];
