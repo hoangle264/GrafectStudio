@@ -524,10 +524,6 @@ function syncVariableSignalAddressesFromDeviceTypes(): boolean {
   return GrafcetStudioStoreHelpers.syncVariableSignalAddressesFromDeviceTypes(getStoreContext());
 }
 
-function normalizeIOMappingDirection(v: unknown): string {
-  return GrafcetStudioStoreHelpers.normalizeIOMappingDirection(v);
-}
-
 function ensureProjectIOMapping(): StoreIOMapping {
   return GrafcetStudioStoreHelpers.ensureProjectIOMapping(getStoreContext());
 }
