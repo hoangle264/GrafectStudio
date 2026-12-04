@@ -25,7 +25,7 @@ src/web/
 3. `ai/*`: contracts, sanitizer, context-builder, parser, mock-service, apply, bridge
 4. `editor`: ai-chat-ui, change-manager, actions, panels, canvas, context-menu, elements, events
 5. `editor`: tree, tree-ui, tree-devices-ui, tree-diagrams-ui, project, export
-6. `editor`: tables, tables-ui, vars, io-mapping, vars-ui, io-mapping-ui, excel-import, excel-import-ui
+6. `editor`: tables, tables-ui, vars, io-mapping, vars-ui, io-mapping-ui, excel-import, workbook-sync, workbook-sync-ui, workbook-link-ui
 7. `codegen`: unit-config, payload, template-editor, modal, modal-selectors, modal-host
 
 Hàm gọi từ HTML (`onclick`...) phải còn trên `window`. Đổi thứ tự hoặc xóa global dễ gây lỗi âm thầm.
@@ -65,17 +65,17 @@ Tính trong `payload.ts` (`resolveStepAddress`), C# chỉ đọc.
 
 `unit-config.ts` giờ chỉ là cầu nối tối thiểu (tìm Unit Station), không còn engine IL.
 
-## 8. Import CSV
-`showExcelImportModal()` hỗ trợ: **Unit Station**, **Struct Data**, **Physical IO**. (Cylinder CSV riêng không còn; dùng Struct Data với struct Cylinder.)
-- Parser ở `ts/editor/excel-import.ts`, phần DOM ở `excel-import-ui.ts`.
-- Địa chỉ phải khớp mẫu Keyence (MR, LR, DM, CR, AR, WR, HR).
-- Struct Data: cột 0 = nhãn, các cột sau theo tên signal (có header) hoặc theo thứ tự signal.
+## 8. Variable workbook (Excel)
+Struct Data, biến toàn cục và Physical IO lấy từ một file `.xlsx` (`docs/DESIGN_EXCEL_SOURCE_OF_TRUTH.md`). Import CSV cũ (Unit Station, Struct Data, Variables, Physical IO) đã bỏ (2026-12-04).
+- Sync / Export: `workbook-sync.ts` (so khác biệt, dựng model), `workbook-sync-ui.ts` (hộp thoại); đọc/ghi file ở C# `Workbook/VariableWorkbook*.cs` (ClosedXML).
+- Liên kết file, khoá sửa, theo dõi, sao lưu, phát hiện lệch: `workbook-link-ui.ts`, C# `VariableWorkbookFile.cs`.
+- `excel-import.ts` chỉ còn `parseCSV` và `parseSiemensBlockCSV` (import Siemens block).
 
 ## 9. AI
 Chat nằm ở tab "AI Preview" của panel phải. Luồng: `ai-chat-ui` → context-builder → `AI_REQUEST` → C# → stream về `receiveAiStreamEvent` → parser/validator → xem trước → Apply (`ai/apply.ts`). Apply chỉ chạy khi proposal đã `validated`, và chặn Apply lặp.
 
 ## 10. Khi sửa
-- Lỗi import/biến: xem `excel-import*.ts`, `vars*.ts`, `store.ts`.
+- Lỗi workbook/biến: xem `workbook-*.ts`, `vars*.ts`, `store.ts`.
 - Lỗi payload/địa chỉ: `payload.ts`, `store.ts` (`findNextAvailableBaseMr`).
 - Lỗi modal sinh code: `modal*.ts`, `template-editor.ts`.
 - Lỗi canvas: `canvas.js`, `events.js`, `elements.js`, `graph-utils.ts`.

@@ -1,6 +1,6 @@
 # Excel làm nguồn dữ liệu gốc (source of truth) cho biến/struct
 
-Trạng thái: đã chốt thiết kế (2026-12-02). Giai đoạn 1, 2, 3 xong (2026-12-03), giai đoạn 4 xong (2026-12-04), branch `feat/excel-source-of-truth`; giai đoạn 5 chưa code. Định dạng file 2.0 (sheet riêng cho mỗi struct) từ 2026-12-03.
+Trạng thái: đã chốt thiết kế (2026-12-02). Giai đoạn 1, 2, 3 xong (2026-12-03), giai đoạn 4 và 5 xong (2026-12-04), branch `feat/excel-source-of-truth`. Định dạng file 2.0 (sheet riêng cho mỗi struct) từ 2026-12-03.
 
 ## Vấn đề
 Đồng bộ biến, struct, IO giữa app và phần mềm PLC đang khó: app chỉ import từng CSV lẻ (Struct Data, Variables, Physical IO, Unit Station), dữ liệu dễ lệch.
@@ -13,7 +13,7 @@ Một file .xlsx là bản gốc cho Struct Data, bảng biến và IO Mapping. 
 - Struct lồng tối đa 3 cấp (khớp `GrafcetStudioStructNesting.MAX_DEPTH`).
 - Không tách Devices khỏi Variables: thiết bị = biến có DataType là struct (khớp `ProjectVariable.format` + `signalAddresses`).
 - Mọi struct phải có trong StructData, kể cả struct hệ thống (Unit Station, MacroPort, SystemControl) và struct app hay tự tạo (vd Cylinder). Khi project đã liên kết Excel, app không tự tạo struct (`ensureStructDataType`, `ucEnsureCylinderDeviceType`, struct sinh từ `excelVars`) và không giữ struct nào ngoài Excel.
-- Unit là biến struct bình thường có DataType `Unit Station`, địa chỉ nằm ở `signalAddresses` (đường này app đã đọc sẵn qua `excelVars`). `unitConfig` không dùng cho project liên kết Excel; bỏ cùng import CSV Unit Station ở giai đoạn 5.
+- Unit là biến struct bình thường có DataType `Unit Station`, địa chỉ nằm ở `signalAddresses` (đường này app đã đọc sẵn qua `excelVars`). `unitConfig` không dùng cho project liên kết Excel. Giai đoạn 5 chỉ bỏ import CSV Unit Station; `unitConfig` của project cũ vẫn được đọc (codegen, Sync chuyển thành biến `Unit Station`), gỡ hẳn để sau (TECH_DEBT TD-007).
 - ~~Địa chỉ signal nằm ngay trong sheet Variables (dòng con).~~ Đổi 2026-12-03 (định dạng 2.0, người dùng chọn phương án B): biến struct dàn dọc làm sheet Variables quá dài. Nay Variables chỉ giữ biến kiểu cơ bản; mỗi struct dùng làm kiểu biến có 1 sheet riêng mang tên struct, mỗi biến 1 dòng, mỗi signal lá 1 cột. Biến struct chỉ khai ở sheet của struct đó (không khai lại ở Variables), để không có chỗ nào phải gõ 2 lần.
 - IOMapping giữ đúng 4 cột như import Physical IO. Excel chỉ cung cấp danh sách IO thật (`ioMapping.physicalIOs`); việc nối IO với biến (`ioMapping.entries`) do app làm và không đưa vào Excel. Khi Apply, mapping của IO vẫn còn (khớp theo DeviceTag) được giữ nguyên; mapping của IO bị xoá thì bỏ theo.
 - Địa chỉ PLC không được trùng trong cả workbook: Variables.Address, các ô địa chỉ ở sheet struct và IOMapping.PLCAddress tính chung. Vì vậy biến/signal dùng địa chỉ nội bộ (vd Keyence MR/DM), còn địa chỉ IO thật (vd R) chỉ nằm ở IOMapping.
@@ -72,7 +72,7 @@ Một file .xlsx là bản gốc cho Struct Data, bảng biến và IO Mapping. 
 5. Bỏ import CSV cũ (Struct Data, Variables, Physical IO, Unit Station) và nút tương ứng; giữ nguyên import Siemens block.
 
 ## File mẫu
-[samples/excel/GrafcetStudio_Variables_Template.xlsx](samples/excel/GrafcetStudio_Variables_Template.xlsx) (tạo trong chat 2026-12-02), ví dụ struct theo [samples/csv-import](samples/csv-import) (Valve, LimitSw, CylUnit, Gripper). Có sẵn: validation thả xuống (VarType, Direction từ `_Lists`), tô đỏ ô trùng/sai kiểu, mỗi struct có biến thì có sheet riêng (định dạng 2.0, sinh lại bằng writer 2026-12-03; bản đầu dùng dòng con group trong Variables). Ô địa chỉ tô đỏ khi trùng ở bất kỳ đâu trong workbook. Ví dụ: signal dùng MR100–MR115, IO thật dùng R000–R005 / R500–R502. Có ví dụ struct `Unit Station` (11 signal như app) và biến `UNIT_Main` (MR3000–MR3008, @MR3100, @MR3300).
+[samples/excel/GrafcetStudio_Variables_Template.xlsx](samples/excel/GrafcetStudio_Variables_Template.xlsx) (tạo trong chat 2026-12-02), ví dụ struct theo bộ mẫu CSV cũ (Valve, LimitSw, CylUnit, Gripper; `samples/csv-import` đã xoá ở giai đoạn 5). Có sẵn: validation thả xuống (VarType, Direction từ `_Lists`), tô đỏ ô trùng/sai kiểu, mỗi struct có biến thì có sheet riêng (định dạng 2.0, sinh lại bằng writer 2026-12-03; bản đầu dùng dòng con group trong Variables). Ô địa chỉ tô đỏ khi trùng ở bất kỳ đâu trong workbook. Ví dụ: signal dùng MR100–MR115, IO thật dùng R000–R005 / R500–R502. Có ví dụ struct `Unit Station` (11 signal như app) và biến `UNIT_Main` (MR3000–MR3008, @MR3100, @MR3300).
 
 Sửa 2026-12-02: bản đầu (trong chat) để signal dùng chung địa chỉ R với IOMapping và có cột AppVariable. Đã bỏ cột này và đổi địa chỉ signal sang MR.
 
@@ -128,7 +128,7 @@ Các điểm tự quyết khi code (cần duyệt):
 - Khi đã liên kết:
   - Thanh trạng thái ở bảng Variables và IO Mapping: tên file, hãng, lần đồng bộ cuối, tình trạng lệch, nút Open in Excel / Sync now / Check / Unlink.
   - Sync from Excel đọc thẳng file liên kết (không hỏi file). Export ghi đè file liên kết sau khi xác nhận, dùng hãng đã lưu, sao lưu file cũ trước.
-  - Khoá sửa (chỉ xem): ô trong bảng biến thành chỉ đọc, ẩn nút + User Var / Import / Clear Data (Variables, IO Mapping) / Import CSV/Excel; Struct Data mở được để xem, không có Save; không tạo / xoá struct, signal, struct hệ thống, import struct. AI không được áp dụng đề xuất create-variable / clone-variable / create-structure. Các hàm sửa đều có chốt chặn (`wbEditLocked`), không chỉ ẩn nút.
+  - Khoá sửa (chỉ xem): ô trong bảng biến thành chỉ đọc, ẩn nút + User Var / Clear Data (Variables, IO Mapping) (nút Import CSV đã bỏ ở giai đoạn 5); Struct Data mở được để xem, không có Save; không tạo / xoá struct, signal, struct hệ thống, import struct. AI không được áp dụng đề xuất create-variable / clone-variable / create-structure. Các hàm sửa đều có chốt chặn (`wbEditLocked`), không chỉ ẩn nút.
   - App không tự tạo struct khi nạp project (`syncStructData` bỏ qua Cylinder / Unit Station / struct sinh từ excelVars).
   - Vẫn sửa được trong app: IO Mapping (nối IO với biến), diagram, unit, thư mục struct, PLC blocks; biến `ST_<Flow>` và biến Siemens block (không do Excel quản lý).
 - Theo dõi file: C# `VariableWorkbookWatcher` (FileSystemWatcher trên thư mục, lọc đúng tên file, gom sự kiện 0,8 s; Excel lưu qua file tạm + đổi tên nên bắt cả Created/Renamed). Thấy lưu và hash khác `fileHash` → toast + mở bảng khác biệt. Nếu không có gì để áp dụng và không có cảnh báo thì chỉ ghi nhận + toast, không mở hộp thoại. Lúc app tự ghi file (Export) thì bỏ qua sự kiện 3 s.
@@ -149,7 +149,15 @@ Các điểm tự quyết khi code (cần duyệt):
 - Import project (Replace) tạo project mới không có liên kết; liên kết không đi theo file project xuất ra.
 - Sao lưu nằm cạnh file Excel (không trong %APPDATA%), để người dùng tự thấy và mở.
 
+## Giai đoạn 5: đã làm (2026-12-04)
+- Bỏ hộp thoại import CSV (`showExcelImportModal`, file `excel-import-ui.ts`) và 3 nút mở nó: Tools > Import CSV/Excel, Variables > 📥 Import, IO Mapping > 📥 Import.
+- Bỏ nút Variables > ⬇ Export (`gvtExportVariablesCSV`): xuất CSV đúng định dạng import cũ; Export Excel thay thế.
+- Bỏ parser `parseUnitCSV`, `parseStructCSV`, `parsePrimitiveCSV`, `parsePhysicalIOCSV`, các hàm `build*CSVRows`, `structLeafPaths` và kiểu kết quả của chúng. Giữ `parseCSV`, `parseSiemensBlockCSV` (import Siemens block không đổi).
+- Xoá `docs/samples/csv-import` (mẫu CSV cũ).
+- Giữ: `unitConfig` (đọc project cũ, xem TD-007), `excelVars` (nơi Sync lưu biến), import Struct từ JSON (không phải CSV; bị khoá khi liên kết).
+- IO Mapping không còn nút nhập Physical IO riêng: Physical IO vào qua Sync from Excel (Tools hoặc bảng Variables).
+
 ## Ghi chú kỹ thuật (đã kiểm tra trong code 2026-12-02)
 - `MAX_DEPTH = 3` và `PRIMITIVE_TYPES` (12 kiểu ở trên) nằm ở `src/web/ts/core/struct-nesting.ts`, khớp sheet `_Lists`.
 - ClosedXML 0.104.2 đã có trong `src/SimaticML/SimaticML.csproj`; `GrafcetStudio.App` tham chiếu SimaticML nên dùng được ngay, không cần thêm package.
-- Import CSV hiện tại: `src/web/ts/editor/excel-import.ts` (giai đoạn 5 sẽ gỡ phần Struct Data / Variables / Physical IO / Unit Station, giữ `parseSiemensBlockCSV`).
+- `src/web/ts/editor/excel-import.ts` chỉ còn `parseCSV` và `parseSiemensBlockCSV` (import Siemens block); phần Struct Data / Variables / Physical IO / Unit Station đã gỡ ở giai đoạn 5.
