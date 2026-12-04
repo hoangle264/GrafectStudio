@@ -72,17 +72,16 @@ Thứ tự tải script phải bám đúng `src/index.html`. Thứ tự hiện t
 13. `js/editor/export.js`
 14. `js/editor/tables.js`
 15. `js/editor/vars.js`
-16. `js/editor/excel-import.js`
-17. `js/codegen/sequence.js`
-18. `js/codegen/templates-bundle.js`
-19. `js/codegen/unit-config.js`
-20. `js/codegen/template-manager.js`
-21. `js/codegen/runtime-metadata.js`
-22. `js/codegen/runtime-resolver.js`
-23. `js/codegen/runtime-planner.js`
-24. `js/codegen/output-binding-planner.js`
-25. `js/codegen/runtime-debug.js`
-26. `js/codegen/modal.js`
+16. `js/codegen/sequence.js`
+17. `js/codegen/templates-bundle.js`
+18. `js/codegen/unit-config.js`
+19. `js/codegen/template-manager.js`
+20. `js/codegen/runtime-metadata.js`
+21. `js/codegen/runtime-resolver.js`
+22. `js/codegen/runtime-planner.js`
+23. `js/codegen/output-binding-planner.js`
+24. `js/codegen/runtime-debug.js`
+25. `js/codegen/modal.js`
 
 Không được giả định load order kiểu `constants -> utils -> store`. Hãy bám đúng file HTML hiện có.
 
@@ -128,11 +127,6 @@ Không được giả định load order kiểu `constants -> utils -> store`. H
 - `src/js/editor/vars.js`
   - quản lý `VARIABLE TABLE` cho diagram-local vars
   - quản lý `GLOBAL VARIABLES` panel cho `project.excelVars` và `project.unitConfig`
-
-- `src/js/editor/excel-import.js`
-  - modal import CSV
-  - hỗ trợ import `Unit Station`, `Cylinder CSV`, `Struct Data`
-  - sync dữ liệu import vào `project.excelVars` và/hoặc `project.unitConfig`
 
 ### 4.3 Codegen
 
@@ -288,7 +282,6 @@ Struct Data, biến toàn cục và Physical IO lấy từ một file `.xlsx` (t
 - `Export to Excel` / `📗 Export Excel` → `showWorkbookExport()`: web dựng model, C# ghi file (`EXPORT_VARIABLE_WORKBOOK`).
 - Liên kết file (`workbook-link-ui.ts`): khoá sửa trong app, theo dõi file, sao lưu, phát hiện lệch.
 - Biến từ workbook lưu vào `project.excelVars`; `project.unitConfig` của project cũ vẫn đọc được, Apply chuyển chúng thành biến `Unit Station`.
-- `excel-import.ts` chỉ còn `parseCSV`.
 
 ### 9.2 Struct `Unit Station`
 
@@ -612,7 +605,7 @@ Legacy keys vẫn còn:
 
 ### 12.1 Nếu lỗi import / global vars
 
-- `src/js/editor/excel-import.js`
+- `src/web/ts/editor/workbook-sync.ts`
 - `src/js/editor/vars.js`
 - `src/js/core/store.js`
 

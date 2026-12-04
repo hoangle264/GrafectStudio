@@ -17,7 +17,7 @@ src/web/
 ```
 - Biên dịch: `npm run build` (tsc, `module: none`, đầu ra `src/web/js`). Không sửa tay file js sinh từ ts.
 - JS thuần còn lại (sửa trực tiếp): `canvas.js`, `events.js`, `elements.js`, `project.js`, `actions.js`, `context-menu.js`, `canvas-state.js`, `graph-utils.js` (một phần).
-- Mô hình TS ↔ JS: logic dữ liệu nằm ở `ts/*.ts` đăng ký qua `GrafcetStudioInterop.registerBridge(...)` (`store`, `vars`, `ioMapping`, `tree`, `tables`, `excelImport`, `codegenPayload`, `ai`); các file `*-ui` lo DOM.
+- Mô hình TS ↔ JS: logic dữ liệu nằm ở `ts/*.ts` đăng ký qua `GrafcetStudioInterop.registerBridge(...)` (`store`, `vars`, `ioMapping`, `tree`, `tables`, `codegenPayload`, `ai`); các file `*-ui` lo DOM.
 
 ## 3. Thứ tự nạp script (theo `index.html`)
 1. `core`: interop, utils, graph-utils, store-persistence
@@ -25,7 +25,7 @@ src/web/
 3. `ai/*`: contracts, sanitizer, context-builder, parser, mock-service, apply, bridge
 4. `editor`: ai-chat-ui, change-manager, actions, panels, canvas, context-menu, elements, events
 5. `editor`: tree, tree-ui, tree-devices-ui, tree-diagrams-ui, project, export
-6. `editor`: tables, tables-ui, vars, io-mapping, vars-ui, io-mapping-ui, excel-import, workbook-sync, workbook-sync-ui, workbook-link-ui
+6. `editor`: tables, tables-ui, vars, io-mapping, vars-ui, io-mapping-ui, workbook-sync, workbook-sync-ui, workbook-link-ui
 7. `codegen`: unit-config, payload, template-editor, modal, modal-selectors, modal-host
 
 Hàm gọi từ HTML (`onclick`...) phải còn trên `window`. Đổi thứ tự hoặc xóa global dễ gây lỗi âm thầm.
@@ -69,7 +69,6 @@ Tính trong `payload.ts` (`resolveStepAddress`), C# chỉ đọc.
 Struct Data, biến toàn cục và Physical IO lấy từ một file `.xlsx` (`docs/DESIGN_EXCEL_SOURCE_OF_TRUTH.md`). Import CSV cũ (Unit Station, Struct Data, Variables, Physical IO) đã bỏ (2026-12-04).
 - Sync / Export: `workbook-sync.ts` (so khác biệt, dựng model), `workbook-sync-ui.ts` (hộp thoại); đọc/ghi file ở C# `Workbook/VariableWorkbook*.cs` (ClosedXML).
 - Liên kết file, khoá sửa, theo dõi, sao lưu, phát hiện lệch: `workbook-link-ui.ts`, C# `VariableWorkbookFile.cs`.
-- `excel-import.ts` chỉ còn `parseCSV`.
 
 ## 9. AI
 Chat nằm ở tab "AI Preview" của panel phải. Luồng: `ai-chat-ui` → context-builder → `AI_REQUEST` → C# → stream về `receiveAiStreamEvent` → parser/validator → xem trước → Apply (`ai/apply.ts`). Apply chỉ chạy khi proposal đã `validated`, và chặn Apply lặp.

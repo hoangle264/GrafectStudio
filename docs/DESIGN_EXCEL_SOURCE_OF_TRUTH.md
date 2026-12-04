@@ -166,4 +166,4 @@ Các điểm tự quyết khi code (cần duyệt):
 ## Ghi chú kỹ thuật (đã kiểm tra trong code 2026-12-02)
 - `MAX_DEPTH = 3` và `PRIMITIVE_TYPES` (12 kiểu ở trên) nằm ở `src/web/ts/core/struct-nesting.ts`, khớp sheet `_Lists`.
 - ClosedXML 0.104.2 đã có trong `src/SimaticML/SimaticML.csproj`; `GrafcetStudio.App` tham chiếu SimaticML nên dùng được ngay, không cần thêm package.
-- `src/web/ts/editor/excel-import.ts` chỉ còn `parseCSV` (`parseSiemensBlockCSV` không còn ai gọi, đã gỡ cùng tính năng PLC Blocks); phần Struct Data / Variables / Physical IO / Unit Station đã gỡ ở giai đoạn 5.
+- `src/web/ts/editor/excel-import.ts` và bridge `excelImport` đã gỡ hẳn: phần Struct Data / Variables / Physical IO / Unit Station bỏ ở giai đoạn 5, `parseSiemensBlockCSV` bỏ cùng PLC Blocks, `parseCSV` không còn ai gọi.
