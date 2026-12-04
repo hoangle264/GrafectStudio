@@ -429,11 +429,6 @@ namespace GrafcetStudioProject {
     errors: string[];
   }
 
-  export interface ExcelImportResult {
-    ok: boolean;
-    message: string;
-    added: number;
-  }
   export interface PlcConfig {
     name?: string;
     deviceCode?: string | number;
