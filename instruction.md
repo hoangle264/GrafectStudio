@@ -3,7 +3,7 @@
 Nếu tài liệu này mâu thuẫn với code, tin code.
 
 ## 1. Vai trò phần web
-- Vẽ sơ đồ GRAFCET trên canvas SVG, quản lý project (Unit, Diagram, Struct Data, biến, IO Mapping, PLC Block).
+- Vẽ sơ đồ GRAFCET trên canvas SVG, quản lý project (Unit, Diagram, Struct Data, biến, IO Mapping).
 - Dựng payload gửi sang C# để sinh code. **Web không tự sinh code nữa**; `window.__ONLY_CSHARP_CODEGEN__ = true`.
 - Dữ liệu lưu bằng `localStorage` (`gf2-project`, `gf2-diag-<id>`).
 
@@ -42,7 +42,7 @@ Quy tắc:
 - `signalAddresses` khóa theo **tên signal** của Struct Data. Template phải dùng đúng tên, không tự đặt alias.
 - Struct Data đổi tên signal thì `tree.ts` tự đổi khóa trong biến liên quan.
 - Biến kiểu Struct Data có `signalAddresses`; kiểu nguyên thủy chỉ có `address`.
-- Biến gán vào PLC Block có `declarationMode = SymbolicBlock` và `blockId`.
+- `declarationMode = SymbolicBlock` chỉ còn dùng cho biến `ST_<Flow>` của shared flow struct (PLC Blocks đã bỏ).
 
 ## 5. Địa chỉ step
 Tính trong `payload.ts` (`resolveStepAddress`), C# chỉ đọc.

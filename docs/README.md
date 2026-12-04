@@ -4,7 +4,7 @@
 
 ## Tính năng chính
 - Vẽ sơ đồ trên canvas SVG: Step, Transition, nhánh song song (AND-split/join), Macro Step, action qualifier (N, S, R, P, L, D...).
-- Quản lý project: Unit, Diagram, Struct Data, biến toàn cục, IO Mapping, PLC Block (DB/UDT).
+- Quản lý project: Unit, Diagram, Struct Data, biến toàn cục, IO Mapping.
 - Struct Data, biến toàn cục và Physical IO lấy từ một file Excel (variable workbook): Sync, Export, liên kết file.
 - Sinh code (chạy ở C#):
   - **Keyence**: file mnemonic `.mnm` (Units, Error, System, Orchestrator, Devices), dùng template Handlebars.
