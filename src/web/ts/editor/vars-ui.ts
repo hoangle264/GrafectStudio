@@ -790,52 +790,6 @@ function gvtDeleteVar(source: string, key: string | number): void {
   }
 }
 
-
-function gvtSafeFileName(name: string): string {
-  return String(name || '').trim().replace(/[^a-zA-Z0-9_-]+/g, '_').replace(/^_+|_+$/g, '') || 'Project';
-}
-
-// Downloads one CSV per Struct Data type, plus one for unit stations, each in the layout Excel Import reads back.
-function gvtExportVariablesCSV(): void {
-  const parser = eiGetParserApi();
-  const devices = project.devices || [];
-  const byType = new Map<string, VuiProjectVariable[]>();
-  const units: VuiUnitConfig[] = [];
-  const primitives: VuiProjectVariable[] = [];
-  const flowSource = GrafcetStudioStoreHelpers.FLOW_STRUCT_VAR_SOURCE;
-  let skipped = 0;
-  gvtGetEntries().forEach(function(entry) {
-    if (entry.source === 'unit') { units.push(entry.data as VuiUnitConfig); return; }
-    const variable = entry.data as VuiProjectVariable;
-    const typeName = variable.format || variable.dataType || '';
-    if (variable.source !== flowSource && !variable.signalAddresses && variable.kind !== 'struct'
-        && !devices.some(function(device) { return device && device.name === typeName; })) {
-      primitives.push(variable);
-      return;
-    }
-    // Types outside Struct Data (e.g. the shared flow struct) have no import layout.
-    if (!devices.some(function(device) { return device && device.name === typeName; }) || !parser.structLeafPaths(typeName, devices).length) {
-      skipped++;
-      return;
-    }
-    if (!byType.has(typeName)) byType.set(typeName, []);
-    byType.get(typeName)!.push(variable);
-  });
-
-  const base = gvtSafeFileName(project.name);
-  const files: Array<[string, string[][]]> = [];
-  byType.forEach(function(variables, typeName) {
-    files.push([base + '_Struct_' + gvtSafeFileName(typeName) + '.csv', parser.buildStructCSVRows(variables, typeName, devices)]);
-  });
-  if (units.length) files.push([base + '_UnitStation.csv', parser.buildUnitCSVRows(units, gvtGetUnitAddr)]);
-  if (primitives.length) files.push([base + '_Variables.csv', parser.buildPrimitiveCSVRows(primitives)]);
-  if (!files.length) { toast('No variables to export'); return; }
-
-  files.forEach(function(file, index) { setTimeout(function() { downloadCSV(file[1], file[0]); }, index * 200); });
-  toast('Exporting ' + files.length + ' CSV file' + (files.length !== 1 ? 's' : '')
-    + (skipped ? ' · ' + skipped + ' variable' + (skipped !== 1 ? 's' : '') + ' without an import layout skipped' : ''));
-}
-
 // Deletes every variable and unit station. ST_<Flow> variables are kept: they belong to the shared flow struct.
 async function gvtClearAllVariables(): Promise<void> {
   if (wbEditLocked('Variables')) return;
