@@ -427,7 +427,6 @@ namespace GrafcetStudioStoreHelpers {
     syncStructData(context: StoreContext): boolean;
     syncFlowStructVariables(context: StoreContext): boolean;
     syncVariableSignalAddressesFromDeviceTypes(context: StoreContext): boolean;
-    normalizeIOMappingDirection(v: unknown): string;
     ensureProjectIOMapping(context: StoreContext): IOMapping;
     findNextAvailableBaseMr(context: StoreContext, unitId?: string | null, excludeDiagId?: string): string;
     ensureFlowAddressConfig(context: StoreContext, diag: DiagramMeta | null | undefined, assignUniqueBase: boolean): boolean;
@@ -442,7 +441,6 @@ namespace GrafcetStudioStoreHelpers {
     syncStructData,
     syncFlowStructVariables,
     syncVariableSignalAddressesFromDeviceTypes,
-    normalizeIOMappingDirection,
     ensureProjectIOMapping,
     findNextAvailableBaseMr,
     ensureFlowAddressConfig,
