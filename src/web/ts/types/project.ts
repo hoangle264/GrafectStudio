@@ -408,12 +408,6 @@ namespace GrafcetStudioProject {
     signalAddresses: Record<string, string>;
   }
 
-  export interface SiemensBlockCSVParseResult {
-    vars: ProjectVariable[];
-    blocks: PlcBlock[];
-    errors: string[];
-  }
-
   export interface PlcConfig {
     name?: string;
     deviceCode?: string | number;

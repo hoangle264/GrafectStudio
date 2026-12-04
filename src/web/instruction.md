@@ -288,7 +288,7 @@ Struct Data, biến toàn cục và Physical IO lấy từ một file `.xlsx` (t
 - `Export to Excel` / `📗 Export Excel` → `showWorkbookExport()`: web dựng model, C# ghi file (`EXPORT_VARIABLE_WORKBOOK`).
 - Liên kết file (`workbook-link-ui.ts`): khoá sửa trong app, theo dõi file, sao lưu, phát hiện lệch.
 - Biến từ workbook lưu vào `project.excelVars`; `project.unitConfig` của project cũ vẫn đọc được, Apply chuyển chúng thành biến `Unit Station`.
-- `excel-import.ts` chỉ còn `parseCSV` và `parseSiemensBlockCSV` cho import Siemens block.
+- `excel-import.ts` chỉ còn `parseCSV`.
 
 ### 9.2 Struct `Unit Station`
 

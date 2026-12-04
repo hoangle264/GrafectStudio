@@ -69,7 +69,7 @@ Tính trong `payload.ts` (`resolveStepAddress`), C# chỉ đọc.
 Struct Data, biến toàn cục và Physical IO lấy từ một file `.xlsx` (`docs/DESIGN_EXCEL_SOURCE_OF_TRUTH.md`). Import CSV cũ (Unit Station, Struct Data, Variables, Physical IO) đã bỏ (2026-12-04).
 - Sync / Export: `workbook-sync.ts` (so khác biệt, dựng model), `workbook-sync-ui.ts` (hộp thoại); đọc/ghi file ở C# `Workbook/VariableWorkbook*.cs` (ClosedXML).
 - Liên kết file, khoá sửa, theo dõi, sao lưu, phát hiện lệch: `workbook-link-ui.ts`, C# `VariableWorkbookFile.cs`.
-- `excel-import.ts` chỉ còn `parseCSV` và `parseSiemensBlockCSV` (import Siemens block).
+- `excel-import.ts` chỉ còn `parseCSV`.
 
 ## 9. AI
 Chat nằm ở tab "AI Preview" của panel phải. Luồng: `ai-chat-ui` → context-builder → `AI_REQUEST` → C# → stream về `receiveAiStreamEvent` → parser/validator → xem trước → Apply (`ai/apply.ts`). Apply chỉ chạy khi proposal đã `validated`, và chặn Apply lặp.
