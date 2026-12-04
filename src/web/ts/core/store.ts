@@ -375,7 +375,7 @@ namespace GrafcetStudioStoreHelpers {
     return changed;
   }
 
-  export function normalizeIOMappingDirection(v: unknown): string {
+  function normalizeIOMappingDirection(v: unknown): string {
     const raw = String(v || '').trim().toLowerCase();
     if (raw === 'input' || raw === 'in') return 'Input';
     if (raw === 'output' || raw === 'out' || raw === 'ouput') return 'Output';
