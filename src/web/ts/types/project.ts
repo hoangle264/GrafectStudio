@@ -403,29 +403,14 @@ namespace GrafcetStudioProject {
     [key: string]: unknown;
   }
 
-  export interface UnitCSVParseResult {
-    configs: UnitConfig[];
-    errors: string[];
-  }
-
   export interface SystemControlInfo {
     label: string;
     signalAddresses: Record<string, string>;
   }
 
-  export interface StructCSVParseResult {
-    vars: ProjectVariable[];
-    errors: string[];
-  }
-
   export interface SiemensBlockCSVParseResult {
     vars: ProjectVariable[];
     blocks: PlcBlock[];
-    errors: string[];
-  }
-
-  export interface PhysicalIOCSVParseResult {
-    physicalIOs: PhysicalIO[];
     errors: string[];
   }
 
