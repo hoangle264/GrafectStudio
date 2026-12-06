@@ -1,6 +1,7 @@
 # Excel làm nguồn dữ liệu gốc (source of truth) cho biến/struct
 
 Trạng thái: đã chốt thiết kế (2026-12-02). Giai đoạn 1, 2, 3 xong (2026-12-03), giai đoạn 4 và 5 xong (2026-12-04), branch `feat/excel-source-of-truth`. Định dạng file 2.0 (sheet riêng cho mỗi struct) từ 2026-12-03.
+Mở rộng 2026-12-05 (đọc + kiểm tra + lưu đồ đã code 2026-12-06): 3 sheet quan hệ flow — chi tiết ở [DESIGN_FLOW_RELATIONS.md](DESIGN_FLOW_RELATIONS.md).
 
 ## Vấn đề
 Đồng bộ biến, struct, IO giữa app và phần mềm PLC đang khó: app chỉ import từng CSV lẻ (Struct Data, Variables, Physical IO, Unit Station), dữ liệu dễ lệch.
@@ -27,6 +28,14 @@ Một file .xlsx là bản gốc cho Struct Data, bảng biến và IO Mapping. 
 - Bỏ các import CSV cũ (Struct Data, Variables, Physical IO, Unit Station) sau khi Excel chạy ổn.
 - Siemens block (parseSiemensBlockCSV, blocks/SymbolicBlock): ngoài phạm vi, không đưa vào Excel. Sau giai đoạn 5 đã bỏ hẳn tính năng PLC Blocks (xem mục "Sau giai đoạn 5").
 
+### Bổ sung 2026-12-05 — quan hệ flow
+- Thêm 3 sheet vào **cùng file này** (không làm file thứ hai, tránh lại bài toán đồng bộ): Flows, Relations, Cases.
+- **Chỉ dùng để thiết kế, không sinh code** (chốt 2026-12-06). App đọc, kiểm tra, hiện danh sách lỗi thiết kế và lưu đồ từng flow; không ghi biến nào, không cấm diagram ghi `*.Start` / `*.Interlock` / `*.Skip`.
+- Không cần sheet "Tín hiệu" riêng — tín hiệu ngoài vốn đã là biến thường.
+- 3 sheet này **không phụ thuộc hãng PLC**: xuất file cho hãng khác thì copy nguyên, chỉ cột địa chỉ đổi.
+- Không đưa cột tự tính vào Excel (Diễn giải, Logic, cột phụ) — app tự hiện khi cần.
+- Lỗi thiết kế ở Relations không chặn Sync. Flow là biến kiểu struct `Flow`. 3 sheet **không lưu vào project**: app đọc thẳng từ file mỗi lần mở Tools › Flow Relations, và Export to Excel chép nguyên 3 sheet từ file cũ khi ghi đè (file mới thì có 3 sheet trống kèm tiêu đề).
+
 ## Cấu trúc file
 | Sheet | Cột | Ghi chú |
 |---|---|---|
@@ -36,6 +45,9 @@ Một file .xlsx là bản gốc cho Struct Data, bảng biến và IO Mapping. 
 | Variables | Label, DataType, Address, Comment | Chỉ biến kiểu cơ bản, 1 dòng 1 biến. DataType có danh sách thả xuống |
 | *Tên struct* (vd `CylUnit`, `Unit Station`) | Label, Comment, rồi 1 cột / signal lá | Các biến có kiểu là struct đó, 1 dòng 1 biến. Tiêu đề cột = đường dẫn lá (`Valve.CoilA`), ô = địa chỉ. App nhận cột theo tên tiêu đề nên đổi thứ tự được. Rê chuột vào tiêu đề thấy kiểu + comment. Tab màu tím. Unit Station cũng là 1 sheet như vậy |
 | IOMapping | DeviceTag, PLCAddress, Direction, Description | Khoá DeviceTag. Direction: Input/Output. Không có cột mapping, nối IO với biến làm trong app |
+| Flows *(2026-12-05)* | FlowCode, Name, Task, Comment, Diagram, Group | 1 flow = 1 diagram Macro. FlowCode + Diagram được Sync (`project.flowLinks`): diagram Word / Numeric lấy địa chỉ bước từ biến flow (DESIGN_FLOW_STRUCT.md) |
+| Relations *(2026-12-05, chưa code)* | Case, Source, Signal, OnOff, Targets, Var, Comment | Targets cho nhiều đích (`T1,T2,T3,T4`). Var chỉ Start/Interlock/Skip. Case = nhóm OR, Case trống = Bình thường |
+| Cases *(2026-12-05, chưa code)* | Case, When, Required | Các trường hợp cần xử lý (edge case) |
 | _Lists | (ẩn) | Danh sách thả xuống |
 
 ## Quy tắc kiểm tra khi đọc
@@ -45,6 +57,8 @@ Một file .xlsx là bản gốc cho Struct Data, bảng biến và IO Mapping. 
 4. Tiêu đề cột ở sheet struct là đường dẫn signal lá của struct đó; thiếu cột hoặc ô trống = địa chỉ trống (giống import CSV hiện nay). Label không trùng giữa Variables và mọi sheet struct.
 5. Struct lồng (vd `Cyl` trong Gripper) không có cột riêng; chỉ lá có địa chỉ. Variables chỉ chứa biến kiểu cơ bản.
 6. Một địa chỉ PLC không dùng hai lần trong cả workbook (Variables, sheet struct và IOMapping tính chung).
+7. *(2026-12-05, chưa code)* Source / Targets ở Relations chỉ được là FlowCode có trong Flows, hoặc `Ngoài`. Tên macro ở đây = lỗi.
+8. *(2026-12-05, chưa code)* Các kiểm tra thiết kế của Relations (vòng chờ, điều kiện mâu thuẫn, trường hợp chưa khai…): xem DESIGN_FLOW_RELATIONS.md. Không chặn Sync.
 
 Đổi 2026-12-03 (người dùng chốt: "chỉ cảnh báo, vẫn cho phép import"): các quy tắc trên chỉ **cảnh báo** theo sheet + dòng, Sync vẫn chạy. Mỗi cảnh báo nói dòng đó được đọc thế nào (giữ nguyên như ghi / đọc theo mặc định / bỏ dòng). Chỉ **chặn** (không nhập gì) khi không đọc nổi file: thiếu sheet, sai tiêu đề cột (ở sheet struct là cột A/B: Label, Comment), FormatVersion khác số chính, struct lồng vòng (kể cả tự chứa chính nó), file không mở được.
 
@@ -58,7 +72,7 @@ Một file .xlsx là bản gốc cho Struct Data, bảng biến và IO Mapping. 
 - Không đọc định dạng 1.0 (chỉ có file thử, xuất lại là xong). File mẫu đã sinh lại bằng writer, thêm biến `CY_Lift` để sheet CylUnit có 2 dòng.
 
 ## Luồng làm việc
-- Đọc: chọn file → C# (host) đọc → mô hình chung → kiểm tra → bảng khác biệt (Struct / Biến / IO; thêm / sửa / xoá) → chọn → Apply.
+- Đọc: chọn file → C# (host) đọc → mô hình chung → kiểm tra → bảng khác biệt (Struct / Biến / IO; thêm / sửa / xoá; sau này thêm Flow / Quan hệ / Trường hợp) → chọn → Apply.
 - Mở Excel: project lưu đường dẫn file; nút "Mở Excel"; FileSystemWatcher thấy file được lưu → báo và mở bảng khác biệt.
 - Xuất: nút "Xuất Excel" tạo file đầy đủ (validation, tô đỏ, group, StructView).
 - Sao lưu: mỗi lần Apply tự lưu 1 bản có ngày giờ vào thư mục backup, giữ ~10 bản.
@@ -70,6 +84,8 @@ Một file .xlsx là bản gốc cho Struct Data, bảng biến và IO Mapping. 
 3. Xuất Excel từ app.
 4. Liên kết file: mở Excel, theo dõi file, sao lưu, phát hiện lệch; khoá sửa bảng trong app.
 5. Bỏ import CSV cũ (Struct Data, Variables, Physical IO, Unit Station) và nút tương ứng; giữ nguyên import Siemens block.
+
+3 sheet quan hệ flow đi theo giai đoạn riêng, xem DESIGN_FLOW_RELATIONS.md. Giai đoạn 1 ở đó (đọc + kiểm tra + danh sách lỗi) dùng chung reader (`VariableWorkbookReader`) và bảng khác biệt (`workbook-sync.ts`) đã làm ở đây.
 
 ## File mẫu
 [samples/excel/GrafcetStudio_Variables_Template.xlsx](samples/excel/GrafcetStudio_Variables_Template.xlsx) (tạo trong chat 2026-12-02), ví dụ struct theo bộ mẫu CSV cũ (Valve, LimitSw, CylUnit, Gripper; `samples/csv-import` đã xoá ở giai đoạn 5). Có sẵn: validation thả xuống (VarType, Direction từ `_Lists`), tô đỏ ô trùng/sai kiểu, mỗi struct có biến thì có sheet riêng (định dạng 2.0, sinh lại bằng writer 2026-12-03; bản đầu dùng dòng con group trong Variables). Ô địa chỉ tô đỏ khi trùng ở bất kỳ đâu trong workbook. Ví dụ: signal dùng MR100–MR115, IO thật dùng R000–R005 / R500–R502. Có ví dụ struct `Unit Station` (11 signal như app) và biến `UNIT_Main` (MR3000–MR3008, @MR3100, @MR3300).
@@ -103,7 +119,7 @@ Các điểm tự quyết khi code (cần duyệt):
 - Apply chạy thử trên bản sao trước. Nếu chọn dở dang làm struct bị trỏ tới mà không còn (từ struct khác, từ biến, hoặc từ biến local của diagram) thì không áp dụng gì và báo lý do. Apply có Undo như các thao tác xoá khác.
 
 Các điểm tự quyết khi code (cần duyệt):
-- Biến do Excel quản lý = mọi biến toàn cục trong `variables.imported`, `variables.user`, `excelVars` và `unitConfig`, trừ biến `declarationMode: 'SymbolicBlock'` (`ST_<Flow>` của shared flow struct, `source: 'flowStruct'`; trước đây gồm cả biến gán vào PLC Block, nay đã bỏ); loại này không bao giờ bị sửa hay xoá.
+- Biến do Excel quản lý = mọi biến toàn cục trong `variables.imported`, `variables.user`, `excelVars` và `unitConfig`, trừ biến `declarationMode: 'SymbolicBlock'` (trước đây là `ST_<Flow>` của shared flow struct và biến gán vào PLC Block; cả hai đã bỏ, xem DESIGN_FLOW_STRUCT.md); loại này không bao giờ bị sửa hay xoá.
 - Biến sửa thì giữ nguyên `id` và chỗ đang nằm; biến mới vào `variables.imported` với `source: 'excel'`. Bản cũ ở `excelVars` hoặc `unitConfig` được chuyển thành biến trong `variables.imported`; nhãn bị trùng ở nhiều chỗ thì gộp lại còn một.
 - Struct sửa giữ `id`, nhóm (category) và thư mục; struct mới vào nhóm `cat-other`. Member kiểu struct được ghim lại bằng `nestedTypeId` như hộp thoại Struct Data.
 - Kiểu cơ bản so không phân biệt hoa thường (dữ liệu cũ có `BOOL`), tên struct so chính xác.
@@ -130,7 +146,7 @@ Các điểm tự quyết khi code (cần duyệt):
   - Sync from Excel đọc thẳng file liên kết (không hỏi file). Export ghi đè file liên kết sau khi xác nhận, dùng hãng đã lưu, sao lưu file cũ trước.
   - Khoá sửa (chỉ xem): ô trong bảng biến thành chỉ đọc, ẩn nút + User Var / Clear Data (Variables, IO Mapping) (nút Import CSV đã bỏ ở giai đoạn 5); Struct Data mở được để xem, không có Save; không tạo / xoá struct, signal, struct hệ thống, import struct. AI không được áp dụng đề xuất create-variable / clone-variable / create-structure. Các hàm sửa đều có chốt chặn (`wbEditLocked`), không chỉ ẩn nút.
   - App không tự tạo struct khi nạp project (`syncStructData` bỏ qua Cylinder / Unit Station / struct sinh từ excelVars).
-  - Vẫn sửa được trong app: IO Mapping (nối IO với biến), diagram, unit, thư mục struct; biến `ST_<Flow>` (không do Excel quản lý). PLC blocks đã bỏ sau giai đoạn 5.
+  - Vẫn sửa được trong app: IO Mapping (nối IO với biến), diagram, unit, thư mục struct. PLC blocks đã bỏ sau giai đoạn 5; biến `ST_<Flow>` đã bỏ 2026-12-06 (biến flow nay ở sheet struct `Flow`).
 - Theo dõi file: C# `VariableWorkbookWatcher` (FileSystemWatcher trên thư mục, lọc đúng tên file, gom sự kiện 0,8 s; Excel lưu qua file tạm + đổi tên nên bắt cả Created/Renamed). Thấy lưu và hash khác `fileHash` → toast + mở bảng khác biệt. Nếu không có gì để áp dụng và không có cảnh báo thì chỉ ghi nhận + toast, không mở hộp thoại. Lúc app tự ghi file (Export) thì bỏ qua sự kiện 3 s.
 - Sao lưu: mỗi lần Apply từ file liên kết, và trước mỗi lần Export ghi đè file có sẵn, C# chép file vào thư mục `<tên file>_backup` cạnh file, tên `<tên>_yyyyMMdd-HHmmss.xlsx`, giữ 10 bản mới nhất.
 - Phát hiện lệch khi mở app (`wbOnProjectLoaded` sau `init`), hoặc bấm Check: so hash file và fingerprint project với lần đồng bộ cuối.
@@ -160,7 +176,7 @@ Các điểm tự quyết khi code (cần duyệt):
 ## Sau giai đoạn 5: bỏ PLC Blocks (2026-12-04)
 - Lý do: gán biến vào block đổi biến sang `SymbolicBlock`, làm biến ra khỏi quyền quản lý của file Excel.
 - Bỏ nút Variables > PLC Blocks, hộp thoại PLC Block Manager, `parseSiemensBlockCSV`, `project.blocks`, `blockId` của biến, kiểu `PlcBlock` (TS và C#) và phần sinh DB/UDT theo block trong `SiemensDbUdtGenerator`.
-- `siemens-db` vẫn sinh UDT shared flow struct và DB `ST_<Flow>`; biến `ST_<Flow>` vẫn là `SymbolicBlock`.
+- ~~`siemens-db` vẫn sinh UDT shared flow struct và DB `ST_<Flow>`~~: đã bỏ 2026-12-06 cùng shared flow struct (DESIGN_FLOW_STRUCT.md).
 - Project cũ: `migrateRemovedPlcBlocks` (store.ts) chạy khi nạp, xoá `project.blocks`, xoá `blockId` và trả biến từng gán block về `AddressMapped`. Test: `tests/web/plc-blocks-migration.test.js`.
 
 ## Ghi chú kỹ thuật (đã kiểm tra trong code 2026-12-02)

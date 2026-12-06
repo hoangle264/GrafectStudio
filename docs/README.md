@@ -9,7 +9,6 @@
 - Sinh code (chạy ở C#):
   - **Keyence**: file mnemonic `.mnm` (Units, Error, System, Orchestrator, Devices), dùng template Handlebars.
   - **Siemens LAD**: XML SimaticML cho FC, từ template `.hbs` dạng text.
-  - **Siemens DB/UDT**: XML cho UDT, DB (shared flow struct và block).
   - **ABB RAPID**: AI sinh snippet, qua linter, ghép vào skeleton thành `.mod`. Bắt buộc có AI thật.
 - Đẩy XML vào TIA Portal qua Openness bridge (V19). Luôn có đường import thủ công.
 - Trợ lý AI (Gemini): đề xuất biến, struct, IO mapping, flow. Luôn xem trước rồi mới Apply.

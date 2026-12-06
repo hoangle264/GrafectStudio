@@ -6,7 +6,7 @@
 // On load it compares the file and the project with the last sync (content hashes) and says which side moved.
 
 interface WbFileMessage {
-  action: 'status' | 'changed' | 'backup' | 'error';
+  action: 'status' | 'changed' | 'backup' | 'error' | 'flowStepMembers' | 'flowsAdded';
   requestId: string;
   path: string;
   exists: boolean;
@@ -134,7 +134,18 @@ function receiveVariableWorkbookFile(message: WbFileMessage): void {
       return;
     case 'backup':
       return;
+    case 'flowStepMembers':
+      wsOnFlowStepMembersAdded(message);
+      return;
+    case 'flowsAdded':
+      wsOnFlowsAdded(message);
+      return;
     case 'error':
+      if (wsState && wsState.adding && message.requestId === wsState.adding) {
+        // A Sync "Add to Excel" was refused (file open in Excel, changed since read): let it be tried again.
+        wsState.adding = undefined;
+        wsRenderDiff();
+      }
       notifyError('Excel workbook: ' + (message.error || 'unknown error') + (message.path ? ' (' + wsFileName(message.path) + ')' : ''));
       return;
   }
@@ -218,6 +229,8 @@ async function wbHandleStatus(message: WbFileMessage): Promise<void> {
 function wbHandleChanged(message: WbFileMessage): void {
   const link = wbLink();
   if (!link || !GrafcetStudioWorkbookSync.samePath(link.path, message.path)) return;
+  // The flow relations view reads the file itself, so it refreshes on any save.
+  if (message.exists && typeof frOnWorkbookChanged === 'function') frOnWorkbookChanged(message.path, message.hash);
   if (!message.exists || !message.hash || message.hash === link.fileHash) return;
   wbDrift = 'file-changed';
   wbRefreshUi();

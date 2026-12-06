@@ -18,18 +18,13 @@ namespace GrafcetStudioProject {
   export type DeclarationMode = 'AddressMapped' | 'SymbolicBlock' | string;
   export type ActionQualifier = 'N' | 'S' | 'R' | 'P' | 'P0' | 'L' | 'D' | 'SD' | 'DS' | 'SL';
 
-  export interface SharedFlowStructMember {
-    id: string;
-    name: string;
-    type: string;
-    comment?: string;
-    defaultValue?: string;
-  }
-
-  export interface SharedFlowStructSchema {
-    enabled: boolean;
-    structTypeName: string;
-    members: SharedFlowStructMember[];
+  /**
+   * A Flows row of the linked workbook: variable `code` (of struct Flow) drives the diagram named `diagram`.
+   * Word / Numeric step addresses come from that variable (docs/DESIGN_FLOW_STRUCT.md).
+   */
+  export interface FlowLink {
+    code: string;
+    diagram: string;
   }
 
   export interface Project {
@@ -45,7 +40,8 @@ namespace GrafcetStudioProject {
     ioMapping: IOMapping;
     plcConfig?: PlcConfig;
     plcName?: string;
-    sharedFlowStruct?: SharedFlowStructSchema;
+    /** From the workbook's Flows sheet on Sync; empty when no workbook is linked. */
+    flowLinks?: FlowLink[];
     structFolders?: StructFolder[];  // one level under Structure > User; tree grouping only, never read by code generation
     /** Set once the project is linked to a variable workbook: structs, variables and physical IO are then edited in Excel. */
     workbookLink?: WorkbookLink;
@@ -254,8 +250,7 @@ namespace GrafcetStudioProject {
     steps: Step[];
     transitions: Transition[];
     macroPortVariable?: DeviceVariable | null;
-    structInstanceName?: string;
-    structTypeName?: string;
+    /** The flow variable (struct Flow) the Flows sheet links to this diagram, if any. */
     flowVariable?: DeviceVariable | null;
     [key: string]: unknown;
   }
@@ -309,7 +304,6 @@ namespace GrafcetStudioProject {
     templateProfile: string;
     /** Siemens only: SimaticML version (19, 20). Omitted = template TIA_VERSION. */
     tiaVersion?: number;
-    sharedFlowStruct?: SharedFlowStructSchema;
     ioMapping?: IOMapping;
     unitConfig?: Record<string, UnitConfig>;
     system?: SystemControlInfo;

@@ -219,7 +219,6 @@ public class FileService : IFileService
     {
         "keyence" => (".mnm", "KV Mnemonic|*.mnm"),
         "siemens-lad" => (".xml", "Siemens LAD XML|*.xml"),
-        "siemens-db" => (".xml", "Siemens DB/UDT XML|*.xml"),
         _ => (".txt", "Text File|*.txt")
     };
 

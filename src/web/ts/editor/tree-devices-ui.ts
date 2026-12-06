@@ -72,8 +72,6 @@ const SYSTEM_STRUCT_HINTS: Record<string, string> = {
   'MacroPort': 'MacroStep interface port. The variable name must match the MacroStep diagram name.',
   'SystemControl': 'System-level control, kept separate. Not counted as a device.'
 };
-const FLOW_STRUCT_HINT = 'Shared struct for every flow. Creates ST_<FlowName> automatically.';
-
 // Collapsible "System" / "User" groups; open state is a per-viewer UI preference.
 function devGroupOpen(key: string): boolean {
   return localStorage.getItem('gf2-struct-group-open-' + key) !== '0';
@@ -109,12 +107,11 @@ function renderDevicesList(container?: HTMLElement | null): void {
   container.innerHTML = '';
   const devs = project.devices||[];
 
-  const system = makeDevGroup(container, 'System', 'system', Object.keys(SYSTEM_STRUCT_HINTS).length + 1);
+  const system = makeDevGroup(container, 'System', 'system', Object.keys(SYSTEM_STRUCT_HINTS).length);
   Object.keys(SYSTEM_STRUCT_HINTS).forEach(name => {
     const dev = devs.find(d => d.name === name);
     system.body.appendChild(dev ? makeDevTypeRow(dev, SYSTEM_STRUCT_HINTS[name]) : makeMissingSystemStructRow(name));
   });
-  system.body.appendChild(makeFlowStructRow());
 
   const userDevs = devs.filter(d => !treeGetApi().isSystemStruct(d.name));
   const user = makeDevGroup(container, 'User', 'user', userDevs.length);
@@ -296,27 +293,6 @@ function createSystemStruct(name: string): void {
   saveProject(); renderTree();
   if (typeof openStructTab === 'function') openStructTab(result.value.id);
   toast('Struct Data: ' + name);
-}
-
-function makeFlowStructRow(): HTMLElement {
-  const schema = GrafcetStudioFlowStruct.getSharedFlowStruct(project);
-  const head = document.createElement('div');
-  head.className = 'tree-dev-type-head' + (schema.enabled === false ? ' is-missing' : '');
-  head.title = FLOW_STRUCT_HINT + (schema.enabled === false ? '\nDisabled.' : '');
-  head.innerHTML = `
-    <span class="tree-dev-toggle"></span>
-    <span class="tree-dev-dot"></span>
-    <span class="tree-dev-type-name">${esc2(schema.structTypeName || 'UDT_FlowData')}</span>
-    <span class="tree-dev-type-tag is-system">System</span>
-    <span class="tree-dev-type-meta">${schema.enabled === false ? 'off' : schema.members.length + ' mem'}</span>`;
-  head.addEventListener('click', () => {
-    GrafcetStudioFlowStruct.renderSharedFlowStructModal(project, () => {
-      syncFlowStructVariables();
-      saveProject(); renderTree();
-      if (typeof renderGlobalVarTable === 'function') renderGlobalVarTable();
-    });
-  });
-  return head;
 }
 
 function makeDevTypeRow(dev: DevDeviceType, systemHint?: string): HTMLElement {

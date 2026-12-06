@@ -54,7 +54,7 @@ public class VariableWorkbookWriterTests
         using var workbook = VariableWorkbookWriter.Build(Template());
 
         Assert.Equal(
-            new[] { "README", "Meta", "StructData", "StructView", "Variables", "Gripper", "CylUnit", "Motor", "Unit Station", "IOMapping", "_Lists" },
+            new[] { "README", "Meta", "StructData", "StructView", "Variables", "Gripper", "CylUnit", "Motor", "Unit Station", "IOMapping", "Flows", "Relations", "Cases", "_Lists" },
             workbook.Worksheets.Select(s => s.Name));
         Assert.Equal(XLWorksheetVisibility.Hidden, workbook.Worksheet("_Lists").Visibility);
         Assert.True(workbook.Worksheet("StructData").DataValidations.Any());

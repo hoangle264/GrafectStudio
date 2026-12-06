@@ -64,7 +64,6 @@ function project() {
         { id: 'v2', label: 'G_Auto', format: 'Bool', dataType: 'Bool', kind: 'primitive', address: 'MR2000', comment: 'auto' },
       ],
       user: [
-        { id: 'f1', label: 'ST_Main', format: 'UDT_FlowData', source: 'flowStruct', signalAddresses: {} },
         { id: 'b1', label: 'DB_Data', format: 'Int', declarationMode: 'SymbolicBlock' },
       ],
     },
@@ -98,9 +97,9 @@ const brief = list => list.map(r => r.kind + ' ' + r.id).join(', ');
 
 run('matching project has no rows', () => brief(rows(project(), workbook())), 'OK ');
 
-run('flow-struct and Siemens block variables are never touched', () => {
+run('SymbolicBlock variables are never touched', () => {
   const r = rows(project(), workbook());
-  return r.some(x => x.name === 'ST_Main' || x.name === 'DB_Data');
+  return r.some(x => x.name === 'DB_Data');
 }, 'OK false');
 
 run('empty project: everything is added', () => {
@@ -199,7 +198,7 @@ run('removed variable: kept variables and ids stay, its mappings are cleared', (
   applyAll(p, wb);
   return p.variables.imported.map(v => v.id).join(',') + ' | ' + p.variables.user.length + ' | '
     + p.ioMapping.entries.map(e => e.status + ':' + e.appVariable).join(',');
-}, 'OK v2 | 2 | unmatched:,unmatched:');
+}, 'OK v2 | 1 | unmatched:,unmatched:');
 
 run('removed signal path clears only that mapping', () => {
   const p = project(), wb = workbook();
@@ -355,10 +354,20 @@ run('link helpers: getLink, makeLink, samePath', () => {
   return [none, link.platform, link.syncedAt, S.samePath('c:\\work\\LINE.xlsx', link.path), S.samePath('', ''), S.getLink({ workbookLink: { path: '' } })].join('|');
 }, 'OK |Keyence|2026-12-04T00:00:00.000Z|true|false|');
 
-run('workbook-managed variables exclude flow-struct and Siemens block variables', () => {
+run('workbook-managed variables exclude SymbolicBlock variables', () => {
   return [
     S.isManagedVariable({ label: 'A', format: 'Bool' }),
-    S.isManagedVariable({ label: 'ST_Main', source: 'flowStruct' }),
     S.isManagedVariable({ label: 'DB1', declarationMode: 'SymbolicBlock' })
   ].join(',');
-}, 'OK true,false,false');
+}, 'OK true,false');
+
+run('flow links: Sync shows the Flows sheet links as one row and Apply stores them', () => {
+  const p = project(), wb = workbook();
+  wb.flowLinks = [{ code: 'TransferShaft', diagram: 'TransferShaft', row: 2 }, { code: 'FL2', diagram: 'Station 2', row: 3 }];
+  const first = rows(p, wb).filter(r => r.section === 'flow');
+  applyAll(p, wb);
+  const again = rows(p, wb).filter(r => r.section === 'flow').length;
+  wb.flowLinks = [{ code: 'FL2', diagram: 'Station 3', row: 2 }];
+  const changed = rows(p, wb).filter(r => r.section === 'flow')[0];
+  return [first.map(r => r.kind + ' ' + r.id + ' ' + r.details.join(';')).join(), JSON.stringify(p.flowLinks), again, changed.kind + ' ' + changed.details.join(';')].join(' | ');
+}, 'OK add flow:links + TransferShaft;+ FL2 → Station 2 | [{"code":"TransferShaft","diagram":"TransferShaft"},{"code":"FL2","diagram":"Station 2"}] | 0 | change ~ FL2 → Station 2  ⇒  FL2 → Station 3;− TransferShaft');

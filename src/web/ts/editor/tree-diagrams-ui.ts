@@ -294,8 +294,6 @@ function openDiagPropsPanel(id: string): void {
   dpSetAddressMode(d.addressMode||'bool');
   dpSetBoolAddressMode(d.boolAddressMode||'linear');
   (document.getElementById('dp-base-mr') as HTMLInputElement).value = String(d.baseMr || 'MR100');
-  (document.getElementById('dp-active-word') as HTMLInputElement).value = d.activeWordTag || d.activeWord || 'DM0';
-  (document.getElementById('dp-complete-word') as HTMLInputElement).value = d.completeWordTag || d.completeWord || 'DM100';
   dpUpdateAddressFields();
   (document.getElementById('dp-show-step-addr') as HTMLInputElement).checked = !d.hideStepAddress;
   (document.getElementById('dp-action-display') as HTMLSelectElement).value = String(d.actionDisplay || 'packed');
@@ -369,21 +367,39 @@ function dpUpdateAddressFields(): void {
   if (hint) hint.style.display = mode === 'numeric' ? '' : 'none';
   const activeLabel = document.getElementById('dp-active-word-label');
   if (activeLabel) activeLabel.textContent = mode === 'numeric' ? 'Step register' : 'Active word';
+  // Word / Numeric keep their step state in the flow variable (docs/DESIGN_FLOW_STRUCT.md): shown, not typed.
+  const flowVar = dpFlowVariable();
+  const api = cgGetPayloadApi();
+  const ref = api ? api.flowVariable(project, { id: '', name: dpDiagramName() } as TdDiagramMeta) : null;
+  // A member mapped to an address or label on the Flow sheet is used as it is (st_alg.SqIn.StepIN).
+  const member = (name: string) => ref && api ? api.flowMemberTag(ref, name) : '';
+  const set = (id: string, value: string) => { const input = document.getElementById(id) as HTMLInputElement | null; if (input) input.value = value; };
+  set('dp-flow-var', flowVar || '(none)');
+  set('dp-active-word', member(mode === 'numeric' ? 'StepNo' : 'ActiveWord'));
+  set('dp-complete-word', member('CompleteWord'));
+  const missing = document.getElementById('dp-flow-var-hint');
+  if (missing) missing.style.display = isWord && !flowVar ? '' : 'none';
+}
+/** Flow variable of the diagram being edited, looked up by the name typed in the panel. */
+function dpFlowVariable(): string {
+  const api = cgGetPayloadApi();
+  return api ? api.flowVariableName(project, { id: '', name: dpDiagramName() } as TdDiagramMeta) : '';
+}
+function dpDiagramName(): string {
+  return ((document.getElementById('dp-name') as HTMLInputElement | null)?.value || '').trim();
 }
 function dpReadAddressConfig(): TdAddressConfig {
   const mode = dpGetCurrentAddressMode();
   const baseMr = ((document.getElementById('dp-base-mr') as HTMLInputElement | null)?.value || 'MR100').trim() || 'MR100';
-  const activeWordInput = ((document.getElementById('dp-active-word') as HTMLInputElement | null)?.value || 'DM0').trim() || 'DM0';
-  const completeWordInput = ((document.getElementById('dp-complete-word') as HTMLInputElement | null)?.value || 'DM100').trim() || 'DM100';
-  const wordAddressRe = /^[A-Za-z]+\d+$/;
+  // Word / Numeric addresses come from the flow variable; the old typed fields are cleared.
   return {
     addressMode: mode,
     boolAddressMode: dpGetCurrentBoolAddressMode(),
     baseMr,
-    activeWord: wordAddressRe.test(activeWordInput) ? activeWordInput : 'DM0',
-    completeWord: wordAddressRe.test(completeWordInput) ? completeWordInput : 'DM100',
-    activeWordTag: wordAddressRe.test(activeWordInput) ? '' : activeWordInput,
-    completeWordTag: wordAddressRe.test(completeWordInput) ? '' : completeWordInput
+    activeWord: '',
+    completeWord: '',
+    activeWordTag: '',
+    completeWordTag: ''
   };
 }
 function dpValidateAddressConfig(config: TdAddressConfig): boolean {
@@ -394,17 +410,9 @@ function dpValidateAddressConfig(config: TdAddressConfig): boolean {
       return false;
     }
   }
-  if (config.addressMode === 'numeric' && !String(config.activeWordTag || config.activeWord || '').trim()) {
-    toast('Warning: Enter the step register in Active word, for example DM0 or StepNo');
-    return false;
-  }
-  if (config.addressMode === 'word') {
-    const hasActive = !!String(config.activeWordTag || config.activeWord || '').trim();
-    const hasComplete = !!String(config.completeWordTag || config.completeWord || '').trim();
-    if (!hasActive || !hasComplete) {
-      toast('Warning: Enter an active and complete word source, for example DM0 or StepWord');
-      return false;
-    }
+  // Saved anyway: the link is made in Excel, and code generation reports it until then.
+  if ((config.addressMode === 'word' || config.addressMode === 'numeric') && !dpFlowVariable()) {
+    toast('Warning: this diagram has no flow variable yet. Add it to the Flows sheet in Excel, then Sync.', { kind: 'warn' });
   }
   return true;
 }
@@ -461,6 +469,7 @@ function dpLiveUpdate(): void {
   const mode = dpGetCurrentMode();
   dpUpdateBadge(mode);
   dpUpdateOrchestratorUi();
+  dpUpdateAddressFields();   // the flow variable follows the name being typed
   // Build preview
   const machine = (document.getElementById('dp-machine') as HTMLInputElement).value||'Machine';
   const unitSel = document.getElementById('dp-unit') as HTMLSelectElement;
@@ -481,8 +490,8 @@ function dpUpdateCodePreview(d: TdDiagramMeta | TdCodePreviewSource): void {
     ['unit',    unit],
     ['mode',    d.mode||'Auto'],
     ['type',    d.diagramType||'Macro'],
-    ['address', d.addressMode === 'word'
-      ? `${d.activeWordTag || d.activeWord || 'DM0'} / ${d.completeWordTag || d.completeWord || 'DM100'}`
+    ['address', d.addressMode === 'word' || d.addressMode === 'numeric'
+      ? (dpFlowVariable() || 'no flow variable')
       : `${d.baseMr || 'MR100'} (${d.boolAddressMode||'linear'})`],
     ['name',    d.name||'GRAFCET'],
   ].map(([k,v])=>`<span class="k">${k}</span>: <span class="v">${esc(v as string)}</span>`).join('\n');

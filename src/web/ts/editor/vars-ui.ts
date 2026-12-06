@@ -153,14 +153,9 @@ function getVars(): VuiProjectVariable[] {
 // Struct / Device names offered in the Type column; computed once per table render.
 function gvtTypeStructOptions(): string[] {
   const structDevices = (project.devices || []).map(function(d) { return d.name; });
-  const structOptions = structDevices.length
+  return structDevices.length
     ? structDevices
     : ['Cylinder', 'Unit Station', 'Struct Data'];
-  const flowStructType = project.sharedFlowStruct && project.sharedFlowStruct.enabled !== false
-    ? (project.sharedFlowStruct.structTypeName || 'UDT_FlowData')
-    : '';
-  if (flowStructType && !structOptions.includes(flowStructType)) structOptions.push(flowStructType);
-  return structOptions;
 }
 
 // <select> HTML for the Type column (primitive + struct/device). Changes are handled in gvtBindTableEvents.
@@ -203,8 +198,6 @@ function renderGlobalVarTable(): void {
   const tbody = document.getElementById('gvt-tbody');
   if(!tbody) return;
   gvtBindTableEvents(tbody);
-  // Diagrams can be added/renamed anywhere, so bring ST_<FlowName> variables up to date before showing them.
-  if (typeof syncFlowStructVariables === 'function' && syncFlowStructVariables()) saveProject();
   const entries = gvtGetEntries();
   const filter = ((document.getElementById('gvt-search') as HTMLInputElement | null)?.value||'').toLowerCase();
   const filtered = entries.filter(v=>
@@ -633,23 +626,20 @@ function gvtDeleteVar(source: string, key: string | number): void {
   }
 }
 
-// Deletes every variable and unit station. ST_<Flow> variables are kept: they belong to the shared flow struct.
+// Deletes every variable and unit station.
 async function gvtClearAllVariables(): Promise<void> {
   if (wbEditLocked('Variables')) return;
-  const flowSource = GrafcetStudioStoreHelpers.FLOW_STRUCT_VAR_SOURCE;
   const vars = ensureProjectVariables();
-  const varCount = vars.imported.length
-    + vars.user.filter(function(v) { return !v || v.source !== flowSource; }).length
-    + (project.excelVars || []).length;
+  const varCount = vars.imported.length + vars.user.length + (project.excelVars || []).length;
   const unitCount = Object.keys(project.unitConfig || {}).length;
   if (!varCount && !unitCount) { toast('No variable data to clear'); return; }
   const message = 'Delete all ' + varCount + ' variable' + (varCount !== 1 ? 's' : '')
-    + ' and ' + unitCount + ' unit station' + (unitCount !== 1 ? 's' : '') + '? ST_<Flow> variables are kept.';
+    + ' and ' + unitCount + ' unit station' + (unitCount !== 1 ? 's' : '') + '?';
   if (!(await confirmDialog('Clear variables', message, 'Delete all', true))) return;
   runUndoableProjectChange('Variable data cleared', function() {
     const live = ensureProjectVariables();
     live.imported = [];
-    live.user = live.user.filter(function(v) { return !!v && v.source === flowSource; });
+    live.user = [];
     project.excelVars = [];
     project.unitConfig = {};
     saveProject();

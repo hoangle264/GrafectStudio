@@ -140,6 +140,39 @@ public class NestedStructTests
     }
 
     [Fact]
+    public void Declarations_FlowStructIsAnOrdinaryStructWithItsStepMembers()
+    {
+        // docs/DESIGN_FLOW_STRUCT.md: struct Flow from the workbook replaces the app's shared flow struct.
+        var payload = new CodegenPayload
+        {
+            DeviceTypes = new List<DeviceType>
+            {
+                new()
+                {
+                    Name = "Flow",
+                    Signals = new List<DeviceSignal>
+                    {
+                        new() { Id = "Start", Name = "Start", DataType = "Bool" },
+                        new() { Id = "ActiveWord", Name = "ActiveWord", DataType = "DWord" },
+                        new() { Id = "CompleteWord", Name = "CompleteWord", DataType = "DWord" },
+                        new() { Id = "StepNo", Name = "StepNo", DataType = "DInt" }
+                    }
+                }
+            },
+            Variables = new List<DeviceVariable> { new() { Label = "TransferShaft", Format = "Flow" } }
+        };
+
+        var text = KeyenceDeclarationGenerator.Generate(payload);
+
+        Assert.Contains("TYPE Flow :", text);
+        Assert.Contains("    ActiveWord : DWORD;", text);
+        Assert.Contains("    CompleteWord : DWORD;", text);
+        Assert.Contains("    StepNo : DINT;", text);
+        Assert.Contains("    TransferShaft : Flow;", text);
+        Assert.DoesNotContain("WARNING", text);
+    }
+
+    [Fact]
     public void Declarations_EmptyWhenNoVariables()
     {
         Assert.Equal(string.Empty, KeyenceDeclarationGenerator.Generate(new CodegenPayload()));

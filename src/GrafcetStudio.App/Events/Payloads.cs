@@ -59,6 +59,16 @@ public class BrowseCodegenPathPayload
 }
 
 /// <summary>Read a variable workbook (.xlsx). An empty <see cref="Path"/> asks the user to pick a file.</summary>
+/// <summary>Flow relations edited in the app: check them (nothing written) or save them into the workbook.</summary>
+public class FlowRelationsEditPayload
+{
+    public string RequestId { get; set; } = string.Empty;
+    public string Path { get; set; } = string.Empty;
+    public string SheetsJson { get; set; } = string.Empty;
+    /// <summary>Hash of the file the edits started from.</summary>
+    public string Hash { get; set; } = string.Empty;
+}
+
 public class ReadVariableWorkbookPayload
 {
     public string RequestId { get; set; } = string.Empty;
@@ -77,10 +87,14 @@ public class ExportVariableWorkbookPayload
 
 public class VariableWorkbookFilePayload
 {
-    /// <summary>"check", "open", "watch" (empty Path stops watching) or "backup".</summary>
+    /// <summary>"check", "open", "watch" (empty Path stops watching), "backup", "addFlowStepMembers" or "addFlows".</summary>
     public string Action { get; set; } = string.Empty;
     public string RequestId { get; set; } = string.Empty;
     public string Path { get; set; } = string.Empty;
+    /// <summary>addFlowStepMembers / addFlows: hash of the file as Sync read it; a different file on disk is refused.</summary>
+    public string Hash { get; set; } = string.Empty;
+    /// <summary>addFlows: the Flows rows to append, as a JSON array of { row, orig, cells }.</summary>
+    public string FlowsJson { get; set; } = string.Empty;
 }
 
 public class ReadTemplateFilePayload

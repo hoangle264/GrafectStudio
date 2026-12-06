@@ -81,10 +81,38 @@ public static class VariableWorkbookReader
 
         var model = issues.Any(issue => issue.Blocking)
             ? null
-            : new VariableWorkbook(workbookMeta, structs, builder.Variables.ToList(), physicalIOs);
+            : new VariableWorkbook(workbookMeta, structs, builder.Variables.ToList(), physicalIOs)
+            {
+                FlowLinks = ReadFlowLinks(workbook),
+                MissingFlowStepMembers = FlowRelationsFormat.MissingStepMembers(structs
+                    .FirstOrDefault(s => string.Equals(s.Name, FlowRelationsFormat.FlowStructName, StringComparison.OrdinalIgnoreCase))
+                    ?.Signals.Select(signal => signal.Name))
+            };
         // Struct sheets are reported between Variables and IOMapping, in workbook order.
         var order = SheetOrder.Take(4).Concat(structSheets).Concat(SheetOrder.Skip(4)).ToList();
         return Result(model, issues, order);
+    }
+
+    /// <summary>
+    /// FlowCode and Diagram of every Flows row (first row wins for a repeated code). The Flows sheet is checked by
+    /// FlowRelationsReader, so nothing here is reported: a missing sheet or header simply gives no links.
+    /// </summary>
+    private static List<WorkbookFlowLink> ReadFlowLinks(XLWorkbook workbook)
+    {
+        var links = new List<WorkbookFlowLink>();
+        if (!workbook.TryGetWorksheet(FlowRelationsFormat.FlowsSheet, out var sheet)) return links;
+        if (!string.Equals(CellText(sheet.Cell(1, 1)), FlowRelationsFormat.FlowsHeaders[0], StringComparison.OrdinalIgnoreCase)) return links;
+        var diagramColumn = FlowRelationsFormat.FlowsHeaders.ToList().IndexOf("Diagram") + 1;
+        var hasDiagram = string.Equals(CellText(sheet.Cell(1, diagramColumn)), "Diagram", StringComparison.OrdinalIgnoreCase);
+        var last = sheet.LastRowUsed()?.RowNumber() ?? 1;
+        for (var row = 2; row <= last; row++)
+        {
+            var code = CellText(sheet.Cell(row, 1));
+            if (code.Length == 0 || links.Any(link => string.Equals(link.Code, code, StringComparison.OrdinalIgnoreCase))) continue;
+            var diagram = hasDiagram ? CellText(sheet.Cell(row, diagramColumn)) : string.Empty;
+            links.Add(new WorkbookFlowLink(code, diagram.Length > 0 ? diagram : code, row));
+        }
+        return links;
     }
 
     private static VariableWorkbookReadResult Result(VariableWorkbook? model, IEnumerable<WorkbookIssue> issues, IReadOnlyList<string> sheetOrder) =>
@@ -139,7 +167,7 @@ public static class VariableWorkbookReader
         return rows;
     }
 
-    private static string CellText(IXLCell cell)
+    internal static string CellText(IXLCell cell)
     {
         // Formulas are not recalculated here; the value Excel saved with the file is what counts.
         var value = cell.HasFormula ? cell.CachedValue : cell.Value;

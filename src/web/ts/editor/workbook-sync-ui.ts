@@ -17,6 +17,8 @@ interface WsState {
   hash: string;
   /** Opened by the app itself (file saved, startup check): no dialog when there is nothing to apply. */
   quiet: boolean;
+  /** Request id of a pending "Add to Excel" (struct Flow step members, or flows); one write at a time. */
+  adding?: string;
 }
 
 let wsState: WsState | null = null;
@@ -24,7 +26,8 @@ let wsState: WsState | null = null;
 const WS_SECTIONS: Array<[GrafcetStudioWorkbookSync.Section, string]> = [
   ['struct', 'STRUCT DATA'],
   ['variable', 'VARIABLES'],
-  ['io', 'PHYSICAL IO']
+  ['io', 'PHYSICAL IO'],
+  ['flow', 'FLOWS (Flows sheet: which diagram each flow variable drives)']
 ];
 
 function wsSyncContext(): GrafcetStudioWorkbookSync.SyncContext {
@@ -82,9 +85,11 @@ function receiveVariableWorkbook(message: WsMessage): void {
       wbRecordSync(path, hash, platform);
       saveProject();
       wbRefreshUi();
-      if (quiet && !warnings.length) {
+      if (quiet && !warnings.length && !wsMissingStepMembers().length) {
+        const flows = wsFlowsToAdd().length;
         wsState = null;
-        toast('✓ ' + wsFileName(path) + ' matches the project.');
+        toast('✓ ' + wsFileName(path) + ' matches the project.'
+          + (flows ? ' ' + flows + ' Macro diagram(s) have no row on the Flows sheet: open Sync from Excel to add them.' : ''));
         return;
       }
     } else {
@@ -110,6 +115,91 @@ function wsBlockedHtml(issues: GrafcetStudioWorkbookSync.WorkbookIssue[]): strin
     + '<div class="ws-issues-title">⛔ The workbook cannot be read: fix these in Excel, save, then sync again. Nothing was changed.</div>'
     + '<ul>' + (wsIssueItems(blocking) || '<li>Unknown error.</li>') + '</ul></div>'
     + (warnings.length ? wsWarningsHtml(warnings, false) : '');
+}
+
+function wsMissingStepMembers(): string[] {
+  return (wsState && wsState.workbook && wsState.workbook.missingFlowStepMembers) || [];
+}
+
+/**
+ * Struct Flow keeps the step state of Word / Numeric diagrams (docs/DESIGN_FLOW_STRUCT.md). When the workbook's
+ * struct Flow lacks those members, offer to write them into the file; Sync then reads it again.
+ */
+function wsStepMembersHtml(): string {
+  const missing = wsMissingStepMembers();
+  if (!missing.length) return '';
+  return '<div class="ws-flow-members">'
+    + '<div>⚠ Struct <b>Flow</b> in the workbook has no <b>' + missing.map(esc).join(', ') + '</b>. '
+    + 'Diagrams in Word or Numeric step mode keep their step state there (Word: ActiveWord / CompleteWord, DWord; Numeric: StepNo, DInt).</div>'
+    + wsAddButtonHtml('wsAddFlowStepMembers()')
+    + '<span class="ws-flow-members-note">Writes ' + missing.length + ' row(s) at the end of StructData (backup first). Close the file in Excel before.</span>'
+    + '</div>';
+}
+
+function wsAddButtonHtml(onclick: string): string {
+  const busy = !!(wsState && wsState.adding);
+  return '<button class="btn a" onclick="' + onclick + '"' + (busy ? ' disabled' : '') + '>' + (busy ? 'Adding…' : 'Add to Excel') + '</button>';
+}
+
+/** Posts one "Add to Excel" write; the host answers with flowStepMembers / flowsAdded (or error). */
+function wsPostAdd(action: string, extra?: Record<string, unknown>): void {
+  const host = wsHost();
+  if (!host || !wsState || !wsState.path || wsState.adding) return;
+  wsState.adding = 'wbm-' + Date.now();
+  host.postMessage({ type: 'VARIABLE_WORKBOOK_FILE', payload: Object.assign({ action, requestId: wsState.adding, path: wsState.path, hash: wsState.hash }, extra || {}) });
+  wsRenderDiff();
+}
+
+function wsAddFlowStepMembers(): void {
+  wsPostAdd('addFlowStepMembers');
+}
+
+/** Host answer to wsAddFlowStepMembers: read the file again so the new members show up as struct changes. */
+function wsOnFlowStepMembersAdded(message: { requestId: string; path: string; backupPath: string }): void {
+  if (!wsState || message.requestId !== wsState.adding) return;
+  toast('✓ Struct Flow members added to ' + wsFileName(message.path) + (message.backupPath ? ' (backup: ' + wsFileName(message.backupPath) + ')' : '') + '.');
+  showWorkbookSync(message.path);
+}
+
+/**
+ * Flows rows for the Macro diagrams the Flows sheet does not name yet (every Macro diagram is a flow, so each needs
+ * a row: its FlowCode is the struct Flow variable that Word / Numeric step modes use). Same rows as Flow Relations
+ * "Add flows from Macro diagrams" would add.
+ */
+function wsFlowsToAdd(): GrafcetStudioFlowRelations.SheetRow[] {
+  const workbook = wsState && wsState.workbook;
+  if (!workbook || typeof GrafcetStudioFlowRelations === 'undefined') return [];
+  const api = GrafcetStudioFlowRelations.api;
+  const sheets = api.emptySheets();
+  sheets.flows = (workbook.flowLinks || []).map((link, i) => ({ row: i + 2, orig: i + 2, cells: [link.code, '', '', '', link.diagram, ''] }));
+  const diagrams = ((project && project.diagrams) || []) as Array<GrafcetStudioFlowRelations.DiagramRef & { description?: string }>;
+  const picks = api.diagramsToAdd(sheets, diagrams).map(d => ({ name: d.name, description: (d as { description?: string }).description || '' }));
+  return api.addFlows(sheets, picks).flows.filter(r => r.orig === 0);
+}
+
+function wsFlowsHtml(): string {
+  const rows = wsFlowsToAdd();
+  if (!rows.length) return '';
+  const names = rows.map(r => r.cells[4] || r.cells[0]);
+  return '<div class="ws-flow-members">'
+    + '<div>⚠ ' + rows.length + ' Macro diagram(s) have no row on the <b>Flows</b> sheet: <b>' + names.slice(0, 12).map(esc).join(', ') + '</b>'
+    + (names.length > 12 ? ' and ' + (names.length - 12) + ' more' : '') + '. '
+    + 'Every Macro diagram is a flow: its FlowCode is its variable of struct Flow (Word / Numeric step modes need it).</div>'
+    + wsAddButtonHtml('wsAddFlows()')
+    + '<span class="ws-flow-members-note">Adds ' + rows.length + ' row(s) to Flows and their variables to the Flow sheet (backup first). Close the file in Excel before.</span>'
+    + '</div>';
+}
+
+function wsAddFlows(): void {
+  const rows = wsFlowsToAdd();
+  if (rows.length) wsPostAdd('addFlows', { flows: rows });
+}
+
+/** Host answer to wsAddFlows: read the file again so the new flows and variables show up as changes. */
+function wsOnFlowsAdded(message: { requestId: string; path: string; backupPath: string }): void {
+  if (!wsState || message.requestId !== wsState.adding) return;
+  toast('✓ Flows added to ' + wsFileName(message.path) + (message.backupPath ? ' (backup: ' + wsFileName(message.backupPath) + ')' : '') + '.');
+  showWorkbookSync(message.path);
 }
 
 /** Broken rules the sync works around; listed so they can be fixed in Excel, but they do not stop Apply. */
@@ -167,7 +257,7 @@ function wsRowHtml(row: WsDiffRow): string {
 function wsRenderDiff(): void {
   const state = wsState;
   if (!state) return;
-  const warnings = state.warnings.length ? wsWarningsHtml(state.warnings, state.warnings.length <= 10) : '';
+  const warnings = wsStepMembersHtml() + wsFlowsHtml() + (state.warnings.length ? wsWarningsHtml(state.warnings, state.warnings.length <= 10) : '');
   if (!state.rows.length) {
     wsRenderModal(warnings + '<div class="ws-empty">✓ The project already matches this workbook.</div>', '', false);
     return;

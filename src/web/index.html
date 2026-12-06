@@ -45,6 +45,7 @@
                 <div class="menu-pop"> 
                     <button onclick="showWorkbookExport()">Export to Excel</button> 
                     <button onclick="showWorkbookSync()">Sync from Excel</button> 
+                    <button onclick="showFlowRelations()">Flow Relations</button> 
                     <button onclick="showExportTablesModal()">Tables</button> 
                     <button onclick="showGenerateCodeModal()">Code</button> 
                     <button onclick="toggleAiChatPanel(true)">AI Preview</button> 
@@ -369,8 +370,10 @@
                                 <div class="pg-row"><label class="pg-name">Base address</label><div class="pg-val"><input class="pg-input mono" id="dp-base-mr" type="text" placeholder="MR100" oninput="dpLiveUpdate()"></div></div>
                                 </div>
                                 <div id="dp-word-address-fields">
-                                <div class="pg-row"><label class="pg-name"><span id="dp-active-word-label">Active word</span></label><div class="pg-val"><input class="pg-input mono" id="dp-active-word" type="text" placeholder="DM0 or StepWord" oninput="dpLiveUpdate()"></div></div>
-                                <div class="pg-row" id="dp-complete-word-wrap"><label class="pg-name">Complete word</label><div class="pg-val"><input class="pg-input mono" id="dp-complete-word" type="text" placeholder="DM100 or DoneWord" oninput="dpLiveUpdate()"></div></div>
+                                <div class="pg-row"><label class="pg-name" title="Variable of struct Flow that the Flows sheet links to this diagram (FlowCode, Diagram). Change it in Excel, then Sync.">Flow variable</label><div class="pg-val"><input class="pg-input mono" id="dp-flow-var" type="text" readonly tabindex="-1"></div></div>
+                                <div class="pg-hint dp-flow-var-missing" id="dp-flow-var-hint">No flow variable: add this diagram to the Flows sheet in Excel (FlowCode, and Diagram when the code is not the diagram name), then Sync. Code generation stops until then.</div>
+                                <div class="pg-row"><label class="pg-name"><span id="dp-active-word-label">Active word</span></label><div class="pg-val"><input class="pg-input mono" id="dp-active-word" type="text" readonly tabindex="-1" title="From the flow variable"></div></div>
+                                <div class="pg-row" id="dp-complete-word-wrap"><label class="pg-name">Complete word</label><div class="pg-val"><input class="pg-input mono" id="dp-complete-word" type="text" readonly tabindex="-1" title="From the flow variable"></div></div>
                                 </div>
                                 <div class="pg-row"><label class="pg-name">Show on canvas</label><div class="pg-val"><input type="checkbox" class="pg-check" id="dp-show-step-addr" checked onchange="dpToggleStepAddress(this.checked)"></div></div>
                                 <div class="pg-row"><label class="pg-name" title="How step actions are drawn on the canvas. Hover a step's actions to see the full list.">Action display</label><div class="pg-val"><select class="pg-input" id="dp-action-display" onchange="dpSetActionDisplay(this.value)"><option value="packed">Compact (3 rows)</option><option value="chain">Chain boxes to the right</option><option value="count">Count only</option></select></div></div>
@@ -539,7 +542,6 @@
     <script src="js/editor/prop-grid.js"></script>
     <script src="js/editor/tree.js"></script>
     <script src="js/editor/tree-ui.js"></script>
-    <script src="js/codegen/flow-struct-editor.js"></script>
     <script src="js/editor/tree-devices-ui.js"></script>
     <script src="js/editor/tree-diagrams-ui.js"></script>
     <script src="js/editor/project.js"></script>
@@ -553,6 +555,8 @@
     <script src="js/editor/workbook-sync.js"></script>
     <script src="js/editor/workbook-sync-ui.js"></script>
     <script src="js/editor/workbook-link-ui.js"></script>
+    <script src="js/editor/flow-relations.js"></script>
+    <script src="js/editor/flow-relations-ui.js"></script>
     <!-- Force generation via C# host in the WPF app; disable in-browser JS generators -->
     <script>
         window.__ONLY_CSHARP_CODEGEN__ = true;

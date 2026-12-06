@@ -337,6 +337,30 @@ public partial class MainWindow : Window
                     _eventAggregator.GetEvent<ReadVariableWorkbookRequestedEvent>().Publish(message);
                     break;
                 }
+            case "READ_FLOW_RELATIONS":
+                {
+                    var message = new ReadVariableWorkbookPayload
+                    {
+                        RequestId = GetOptionalString(payload, "requestId"),
+                        Path = GetOptionalString(payload, "path")
+                    };
+                    _eventAggregator.GetEvent<ReadFlowRelationsRequestedEvent>().Publish(message);
+                    break;
+                }
+            case "CHECK_FLOW_RELATIONS":
+            case "SAVE_FLOW_RELATIONS":
+                {
+                    var message = new FlowRelationsEditPayload
+                    {
+                        RequestId = GetOptionalString(payload, "requestId"),
+                        Path = GetOptionalString(payload, "path"),
+                        Hash = GetOptionalString(payload, "hash"),
+                        SheetsJson = payload.TryGetProperty("sheets", out var sheetsElement) && sheetsElement.ValueKind == JsonValueKind.Object ? sheetsElement.GetRawText() : string.Empty
+                    };
+                    if (type == "SAVE_FLOW_RELATIONS") _eventAggregator.GetEvent<SaveFlowRelationsRequestedEvent>().Publish(message);
+                    else _eventAggregator.GetEvent<CheckFlowRelationsRequestedEvent>().Publish(message);
+                    break;
+                }
             case "EXPORT_VARIABLE_WORKBOOK":
                 {
                     var message = new ExportVariableWorkbookPayload
@@ -354,7 +378,9 @@ public partial class MainWindow : Window
                     {
                         Action = GetOptionalString(payload, "action"),
                         RequestId = GetOptionalString(payload, "requestId"),
-                        Path = GetOptionalString(payload, "path")
+                        Path = GetOptionalString(payload, "path"),
+                        Hash = GetOptionalString(payload, "hash"),
+                        FlowsJson = payload.TryGetProperty("flows", out var flowsElement) && flowsElement.ValueKind == JsonValueKind.Array ? flowsElement.GetRawText() : string.Empty
                     };
                     _eventAggregator.GetEvent<VariableWorkbookFileRequestedEvent>().Publish(message);
                     break;

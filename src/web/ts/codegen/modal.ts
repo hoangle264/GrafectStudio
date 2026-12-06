@@ -48,7 +48,6 @@ function showGenerateCodeModal(): void {
           <select id="cg-target" class="cg-select cg-select-wide" onchange="cgOnTargetChanged()">
             <option value="Keyence">Keyence Mnemonic List</option>
             <option value="siemens-lad">Siemens LAD XML</option>
-            <option value="siemens-db">Siemens DB/UDT XML</option>
             <option value="abb-rapid">ABB Robot (RAPID)</option>
           </select>
         </div>
@@ -295,13 +294,13 @@ function cgUpdateSiemensLadPanel(): void {
   const panel = document.getElementById('cg-siemens-lad-panel');
   const config = document.getElementById('cg-siemens-tia-config');
   const status = document.getElementById('cg-siemens-lad-status');
-  const isSiemensTarget = target === 'siemens-lad' || target === 'siemens-db';
+  const isSiemensTarget = target === 'siemens-lad';
   if (panel) panel.classList.toggle('is-hidden', !isSiemensTarget);
   if (!isSiemensTarget) return;
   const isPush = cgGetSiemensLadMode() === 'push';
   if (config) (config as HTMLElement).style.display = isPush ? 'grid' : 'none';
   if (status && !cgPendingSiemensTiaPush) {
-    status.textContent = isPush ? (target === 'siemens-db' ? 'Push mode: DB XML only; UDT files remain manual import' : 'Push mode: generate XML then import to TIA') : 'Preview XML mode';
+    status.textContent = isPush ? 'Push mode: generate XML then import to TIA' : 'Preview XML mode';
     (status as HTMLElement).style.color = isPush ? 'var(--amber)' : 'var(--text3)';
   }
 }
@@ -315,7 +314,7 @@ function cgSetSiemensLadStatus(message: string, ok: boolean | null): void {
 
 function cgShouldPushSiemensTia(): boolean {
   const target = (document.getElementById('cg-target') as HTMLSelectElement | null)?.value || '';
-  return (target === 'siemens-lad' || target === 'siemens-db') && cgGetSiemensLadMode() === 'push';
+  return target === 'siemens-lad' && cgGetSiemensLadMode() === 'push';
 }
 
 function receiveSiemensTiaPushResult(payload: { kind?: string; config?: typeof cgSavedSiemensTiaConfig; result?: { ok?: boolean; message?: string }; ok?: boolean; message?: string } | null): void {

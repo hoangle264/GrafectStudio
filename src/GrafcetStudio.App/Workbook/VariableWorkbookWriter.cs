@@ -53,6 +53,16 @@ public static class VariableWorkbookWriter
         "   Struct mới dùng làm kiểu biến: thêm sheet đặt đúng tên struct, cột A = Label, B = Comment.",
         "IOMapping - IO thật, như file import Physical IO: DeviceTag, PLCAddress, Direction, Description.",
         "   Việc nối IO với biến (mapping) làm trong app; file này chỉ cung cấp danh sách IO thật.",
+        "Flows, Relations, Cases - Quan hệ giữa các flow. Relations và Cases chỉ để THIẾT KẾ (app không sinh code).",
+        "   Flows: mỗi flow 1 dòng; FlowCode là biến kiểu struct Flow; Diagram = tên diagram Macro (trống = trùng FlowCode); Group = cụm máy (tuỳ chọn, chỉ để chia nhỏ khi xem).",
+        "   FlowCode + Diagram được Sync vào app: diagram chạy chế độ Word / Numeric lấy địa chỉ bước từ biến này",
+        "   (Word: bit n-1 của FlowCode.ActiveWord / FlowCode.CompleteWord, tối đa 32 bước; Numeric: FlowCode.StepNo).",
+        "   Relations: KHI Source.Signal = ON/OFF THÌ mỗi flow ở Targets (cách nhau dấu phẩy) có điều kiện Var (Start / Interlock / Skip).",
+        "   Source = mã flow, hoặc External (hay Ngoài) cho tín hiệu ngoài; tín hiệu ngoài là tên biến trong file này.",
+        "   Case trống = trường hợp đầu tiên ở sheet Cases. Cùng Case ghép AND, khác Case ghép OR; Interlock luôn ghép AND.",
+        "   Cases: các trường hợp cần xử lý (khi nào xảy ra, máy phải làm gì).",
+        "   Trong app: Tools > Flow Relations để xem lưu đồ từng flow và danh sách lỗi thiết kế.",
+        "   Xuất lại từ app thì 3 sheet này được chép nguyên từ file cũ.",
         "",
         "*Quy tắc app sẽ kiểm tra khi đọc (sai thì chỉ cảnh báo, trừ khi file không đọc được)",
         "1. Không trùng khoá; Label không trùng nhau giữa Variables và các sheet struct, không trùng tên struct.",
@@ -75,16 +85,50 @@ public static class VariableWorkbookWriter
     /// <param name="Signal">Null for a path the struct does not have (kept so its addresses are not lost).</param>
     private sealed record StructColumn(string Path, DeviceSignal? Signal);
 
-    /// <summary>Writes <paramref name="model"/> to <paramref name="path"/>, replacing any file there.</summary>
+    /// <summary>
+    /// Writes <paramref name="model"/> to <paramref name="path"/>, replacing any file there. The flow relation
+    /// sheets are not in the model (the project never holds them), so they are copied from the file being replaced.
+    /// </summary>
     public static void Write(VariableWorkbook model, string path)
     {
-        using var workbook = Build(model);
+        using var previous = LoadPrevious(path);
+        using var workbook = Build(model, previous);
         using var stream = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None);
         workbook.SaveAs(stream);
     }
 
-    public static XLWorkbook Build(VariableWorkbook model)
+    /// <summary>A struct Flow is always written with its step members (docs/DESIGN_FLOW_STRUCT.md), added at the end when missing.</summary>
+    private static VariableWorkbook WithFlowStepMembers(VariableWorkbook model)
     {
+        var flow = model.Structs.FirstOrDefault(s => string.Equals(s.Name, FlowRelationsFormat.FlowStructName, StringComparison.OrdinalIgnoreCase));
+        var missing = FlowRelationsFormat.MissingStepMembers(flow?.Signals.Select(s => s.Name));
+        if (flow is null || missing.Count == 0) return model;
+        var completed = new WorkbookStruct(flow.Name, flow.Signals
+            .Concat(FlowRelationsFormat.StepMembers.Where(m => missing.Contains(m.Name))
+                .Select(m => new WorkbookStructSignal(m.Name, m.DataType, "Var", m.Comment, 0)))
+            .ToList());
+        return model with { Structs = model.Structs.Select(s => ReferenceEquals(s, flow) ? completed : s).ToList() };
+    }
+
+    private static XLWorkbook? LoadPrevious(string path)
+    {
+        if (!File.Exists(path)) return null;
+        try
+        {
+            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            return new XLWorkbook(stream);
+        }
+        catch (Exception)
+        {
+            // Not a readable workbook: nothing to carry over (the caller has already backed the file up).
+            return null;
+        }
+    }
+
+    /// <param name="previous">Workbook being replaced: its Flows / Relations / Cases sheets are copied as they are.</param>
+    public static XLWorkbook Build(VariableWorkbook model, XLWorkbook? previous = null)
+    {
+        model = WithFlowStepMembers(model);
         var workbook = new XLWorkbook();
         workbook.Style.Font.FontName = "Arial";
         workbook.Style.Font.FontSize = 10;
@@ -99,6 +143,7 @@ public static class VariableWorkbookWriter
         WriteVariables(workbook.AddWorksheet(WorkbookFormat.VariablesSheet), model.Variables.Where(v => !v.IsStruct).ToList(), checks);
         foreach (var structSheet in structSheets) WriteStructSheet(workbook.AddWorksheet(structSheet.SheetName), structSheet, checks);
         WriteIOMapping(workbook.AddWorksheet(WorkbookFormat.IOMappingSheet), model.PhysicalIOs, checks);
+        var newRelationSheets = WriteFlowRelationSheets(workbook, previous);
         WriteLists(workbook.AddWorksheet(WorkbookFormat.ListsSheet));
 
         // Drop-downs refer to _Lists, so they are added once that sheet exists.
@@ -106,6 +151,12 @@ public static class VariableWorkbookWriter
         AddList(workbook.Worksheet(WorkbookFormat.StructDataSheet).Range("D2:D" + LastRow), lists.Range("B2:B4"));
         AddList(workbook.Worksheet(WorkbookFormat.VariablesSheet).Range("B2:B" + LastRow), lists.Range("A2:A" + (WorkbookFormat.PrimitiveTypes.Count + 1)));
         AddList(workbook.Worksheet(WorkbookFormat.IOMappingSheet).Range("C2:C" + LastRow), lists.Range("C2:C3"));
+        if (newRelationSheets.Contains(FlowRelationsFormat.RelationsSheet))
+        {
+            var relations = workbook.Worksheet(FlowRelationsFormat.RelationsSheet);
+            AddList(relations.Range("D2:D" + LastRow), lists.Range("E2:E3"));
+            AddList(relations.Range("F2:F" + LastRow), lists.Range("D2:D4"));
+        }
         workbook.Worksheet(WorkbookFormat.ReadmeSheet).SetTabActive();
         return workbook;
     }
@@ -385,15 +436,67 @@ public static class VariableWorkbookWriter
         Mark(sheet, "B2:B" + LastRow, $"AND($B2<>\"\",{CrossChecks.Duplicate(checks.AddressRanges, $"$B$2:$B${LastRow}", "$B2")})");
     }
 
+    /// <summary>
+    /// Copies Flows / Relations / Cases from <paramref name="previous"/>; a sheet it lacks is created empty with
+    /// its header. Returns the names of the sheets created here (they get drop-downs once _Lists exists).
+    /// </summary>
+    private static List<string> WriteFlowRelationSheets(XLWorkbook workbook, XLWorkbook? previous)
+    {
+        var created = new List<string>();
+        foreach (var name in FlowRelationsFormat.SheetNames)
+        {
+            if (previous is not null && previous.TryGetWorksheet(name, out var old))
+            {
+                old.CopyTo(workbook, name);
+                continue;
+            }
+            AddFlowRelationSheet(workbook, name);
+            created.Add(name);
+        }
+        return created;
+    }
+
+    /// <summary>An empty Flows / Relations / Cases sheet with its header row (also used when the app saves relations).</summary>
+    internal static IXLWorksheet AddFlowRelationSheet(XLWorkbook workbook, string name, int position = 0)
+    {
+        var sheet = position > 0 ? workbook.AddWorksheet(name, position) : workbook.AddWorksheet(name);
+        if (name == FlowRelationsFormat.FlowsSheet)
+        {
+            Header(sheet, FlowRelationsFormat.FlowsHeaders, keyColumns: 1);
+            Widths(sheet, 12, 26, 44, 30, 18, 16);
+            Frame(sheet, FlowRelationsFormat.FlowsHeaders.Count);
+        }
+        else if (name == FlowRelationsFormat.RelationsSheet)
+        {
+            Header(sheet, FlowRelationsFormat.RelationsHeaders, keyColumns: 0);
+            Widths(sheet, 16, 12, 18, 8, 22, 11, 36);
+            Frame(sheet, FlowRelationsFormat.RelationsHeaders.Count);
+        }
+        else
+        {
+            Header(sheet, FlowRelationsFormat.CasesHeaders, keyColumns: 1);
+            Widths(sheet, 18, 44, 56);
+            Frame(sheet, FlowRelationsFormat.CasesHeaders.Count);
+        }
+        return sheet;
+    }
+
+    /// <summary>Header cell styled like the rest of the workbook.</summary>
+    internal static void StyleHeaderCell(IXLCell cell, string text) => HeaderCell(cell, text, key: false);
+
     private static void WriteLists(IXLWorksheet sheet)
     {
         sheet.Cell(1, 1).SetValue("PrimType");
         sheet.Cell(1, 2).SetValue("VarType");
         sheet.Cell(1, 3).SetValue("Direction");
+        sheet.Cell(1, 4).SetValue("FlowVar");
+        sheet.Cell(1, 5).SetValue("OnOff");
         sheet.Row(1).Style.Font.Bold = true;
         for (var i = 0; i < WorkbookFormat.PrimitiveTypes.Count; i++) sheet.Cell(i + 2, 1).SetValue(WorkbookFormat.PrimitiveTypes[i]);
         for (var i = 0; i < WorkbookFormat.VarTypes.Count; i++) sheet.Cell(i + 2, 2).SetValue(WorkbookFormat.VarTypes[i]);
         for (var i = 0; i < WorkbookFormat.Directions.Count; i++) sheet.Cell(i + 2, 3).SetValue(WorkbookFormat.Directions[i]);
+        for (var i = 0; i < FlowRelationsFormat.Vars.Count; i++) sheet.Cell(i + 2, 4).SetValue(FlowRelationsFormat.Vars[i]);
+        for (var i = 0; i < FlowRelationsFormat.OnOff.Count; i++) sheet.Cell(i + 2, 5).SetValue(FlowRelationsFormat.OnOff[i]);
         sheet.Visibility = XLWorksheetVisibility.Hidden;
     }
 

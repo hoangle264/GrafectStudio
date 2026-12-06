@@ -53,8 +53,8 @@ public sealed class SiemensTiaPushOrchestrator
             var tiaVersion = SiemensTiaVersions.Normalize(string.IsNullOrWhiteSpace(payload.TiaVersion) ? SiemensTiaVersions.Default : payload.TiaVersion)
                 ?? throw new InvalidOperationException($"TIA version '{payload.TiaVersion}' is not supported. Supported versions: {string.Join(", ", SiemensTiaVersions.Supported)}.");
             var codegenOutput = GenerateSiemensXml(payload, tiaVersion);
-            var xmlFile = SelectXmlFile(codegenOutput, payload.Platform)
-                ?? throw new InvalidOperationException(BuildMissingXmlMessage(payload.Platform));
+            var xmlFile = SelectXmlFile(codegenOutput)
+                ?? throw new InvalidOperationException("Siemens generator did not return an XML file.");
 
             var request = new SiemensPushRequest
             {
@@ -112,32 +112,17 @@ public sealed class SiemensTiaPushOrchestrator
         // The push target decides the SimaticML version; it overrides TIA_VERSION in the template.
         payload.TiaVersion = SiemensTiaVersions.ToNumber(tiaVersion);
         var platform = string.IsNullOrWhiteSpace(message.Platform) ? "siemens-lad" : message.Platform;
-        if (!string.Equals(platform, "siemens-lad", StringComparison.OrdinalIgnoreCase)
-            && !string.Equals(platform, "siemens-db", StringComparison.OrdinalIgnoreCase))
+        if (!string.Equals(platform, "siemens-lad", StringComparison.OrdinalIgnoreCase))
         {
-            throw new InvalidOperationException("Siemens push requires platform 'siemens-lad' or 'siemens-db'.");
+            throw new InvalidOperationException("Siemens push requires platform 'siemens-lad'.");
         }
 
         return codegen.Generate(platform, payload);
     }
 
-    private static CodegenFile? SelectXmlFile(CodegenOutput output, string? platform)
-    {
-        if (string.Equals(platform, "siemens-db", StringComparison.OrdinalIgnoreCase))
-        {
-            return output.Files.FirstOrDefault(file =>
-                file.Path.EndsWith(".xml", StringComparison.OrdinalIgnoreCase)
-                && (file.Content ?? string.Empty).Contains("SW.Blocks.GlobalDB", StringComparison.OrdinalIgnoreCase));
-        }
-
-        return output.Files.FirstOrDefault(file => file.Path.EndsWith(".xml", StringComparison.OrdinalIgnoreCase))
-            ?? output.Files.FirstOrDefault();
-    }
-
-    private static string BuildMissingXmlMessage(string? platform)
-        => string.Equals(platform, "siemens-db", StringComparison.OrdinalIgnoreCase)
-            ? "Siemens DB generator did not return a Global DB XML file. UDT XML files are generated for manual import only and are not pushed through the bridge."
-            : "Siemens generator did not return an XML file.";
+    private static CodegenFile? SelectXmlFile(CodegenOutput output)
+        => output.Files.FirstOrDefault(file => file.Path.EndsWith(".xml", StringComparison.OrdinalIgnoreCase))
+           ?? output.Files.FirstOrDefault();
 
     private static string ExtractBlockName(CodegenFile file)
     {

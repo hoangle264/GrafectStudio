@@ -1566,79 +1566,6 @@ public class GeneratorSmokeTests
         DeviceSignal[] GrafcetStudioCodegenPayload.PayloadContext.projectUnitStructSignals => ProjectUnitStructSignals;
     }
 
-    [Fact]
-    public void SiemensDbUdtGenerator_GeneratesSharedFlowStructAndInstances()
-    {
-        var generator = new SiemensDbUdtGenerator();
-        var payload = BuildPayload();
-        payload.SharedFlowStruct = new SharedFlowStructSchema
-        {
-            Enabled = true,
-            StructTypeName = "UDT_FlowData",
-            Members = new List<SharedFlowStructMember>
-            {
-                new() { Name = "StartCmd", Type = "BOOL", Comment = "Start command" },
-                new() { Name = "CycleCount", Type = "INT", Comment = "Counter" }
-            }
-        };
-        payload.Flows = new List<FlowInfo>
-        {
-            new() { Name = "MainSequence" },
-            new() { Name = "SubSequence" }
-        };
-
-        var files = generator.GenerateFiles(payload).ToList();
-
-        Assert.Contains(files, f => f.Path == "UDT_FlowData.xml");
-        Assert.Contains(files, f => f.Path == "ST_MainSequence.xml");
-        Assert.Contains(files, f => f.Path == "ST_SubSequence.xml");
-
-        var udtFile = files.First(f => f.Path == "UDT_FlowData.xml");
-        Assert.Contains("UDT_FlowData", udtFile.Content);
-        Assert.Contains("StartCmd", udtFile.Content);
-        Assert.Contains("CycleCount", udtFile.Content);
-
-        var dbFile = files.First(f => f.Path == "ST_MainSequence.xml");
-        Assert.Contains("ST_MainSequence", dbFile.Content);
-        Assert.Contains("UDT_FlowData", dbFile.Content);
-    }
-
-    [Theory]
-    [InlineData(19u, "V19")]
-    [InlineData(20u, "V20")]
-    public void SiemensDbUdtGenerator_UsesPushTiaVersion(uint tiaVersion, string expectedEngineeringVersion)
-    {
-        var payload = BuildPayload();
-        payload.TiaVersion = tiaVersion;
-        payload.SharedFlowStruct = new SharedFlowStructSchema
-        {
-            Enabled = true,
-            StructTypeName = "UDT_FlowData",
-            Members = new List<SharedFlowStructMember> { new() { Name = "StartCmd", Type = "BOOL" } }
-        };
-
-        var files = new SiemensDbUdtGenerator().GenerateFiles(payload).ToList();
-
-        Assert.All(files, file => Assert.Contains($"<Engineering version=\"{expectedEngineeringVersion}\"", file.Content));
-    }
-
-    [Fact]
-    public void SiemensDbUdtGenerator_DoesNotInheritVersionLeftByPreviousGenerator()
-    {
-        SimaticML.API.SimaticMLAPI.TIA_VERSION = 20;
-        var payload = BuildPayload();
-        payload.SharedFlowStruct = new SharedFlowStructSchema
-        {
-            Enabled = true,
-            StructTypeName = "UDT_FlowData",
-            Members = new List<SharedFlowStructMember> { new() { Name = "StartCmd", Type = "BOOL" } }
-        };
-
-        var udt = new SiemensDbUdtGenerator().GenerateFiles(payload).First();
-
-        Assert.Contains("<Engineering version=\"V17\"", udt.Content);
-    }
-
     [Theory]
     [InlineData(0u, "V17", "FlgNet/v4")]
     [InlineData(19u, "V19", "FlgNet/v5")]
@@ -1678,7 +1605,7 @@ public class GeneratorSmokeTests
     [Fact]
     public void SiemensGenerators_WriteEnUsTextsWhateverTheWindowsRegion()
     {
-        // TIA rejected ST_Sq1.xml from a PC set to English (Singapore): "Cannot import multilingual text with culture 'en-SG'".
+        // TIA rejected a block from a PC set to English (Singapore): "Cannot import multilingual text with culture 'en-SG'".
         var originalCulture = CultureInfo.CurrentCulture;
         var templateRoot = Path.Combine(Path.GetTempPath(), "grafcetstudio-siemens-lad-culture-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(templateRoot);
@@ -1697,21 +1624,19 @@ public class GeneratorSmokeTests
         try
         {
             CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("en-SG");
-            var payload = BuildSharedFlowStructPayload();
+            var payload = BuildPayload();
+            payload.Flows[0].Name = "Sq1";
             payload.TemplateRootPath = templateRoot;
             payload.TiaVersion = 20;
 
-            var files = new SiemensDbUdtGenerator().GenerateFiles(payload)
-                .Concat(new SiemensLadDslGenerator(new SequenceResolver()).GenerateFiles(payload))
-                .ToList();
+            var files = new SiemensLadDslGenerator(new SequenceResolver()).GenerateFiles(payload).ToList();
 
-            Assert.Contains(files, file => file.Path == "ST_Sq1.xml");
+            Assert.NotEmpty(files);
             Assert.All(files, file =>
             {
                 Assert.Contains("<Culture>en-US</Culture>", file.Content);
                 Assert.DoesNotContain("en-SG", file.Content);
             });
-            Assert.Contains("Lang=\"en-US\"", files.First(file => file.Path == "UDT_FlowData.xml").Content);
         }
         finally
         {
@@ -1721,207 +1646,42 @@ public class GeneratorSmokeTests
     }
 
     [Fact]
-    public void SiemensDbUdtGenerator_TextsFollowAProjectInAnotherLanguageAfterBridgeNormalize()
-    {
-        var files = new SiemensDbUdtGenerator().GenerateFiles(BuildSharedFlowStructPayload()).ToList();
-
-        Assert.NotEmpty(files);
-        foreach (var file in files)
-        {
-            var xmlPath = Path.Combine(Path.GetTempPath(), "grafcetstudio-culture-" + Guid.NewGuid().ToString("N") + ".xml");
-            File.WriteAllText(xmlPath, file.Content);
-            string? normalizedPath = null;
-            try
-            {
-                normalizedPath = SimaticMLCultureNormalizer.NormalizeFile(xmlPath, ["de-DE"], "de-DE", out var unknown);
-
-                Assert.Equal(["en-US"], unknown);
-                Assert.NotNull(normalizedPath);
-                Assert.Equal(file.Content, File.ReadAllText(xmlPath));
-                var normalized = File.ReadAllText(normalizedPath);
-                Assert.DoesNotContain("en-US", normalized);
-                Assert.Contains("<Culture>de-DE</Culture>", normalized);
-                Assert.Equal((byte)'<', File.ReadAllBytes(normalizedPath)[0]);
-                Assert.Equal(file.Content.Split('\n').Length, normalized.Split('\n').Length);
-            }
-            finally
-            {
-                File.Delete(xmlPath);
-                if (normalizedPath is not null) File.Delete(normalizedPath);
-            }
-        }
-    }
-
-    private static CodegenPayload BuildSharedFlowStructPayload()
-    {
-        var payload = BuildPayload();
-        payload.Flows[0].Name = "Sq1";
-        payload.SharedFlowStruct = new SharedFlowStructSchema
-        {
-            Enabled = true,
-            StructTypeName = "UDT_FlowData",
-            Members = new List<SharedFlowStructMember> { new() { Name = "StartCmd", Type = "BOOL", Comment = "Start command" } }
-        };
-        return payload;
-    }
-
-    [Fact]
-    public void LogAndVerify_CodegenPayload_ReceivedByCSharp()
-    {
-        // 1. Giả lập JSON Payload từ WebView2 / JS gửi qua C#
-        var jsonPayload = """
-        {
-          "platform": "siemens-db",
-          "templateRootPath": "C:/Templates",
-          "sharedFlowStruct": {
-            "enabled": true,
-            "structTypeName": "UDT_FlowData",
-            "members": [
-              { "id": "m1", "name": "StartCmd", "type": "BOOL", "comment": "Lenh chay" },
-              { "id": "m2", "name": "TargetSpeed", "type": "REAL", "comment": "Toc do dat" },
-              { "id": "m3", "name": "StepCounter", "type": "INT", "comment": "Dem buoc" }
-            ]
-          },
-          "flows": [
-            {
-              "id": "flow-1",
-              "name": "MainSequence",
-              "type": "Macro",
-              "structInstanceName": "ST_MainSequence",
-              "structTypeName": "UDT_FlowData",
-              "flowVariable": {
-                "label": "ST_MainSequence",
-                "format": "UDT_FlowData",
-                "declarationMode": "SymbolicBlock"
-              },
-              "steps": [ { "id": "step-1", "name": "S1" } ],
-              "transitions": []
-            },
-            {
-              "id": "flow-2",
-              "name": "SubSequence",
-              "type": "Macro",
-              "structInstanceName": "ST_SubSequence",
-              "structTypeName": "UDT_FlowData",
-              "flowVariable": {
-                "label": "ST_SubSequence",
-                "format": "UDT_FlowData",
-                "declarationMode": "SymbolicBlock"
-              },
-              "steps": [],
-              "transitions": []
-            }
-          ],
-          "variables": [
-            { "label": "ST_MainSequence", "format": "UDT_FlowData", "declarationMode": "SymbolicBlock" },
-            { "label": "ST_SubSequence", "format": "UDT_FlowData", "declarationMode": "SymbolicBlock" }
-          ]
-        }
-        """;
-
-        // 2. C# Deserialization sang CodegenPayload
-        var payload = JsonSerializer.Deserialize<CodegenPayload>(jsonPayload);
-        Assert.NotNull(payload);
-
-        // 3. Log thông tin nhận được tại C#
-        _output.WriteLine("=== [LOG PAYLOAD C# NHẬN ĐƯỢC] ===");
-        _output.WriteLine($"Platform: {payload.Platform}");
-        _output.WriteLine($"Shared Struct Enabled: {payload.SharedFlowStruct?.Enabled}");
-        _output.WriteLine($"Shared Struct Type Name: {payload.SharedFlowStruct?.StructTypeName}");
-        _output.WriteLine($"Shared Struct Members Count: {payload.SharedFlowStruct?.Members.Count}");
-
-        foreach (var m in payload.SharedFlowStruct?.Members ?? [])
-        {
-            _output.WriteLine($"   - Member: {m.Name} ({m.Type}) | Comment: '{m.Comment}'");
-        }
-
-        _output.WriteLine($"Flows Count: {payload.Flows.Count}");
-        foreach (var f in payload.Flows)
-        {
-            _output.WriteLine($"   - Flow: '{f.Name}' | StructInstanceName: '{f.StructInstanceName}' | FlowVariable: '{f.FlowVariable?.Label}' (Format: {f.FlowVariable?.Format})");
-        }
-
-        // 4. Verification Assertions
-        Assert.NotNull(payload.SharedFlowStruct);
-        Assert.Equal("UDT_FlowData", payload.SharedFlowStruct.StructTypeName);
-        Assert.Equal(3, payload.SharedFlowStruct.Members.Count);
-        Assert.Equal("ST_MainSequence", payload.Flows[0].StructInstanceName);
-        Assert.Equal("ST_SubSequence", payload.Flows[1].StructInstanceName);
-    }
-
-    [Fact]
-    public void LogAndVerify_CodegenPayload_AutoFallbackFromDeviceType()
-    {
-        // 1. Giả lập JSON payload có sharedFlowStruct.members = [] nhưng deviceTypes chứa UDT_FlowData với 10 signals (giống log thực tế của người dùng)
-        var jsonPayload = """
-        {
-          "platform": "Keyence",
-          "sharedFlowStruct": {
-            "enabled": true,
-            "structTypeName": "UDT_FlowData",
-            "members": []
-          },
-          "deviceTypes": [
-            {
-              "Id": "dev-1784820513771",
-              "Name": "UDT_FlowData",
-              "Signals": [
-                { "Id": "bEnable", "Name": "bEnable", "DataType": "Bool" },
-                { "Id": "bReset", "Name": "bReset", "DataType": "Bool" },
-                { "Id": "bInterlock", "Name": "bInterlock", "DataType": "Bool" },
-                { "Id": "bStepbyStep", "Name": "bStepbyStep", "DataType": "Bool" },
-                { "Id": "bStart", "Name": "bStart", "DataType": "Bool" },
-                { "Id": "nTransStep", "Name": "nTransStep", "DataType": "Bool" },
-                { "Id": "bRunning", "Name": "bRunning", "DataType": "Bool" },
-                { "Id": "nStep", "Name": "nStep", "DataType": "Bool" },
-                { "Id": "nCurrentStep", "Name": "nCurrentStep", "DataType": "Bool" },
-                { "Id": "nJumpStep", "Name": "nJumpStep", "DataType": "Bool" }
-              ]
-            }
-          ]
-        }
-        """;
-
-        var payload = JsonSerializer.Deserialize<CodegenPayload>(jsonPayload);
-        Assert.NotNull(payload);
-        payload.EnrichVariables();
-
-        _output.WriteLine("=== [LOG FALLBACK AUTO-POPULATE MEMBERS FROM DEVICETYPE] ===");
-        _output.WriteLine($"Shared Struct Type: {payload.SharedFlowStruct?.StructTypeName}");
-        _output.WriteLine($"Shared Struct Members Count Sau Khi Enrich: {payload.SharedFlowStruct?.Members.Count}");
-
-        foreach (var m in payload.SharedFlowStruct?.Members ?? [])
-        {
-            _output.WriteLine($"   - Member: {m.Name} ({m.Type})");
-        }
-
-        Assert.Equal(10, payload.SharedFlowStruct?.Members.Count);
-        Assert.Equal("bEnable", payload.SharedFlowStruct?.Members[0].Name);
-        Assert.Equal("nJumpStep", payload.SharedFlowStruct?.Members[9].Name);
-    }
-
-    [Fact]
     public void GeneratorContextBuilder_BuildsFlowVariableInFlowContext()
     {
         var payload = BuildPayload();
         payload.Flows[0].Name = "AutoFlow";
         payload.Flows[0].Type = "auto";
         payload.Flows[0].DiagramType = "Macro";
-        payload.Variables.Add(new DeviceVariable
+        // The web side sends the flow variable the Flows sheet links to the diagram (docs/DESIGN_FLOW_STRUCT.md).
+        var flowVariable = new DeviceVariable
         {
-            Label = "ST_AutoFlow",
-            Format = "UDT_FlowData",
-            DeclarationMode = "SymbolicBlock",
-            SignalAddresses = new Dictionary<string, string> { ["bEnable"] = "MR2100" }
-        });
+            Label = "Auto_Flow",
+            Format = "Flow",
+            SignalAddresses = new Dictionary<string, string> { ["Start"] = "MR2100" }
+        };
+        payload.Flows[0].FlowVariable = flowVariable;
+        payload.Variables.Add(flowVariable);
 
         var context = GeneratorContextBuilder.Build(payload, new SequenceResolver());
 
         Assert.NotEmpty(context.autoFlows);
         var autoFlow = context.autoFlows[0];
         Assert.NotNull(autoFlow.flowVariable);
-        Assert.Equal("ST_AutoFlow", autoFlow.flowVariable.Label);
-        Assert.Equal("MR2100", autoFlow.flowVariable.SignalAddresses["bEnable"]);
+        Assert.Equal("Auto_Flow", autoFlow.flowVariable.Label);
+        Assert.Equal("MR2100", autoFlow.flowVariable.SignalAddresses["Start"]);
+    }
+
+    [Fact]
+    public void GeneratorContextBuilder_NoLongerGuessesAnStVariable()
+    {
+        var payload = BuildPayload();
+        payload.Flows[0].Name = "AutoFlow";
+        payload.Flows[0].Type = "auto";
+        payload.Variables.Add(new DeviceVariable { Label = "ST_AutoFlow", Format = "UDT_FlowData", DeclarationMode = "SymbolicBlock" });
+
+        var context = GeneratorContextBuilder.Build(payload, new SequenceResolver());
+
+        Assert.Null(context.autoFlows[0].flowVariable);
     }
 
     private class TestSystemGenerator : ICodeGenerator

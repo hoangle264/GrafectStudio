@@ -51,7 +51,6 @@ public partial class App : PrismApplication
         RegisterSiemensTiaServices(containerRegistry);
         containerRegistry.RegisterSingleton<ISequenceResolver, SequenceResolver>();
         containerRegistry.RegisterSingleton<ICodeGenerator, SiemensLadDslGenerator>();
-        containerRegistry.RegisterSingleton<ICodeGenerator, SiemensDbUdtGenerator>();
         containerRegistry.RegisterSingleton<ICodeGenerator, AbbRapidGenerator>();
         containerRegistry.RegisterSingleton<KeyenceGenerator>();
         containerRegistry.RegisterSingleton<ISystemControlGenerator, SystemControlGenerator>();

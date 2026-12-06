@@ -29,5 +29,6 @@ public interface IWebViewBridgeService
     Task SendVariableWorkbookAsync(string json);
     Task SendVariableWorkbookExportAsync(string json);
     Task SendVariableWorkbookFileAsync(string json);
+    Task SendFlowRelationsAsync(string json);
 }
 

@@ -46,6 +46,9 @@ public class FileIOOrchestrator
         _events.GetEvent<ReadVariableWorkbookRequestedEvent>().Subscribe(OnReadVariableWorkbookRequested);
         _events.GetEvent<ExportVariableWorkbookRequestedEvent>().Subscribe(OnExportVariableWorkbookRequested);
         _events.GetEvent<VariableWorkbookFileRequestedEvent>().Subscribe(OnVariableWorkbookFileRequested);
+        _events.GetEvent<ReadFlowRelationsRequestedEvent>().Subscribe(OnReadFlowRelationsRequested);
+        _events.GetEvent<CheckFlowRelationsRequestedEvent>().Subscribe(OnCheckFlowRelationsRequested);
+        _events.GetEvent<SaveFlowRelationsRequestedEvent>().Subscribe(OnSaveFlowRelationsRequested);
     }
 
     private async void OnExportVariableWorkbookRequested(ExportVariableWorkbookPayload payload)
@@ -105,6 +108,68 @@ public class FileIOOrchestrator
         }
     }
 
+    private async void OnReadFlowRelationsRequested(ReadVariableWorkbookPayload payload)
+    {
+        var path = payload.Path;
+        try
+        {
+            if (string.IsNullOrWhiteSpace(path))
+            {
+                path = await _files.BrowseVariableWorkbookAsync() ?? string.Empty;
+                if (path.Length == 0)
+                {
+                    await _bridge.SendFlowRelationsAsync(FlowRelationsMessage.Cancelled(payload.RequestId));
+                    return;
+                }
+            }
+
+            var result = await System.Threading.Tasks.Task.Run(() => FlowRelationsReader.Read(path));
+            await _bridge.SendFlowRelationsAsync(FlowRelationsMessage.Read(payload.RequestId, path, result));
+        }
+        catch (Exception ex)
+        {
+            await _bridge.SendFlowRelationsAsync(FlowRelationsMessage.Read(payload.RequestId, path, FlowRelationsReader.Failed(ex.Message)));
+        }
+    }
+
+    /// <summary>Checks rows edited in the app against the workbook's variables; nothing is written.</summary>
+    private async void OnCheckFlowRelationsRequested(FlowRelationsEditPayload payload)
+    {
+        try
+        {
+            var result = await System.Threading.Tasks.Task.Run(() =>
+                FlowRelationsReader.Check(FlowRelationsMessage.ParseSheets(payload.SheetsJson), FlowRelationsReader.ReadVariables(payload.Path))
+                    with { Hash = payload.Hash });
+            await _bridge.SendFlowRelationsAsync(FlowRelationsMessage.Read(payload.RequestId, payload.Path, result, "check"));
+        }
+        catch (Exception ex)
+        {
+            await _bridge.SendFlowRelationsAsync(FlowRelationsMessage.Read(payload.RequestId, payload.Path, FlowRelationsReader.Failed(ex.Message), "check"));
+        }
+    }
+
+    /// <summary>Writes rows edited in the app into the workbook (after a backup), then reads the file back.</summary>
+    private async void OnSaveFlowRelationsRequested(FlowRelationsEditPayload payload)
+    {
+        try
+        {
+            var (result, backupPath) = await System.Threading.Tasks.Task.Run(() =>
+            {
+                var backup = FlowRelationsWriter.Save(payload.Path, FlowRelationsMessage.ParseSheets(payload.SheetsJson), payload.Hash, DateTime.Now);
+                return (FlowRelationsReader.Read(payload.Path), backup);
+            });
+            await _bridge.SendFlowRelationsAsync(FlowRelationsMessage.Read(payload.RequestId, payload.Path, result, "save", backupPath: backupPath));
+        }
+        catch (FlowRelationsSaveException ex)
+        {
+            await _bridge.SendFlowRelationsAsync(FlowRelationsMessage.SaveFailed(payload.RequestId, payload.Path, ex.Message));
+        }
+        catch (Exception ex)
+        {
+            await _bridge.SendFlowRelationsAsync(FlowRelationsMessage.SaveFailed(payload.RequestId, payload.Path, "Saving failed: " + ex.Message));
+        }
+    }
+
     private async void OnVariableWorkbookFileRequested(VariableWorkbookFilePayload payload)
     {
         var path = payload.Path ?? string.Empty;
@@ -129,6 +194,21 @@ public class FileIOOrchestrator
                     {
                         var backupPath = await System.Threading.Tasks.Task.Run(() => VariableWorkbookFile.Backup(path, DateTime.Now)) ?? string.Empty;
                         await _bridge.SendVariableWorkbookFileAsync(VariableWorkbookMessage.File("backup", payload.RequestId, path, backupPath: backupPath));
+                        break;
+                    }
+                case "addFlowStepMembers":
+                    {
+                        var backupPath = await System.Threading.Tasks.Task.Run(() => FlowRelationsWriter.AddFlowStepMembers(path, payload.Hash ?? string.Empty, DateTime.Now));
+                        var status = await System.Threading.Tasks.Task.Run(() => VariableWorkbookFile.Status(path));
+                        await _bridge.SendVariableWorkbookFileAsync(VariableWorkbookMessage.File("flowStepMembers", payload.RequestId, path, status, backupPath));
+                        break;
+                    }
+                case "addFlows":
+                    {
+                        var rows = FlowRelationsMessage.ParseRows(payload.FlowsJson);
+                        var backupPath = await System.Threading.Tasks.Task.Run(() => FlowRelationsWriter.AddFlows(path, rows, payload.Hash ?? string.Empty, DateTime.Now));
+                        var status = await System.Threading.Tasks.Task.Run(() => VariableWorkbookFile.Status(path));
+                        await _bridge.SendVariableWorkbookFileAsync(VariableWorkbookMessage.File("flowsAdded", payload.RequestId, path, status, backupPath));
                         break;
                     }
                 default:

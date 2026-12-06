@@ -13,7 +13,25 @@ public sealed record VariableWorkbook(
     WorkbookMeta Meta,
     IReadOnlyList<WorkbookStruct> Structs,
     IReadOnlyList<WorkbookVariable> Variables,
-    IReadOnlyList<WorkbookPhysicalIO> PhysicalIOs);
+    IReadOnlyList<WorkbookPhysicalIO> PhysicalIOs)
+{
+    /// <summary>
+    /// Which diagram each flow variable drives, from the Flows sheet (empty when the sheet is missing).
+    /// Code generation takes a diagram's step addresses from this variable (docs/DESIGN_FLOW_STRUCT.md).
+    /// Read only; the exporter copies the Flows sheet as it is.
+    /// </summary>
+    public IReadOnlyList<WorkbookFlowLink> FlowLinks { get; init; } = System.Array.Empty<WorkbookFlowLink>();
+
+    /// <summary>
+    /// Step members (ActiveWord, CompleteWord, StepNo) that the declared struct Flow lacks; the Sync dialog offers to add
+    /// them to the file. Empty when struct Flow has them all or is not declared.
+    /// </summary>
+    public IReadOnlyList<string> MissingFlowStepMembers { get; init; } = System.Array.Empty<string>();
+}
+
+/// <summary>A Flows row: the flow variable <paramref name="Code"/> drives the diagram named <paramref name="Diagram"/>.</summary>
+/// <param name="Diagram">The Diagram cell, or the code itself when that cell is blank or the column is missing.</param>
+public sealed record WorkbookFlowLink(string Code, string Diagram, int Row);
 
 public sealed record WorkbookMeta(
     string FormatVersion,
@@ -96,7 +114,9 @@ public static class WorkbookFormat
     /// <summary>Sheets that are never a struct sheet (FileSheet included so issues about the file never clash).</summary>
     public static readonly IReadOnlyList<string> ReservedSheetNames = new[]
     {
-        ReadmeSheet, MetaSheet, StructDataSheet, StructViewSheet, VariablesSheet, IOMappingSheet, ListsSheet, FileSheet
+        ReadmeSheet, MetaSheet, StructDataSheet, StructViewSheet, VariablesSheet, IOMappingSheet, ListsSheet, FileSheet,
+        // Flow relations (FlowRelationsFormat): read by FlowRelationsReader, never a struct sheet.
+        "Flows", "Relations", "Cases"
     };
 
     public const int MaxSheetNameLength = 31;

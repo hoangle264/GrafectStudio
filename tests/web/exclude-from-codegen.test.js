@@ -28,7 +28,7 @@ function project(opts = {}) {
     u2flow: [step('x0', 1)],
   };
   return {
-    project: { id: 'p', name: 'P', units: [{ id: 'u1', name: 'Unit1' }, { id: 'u2', name: 'Unit2' }], diagrams, devices: [], variables: { imported: [], user: [] } },
+    project: { id: 'p', name: 'P', units: [{ id: 'u1', name: 'Unit1' }, { id: 'u2', name: 'Unit2' }], diagrams, devices: [], variables: { imported: [], user: [] }, flowLinks: opts.flowLinks || [] },
     loadDiagramData: id => ({ state: { steps: data[id], transitions: [], connections: [] } }),
     getAssets: () => ({ deviceLibraryPath: '', templateRootPath: '', outputPath: '' }),
   };
@@ -47,7 +47,9 @@ run('excluded WIP flow is left out, content not validated', () => flowIds(P.buil
 run('(a) excluded MacroStep still called -> error', () => flowIds(P.buildCSharpUnitPayload(project({ exclude: ['wip', 'sub'] }), 'Keyence', 'u1')), /^ERR Flow "Main" \(S2\) calls flow "SubMove", which is excluded/);
 run('(a) excluded MacroStep not called -> fine', () => flowIds(P.buildCSharpUnitPayload(project({ exclude: ['wip', 'sub'], mainCallsSub: false }), 'Keyence', 'u1')), 'OK main');
 run('(b) excluded flow keeps its MR range', () => flowIds(P.buildCSharpUnitPayload(project({ exclude: ['wip'], patch: [['main', { baseMr: 'MR300' }]] }), 'Keyence', 'u1')), /^ERR MR range overlap .*WipFlow \(excluded from codegen\)/);
-run('(b) numeric register reserved', () => flowIds(P.buildCSharpUnitPayload(project({ exclude: ['wip'], patch: [['wip', { addressMode: 'numeric', activeWord: 'DM0' }], ['main', { addressMode: 'numeric', activeWord: 'DM0' }]], mainCallsSub: false }), 'Keyence', 'u1')), /^ERR Step register DM0 .*excluded from codegen/);
+// The step register is the flow variable's StepNo, so an excluded flow still holds its flow variable.
+const sharedFlowVar = [{ code: 'FL_Main', diagram: 'Main' }, { code: 'FL_Main', diagram: 'WipFlow' }];
+run('(b) numeric register reserved', () => flowIds(P.buildCSharpUnitPayload(project({ exclude: ['wip'], flowLinks: sharedFlowVar, patch: [['wip', { addressMode: 'numeric' }], ['main', { addressMode: 'numeric' }]], mainCallsSub: false }), 'Keyence', 'u1')), /^ERR Flow variable FL_Main is linked to both "Main" and "WipFlow \(excluded from codegen\)"/);
 run('(c) orchestrator calls excluded flow -> error', () => flowIds(P.buildCSharpUnitPayload(project({ exclude: ['u2flow'] }), 'Keyence', 'u2')), /^ERR Orchestrator flow "Orch" \(S2\) calls flow "U2Flow"/);
 run('(d) unit with every flow excluded -> error', () => flowIds(P.buildCSharpUnitPayload(project({ exclude: ['orch', 'u2flow'] }), 'Keyence', 'u2')), 'ERR Unit "Unit2" has no flow to generate: every flow is excluded from codegen.');
 run('(d) also before "No diagram selected"', () => flowIds(P.buildCSharpUnitPayload(project({ exclude: ['orch', 'u2flow'] }), 'Keyence', 'u2', [])), /^ERR Unit "Unit2" has no flow/);

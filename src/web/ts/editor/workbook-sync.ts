@@ -21,7 +21,15 @@ namespace GrafcetStudioWorkbookSync {
     signalAddresses: Record<string, string>; row: number;
   }
   export interface WorkbookPhysicalIO { deviceTag: string; plcAddress: string; direction: string; description: string; row: number; }
-  export interface Workbook { meta: WorkbookMeta; structs: WorkbookStruct[]; variables: WorkbookVariable[]; physicalIOs: WorkbookPhysicalIO[]; }
+  /** A Flows row: flow variable `code` drives diagram `diagram` (the code itself when the Diagram cell is blank). */
+  export interface WorkbookFlowLink { code: string; diagram: string; row: number; }
+  export interface Workbook {
+    meta: WorkbookMeta; structs: WorkbookStruct[]; variables: WorkbookVariable[]; physicalIOs: WorkbookPhysicalIO[];
+    /** Read only; absent in a model built by the app for export. */
+    flowLinks?: WorkbookFlowLink[];
+    /** Step members (ActiveWord, CompleteWord, StepNo) the declared struct Flow lacks; Sync offers to add them to the file. */
+    missingFlowStepMembers?: string[];
+  }
   /** blocking: the file could not be read. Otherwise a warning: the row was read as the message says. */
   export interface WorkbookIssue { sheet: string; row: number; message: string; text: string; blocking?: boolean; }
   export interface WorkbookMessage {
@@ -33,7 +41,7 @@ namespace GrafcetStudioWorkbookSync {
 
   // ---- Diff -------------------------------------------------------------------------------------------
 
-  export type Section = 'struct' | 'variable' | 'io';
+  export type Section = 'struct' | 'variable' | 'io' | 'flow';
   export type ChangeKind = 'add' | 'change' | 'remove';
 
   export interface DiffRow {
@@ -65,7 +73,6 @@ namespace GrafcetStudioWorkbookSync {
   }
 
   const PRIMITIVES = ['Bool', 'Int', 'DInt', 'UInt', 'UDInt', 'Real', 'LReal', 'Word', 'DWord', 'Byte', 'String', 'Time'];
-  const FLOW_STRUCT_SOURCE = 'flowStruct';
 
   const lower = (value: unknown): string => String(value == null ? '' : value).toLowerCase();
   const text = (value: unknown): string => String(value == null ? '' : value);
@@ -105,10 +112,9 @@ namespace GrafcetStudioWorkbookSync {
     return project.ioMapping;
   }
 
-  /** Variables the workbook owns: the shared-flow ST_ variables and Siemens block members are left out. */
+  /** Variables the workbook owns: every global variable except old SymbolicBlock ones (never in Excel). */
   function isManaged(variable: ProjectVariable | null | undefined): variable is ProjectVariable {
     return !!variable && !!variable.label
-      && variable.source !== FLOW_STRUCT_SOURCE
       && variable.declarationMode !== 'SymbolicBlock';
   }
 
@@ -355,7 +361,31 @@ namespace GrafcetStudioWorkbookSync {
         usages: entry && entry.appVariable ? ['IO Mapping › mapped to ' + entry.appVariable] : []
       });
     });
+
+    // Flow → diagram links (Flows sheet): one row for the whole list.
+    const flowRow = diffFlowLinks(project.flowLinks || [], flowLinksOf(workbook));
+    if (flowRow) rows.push(flowRow);
     return rows;
+  }
+
+  function flowLinksOf(workbook: Workbook): GrafcetStudioProject.FlowLink[] {
+    return (workbook.flowLinks || []).map(link => ({ code: text(link.code), diagram: text(link.diagram) }));
+  }
+
+  function diffFlowLinks(current: GrafcetStudioProject.FlowLink[], next: GrafcetStudioProject.FlowLink[]): DiffRow | null {
+    const line = (link: GrafcetStudioProject.FlowLink) => link.code === link.diagram ? link.code : link.code + ' → ' + link.diagram;
+    const was = new Map(current.map(link => [lower(link.code), link] as [string, GrafcetStudioProject.FlowLink]));
+    const will = new Map(next.map(link => [lower(link.code), link] as [string, GrafcetStudioProject.FlowLink]));
+    const details: string[] = [];
+    next.forEach(function(link) {
+      const old = was.get(lower(link.code));
+      if (!old) details.push('+ ' + line(link));
+      else if (old.diagram !== link.diagram || old.code !== link.code) details.push('~ ' + line(old) + '  ⇒  ' + line(link));
+    });
+    current.forEach(link => { if (!will.has(lower(link.code))) details.push('− ' + line(link)); });
+    if (!details.length) return null;
+    const kind: ChangeKind = !current.length ? 'add' : !next.length ? 'remove' : 'change';
+    return { id: 'flow:links', section: 'flow', kind, name: 'Flow variables → diagrams', details, usages: [] };
   }
 
   // ---- Apply ------------------------------------------------------------------------------------------
@@ -535,6 +565,7 @@ namespace GrafcetStudioWorkbookSync {
     const selected = new Set(selectedIds);
     const run = function(project: Project): { gone: string[]; added: string[] } {
       applyStructs(project, workbook, selected);
+      if (selected.has('flow:links')) project.flowLinks = flowLinksOf(workbook);
       const gone = applyVariables(ctx, project, workbook, selected);
       const added = applyPhysicalIOs(project, workbook, selected);
       unmapGone(project, gone);
