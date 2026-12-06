@@ -354,6 +354,22 @@ public class FlowRelationsReaderTests
         Assert.DoesNotContain(result.Issues, i => i.Severity != FlowRelationsFormat.Note);
         Assert.Equal(ExampleRelations.Length, result.Model!.Relations.Count);
         Assert.True(VariableWorkbookReader.Read(back).Ok);
+        foreach (var name in FlowRelationsFormat.SheetNames) AssertDataRowsBordered(back.Worksheet(name));
+    }
+
+    /// <summary>Every data row has thin borders on every column that has a header.</summary>
+    internal static void AssertDataRowsBordered(IXLWorksheet sheet)
+    {
+        var lastColumn = sheet.Row(1).LastCellUsed()!.Address.ColumnNumber;
+        var lastRow = sheet.LastRowUsed()!.RowNumber();
+        Assert.True(lastRow >= 2, $"{sheet.Name} has no data rows");
+        for (var r = 2; r <= lastRow; r++)
+            foreach (var c in new[] { 1, lastColumn })
+            {
+                var border = sheet.Cell(r, c).Style.Border;
+                Assert.True(border.LeftBorder == XLBorderStyleValues.Thin && border.RightBorder == XLBorderStyleValues.Thin
+                            && border.BottomBorder == XLBorderStyleValues.Thin, $"{sheet.Name}!R{r}C{c} has no border");
+            }
     }
 
     [Fact]
@@ -454,6 +470,19 @@ public class FlowRelationsWriterTests
         // T5 became a variable of struct Flow on the Flow sheet.
         var variables = VariableWorkbookReader.Read(workbook).Workbook!;
         Assert.Equal("Flow", variables.Variables.Single(v => v.Label == "T5").DataType);
+
+        // ...with the same thin borders as the generated rows, across every column of the sheet.
+        var flowSheet = workbook.Worksheet("Flow");
+        var t5 = flowSheet.RowsUsed().Single(r => r.Cell(1).GetString() == "T5").RowNumber();
+        var lastColumn = flowSheet.Row(1).LastCellUsed()!.Address.ColumnNumber;
+        foreach (var c in new[] { 1, 2, lastColumn })
+        {
+            var border = flowSheet.Cell(t5, c).Style.Border;
+            Assert.Equal(XLBorderStyleValues.Thin, border.LeftBorder);
+            Assert.Equal(XLBorderStyleValues.Thin, border.RightBorder);
+            Assert.Equal(XLBorderStyleValues.Thin, border.BottomBorder);
+        }
+        foreach (var name in FlowRelationsFormat.SheetNames) FlowRelationsReaderTests.AssertDataRowsBordered(workbook.Worksheet(name));
     }
 
     private const int ExampleCount = 17;
@@ -477,6 +506,9 @@ public class FlowRelationsWriterTests
         var variables = VariableWorkbookReader.Read(workbook).Workbook!;
         Assert.Equal(13, variables.Structs.Single(s => s.Name == "Flow").Signals.Count); // 10 Bool signals + 3 step members
         Assert.Equal(new[] { "VC", "T1" }, variables.Variables.Where(v => v.DataType == "Flow").Select(v => v.Label));
+        var structData = workbook.Worksheet("StructData");
+        Assert.All(structData.RowsUsed().Skip(1).Where(r => r.Cell(1).GetString() == "Flow"),
+            r => Assert.Equal(XLBorderStyleValues.Thin, r.Cell(5).Style.Border.RightBorder));
         Assert.True(workbook.Worksheet("Flows").Position < workbook.Worksheet("_Lists").Position);
     }
 

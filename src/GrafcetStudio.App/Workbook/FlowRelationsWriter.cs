@@ -114,6 +114,7 @@ public static class FlowRelationsWriter
             structData.Cell(next, 3).Value = dataType;
             structData.Cell(next, 4).Value = "Var";
             structData.Cell(next, 5).Value = comment;
+            VariableWorkbookWriter.BorderDataRow(structData, next, WorkbookFormat.StructDataHeaders.Count);
             next++;
         }
         return missing.Count;
@@ -161,6 +162,7 @@ public static class FlowRelationsWriter
         }
         foreach (var n in existing.Where(n => !kept.Contains(n)).OrderByDescending(n => n))
             sheet.Row(n).Delete();
+        VariableWorkbookWriter.BorderDataRows(sheet);
     }
 
     private static IXLWorksheet SheetFor(XLWorkbook workbook, string name) =>
@@ -213,6 +215,7 @@ public static class FlowRelationsWriter
         var columns = WritableColumns(sheet, FlowRelationsFormat.FlowsSheet, FlowRelationsFormat.FlowsHeaders, added);
         var next = last + 1;
         foreach (var row in added) Put(sheet, columns, next++, row);
+        VariableWorkbookWriter.BorderDataRows(sheet);
         EnsureFlowVariables(workbook, added);
         return added.Count;
     }
@@ -262,6 +265,7 @@ public static class FlowRelationsWriter
                 structData.Cell(next, 3).Value = dataType;
                 structData.Cell(next, 4).Value = varType;
                 structData.Cell(next, 5).Value = comment;
+                VariableWorkbookWriter.BorderDataRow(structData, next, WorkbookFormat.StructDataHeaders.Count);
                 next++;
             }
             signals = members.Select(m => m.Name).ToList();
@@ -302,10 +306,12 @@ public static class FlowRelationsWriter
             flowSheet.SetTabColor(XLColor.FromHtml("#7030A0"));
         }
         var flowRow = (flowSheet.LastRowUsed()?.RowNumber() ?? 1) + 1;
+        var flowColumns = flowSheet.Row(1).LastCellUsed()?.Address.ColumnNumber ?? 2;
         foreach (var (code, name) in missing)
         {
             flowSheet.Cell(flowRow, 1).Value = code;
             flowSheet.Cell(flowRow, 2).Value = name;
+            VariableWorkbookWriter.BorderDataRow(flowSheet, flowRow, flowColumns);
             flowRow++;
         }
     }

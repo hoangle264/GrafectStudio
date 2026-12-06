@@ -447,7 +447,7 @@ public static class VariableWorkbookWriter
         {
             if (previous is not null && previous.TryGetWorksheet(name, out var old))
             {
-                old.CopyTo(workbook, name);
+                BorderDataRows(old.CopyTo(workbook, name));
                 continue;
             }
             AddFlowRelationSheet(workbook, name);
@@ -483,6 +483,18 @@ public static class VariableWorkbookWriter
 
     /// <summary>Header cell styled like the rest of the workbook.</summary>
     internal static void StyleHeaderCell(IXLCell cell, string text) => HeaderCell(cell, text, key: false);
+
+    /// <summary>Thin borders on columns 1..<paramref name="lastColumn"/> of a data row, as the generated rows have.</summary>
+    internal static void BorderDataRow(IXLWorksheet sheet, int row, int lastColumn) =>
+        Bordered(sheet.Range(row, 1, row, Math.Max(1, lastColumn)));
+
+    /// <summary>Thin borders on every data row (2..last used) across the columns that have a header.</summary>
+    internal static void BorderDataRows(IXLWorksheet sheet)
+    {
+        var lastColumn = sheet.Row(1).LastCellUsed()?.Address.ColumnNumber ?? 0;
+        var lastRow = sheet.LastRowUsed()?.RowNumber() ?? 0;
+        if (lastColumn > 0 && lastRow >= 2) Bordered(sheet.Range(2, 1, lastRow, lastColumn));
+    }
 
     private static void WriteLists(IXLWorksheet sheet)
     {
