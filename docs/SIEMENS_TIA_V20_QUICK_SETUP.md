@@ -41,7 +41,7 @@ src\GrafcetStudio.TiaBridge.V20\bin\Debug\net48\GrafcetStudio.TiaBridge.V20.exe 
 
 ## 4. Chon V20 trong GrafcetStudio
 
-1. Mo modal sinh code, chon target `siemens-lad` hoac `siemens-db`.
+1. Mo modal sinh code, chon target `siemens-lad` (target `siemens-db` da bo, xem docs/DESIGN_FLOW_STRUCT.md).
 2. O dong `Siemens TIA mode`, chon `TIA: V20`. Lua chon nay ap dung cho ca Preview XML va Push, va duoc luu vao config.
 3. Version chon o day ghi de `TIA_VERSION` trong template `.lad.hbs`.
 

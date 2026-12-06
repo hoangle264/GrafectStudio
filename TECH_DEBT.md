@@ -104,6 +104,32 @@ Thêm một test: lưu thuộc tính một flow orchestrator thì `category` và
 
 ---
 
+## [TD-007] `project.unitConfig` còn được đọc sau khi bỏ import CSV Unit Station
+
+| Trường | Nội dung |
+|---|---|
+| **Ngày ghi nhận** | 2026-12-04 |
+| **Mức độ** | 🟢 Thấp — chạy đúng, chỉ là hai nơi lưu địa chỉ Unit Station cùng tồn tại |
+| **Module liên quan** | [`payload.ts:377`](src/web/ts/codegen/payload.ts#L377), [`payload.ts:624`](src/web/ts/codegen/payload.ts#L624), [`CodegenPayload.cs:51`](src/GrafcetStudio.App/Domain/Models/CodegenPayload.cs#L51), [`ErrorGenerator.cs:74`](src/GrafcetStudio.App/Generators/ErrorGenerator.cs#L74), [`MapIOGenerator.cs:78`](src/GrafcetStudio.App/Generators/MapIOGenerator.cs#L78), [`MultiFileGenerator.cs:133`](src/GrafcetStudio.App/Generators/MultiFileGenerator.cs#L133), `vars.ts` / `vars-ui.ts` / `io-mapping.ts` (`gvtGetUnitAddr`), [`workbook-sync.ts`](src/web/ts/editor/workbook-sync.ts) |
+
+### Vấn đề
+
+Giai đoạn 5 của Excel source of truth ([DESIGN_EXCEL_SOURCE_OF_TRUTH.md](docs/DESIGN_EXCEL_SOURCE_OF_TRUTH.md)) đã bỏ import CSV Unit Station, nên không còn đường nào ghi mới vào `project.unitConfig`. Thiết kế dự định bỏ luôn `unitConfig`, nhưng project cũ vẫn lưu địa chỉ unit ở đó, và codegen (web payload + 3 generator C#), bảng biến, IO Mapping, AI chat đều còn đọc nó. Bỏ ngay thì project cũ mất địa chỉ unit.
+
+Hiện tại: Sync from Excel coi mỗi dòng `unitConfig` là biến `Unit Station`; Apply gỡ dòng `unitConfig` và ghi biến vào `project.excelVars`. Export ghi `unitConfig` ra workbook như biến `Unit Station`.
+
+### Phương án đề xuất khi xử lý
+
+- Migrate khi mở project: chuyển mỗi `unitConfig[key]` thành biến `Unit Station` trong `excelVars` (cùng cách Sync đang làm), rồi xoá `unitConfig`.
+- Sau đó bỏ đọc `unitConfig` ở payload, generator C# (`CodegenPayload.UnitConfig`, ErrorGenerator, MapIOGenerator, MultiFileGenerator), `gvtGetUnitAddr`, io-mapping và test C# liên quan (`GeneratorSmokeTests`, `SignalLabelFallbackTests`).
+
+### Điều kiện để ưu tiên xử lý
+
+- Khi không còn project cũ nào dùng `unitConfig`, hoặc khi đụng tới codegen Unit Station
+- Khi có lỗi do hai nguồn địa chỉ Unit Station lệch nhau
+
+---
+
 *File này được duy trì thủ công. Khi một mục được xử lý xong, chuyển nó sang mục `## Đã Xử Lý` bên dưới và ghi ngày hoàn thành.*
 
 ## Đã Xử Lý

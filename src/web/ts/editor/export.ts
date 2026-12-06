@@ -83,6 +83,7 @@ interface ImportRawProjectPayload {
   unitConfig?: Record<string, GrafcetStudioProject.UnitConfig>;
   plcConfig?: GrafcetStudioProject.PlcConfig;
   plcName?: string;
+  loadedBaseline?: GrafcetStudioProject.LoadedBaseline;
   diagrams?: ImportRawDiagramEntry[];
 }
 
@@ -161,6 +162,7 @@ function handleImport(e: Event): void {
             unitConfig: JSON.parse(JSON.stringify(raw.unitConfig || {})),
             plcConfig: JSON.parse(JSON.stringify(raw.plcConfig || {})),
             plcName: raw.plcName || raw.plcConfig?.name || '',
+            loadedBaseline: raw.loadedBaseline ? JSON.parse(JSON.stringify(raw.loadedBaseline)) : undefined,
             diagrams: []
           };
           if (raw.devCategories) (project as unknown as { devCategories?: unknown[] }).devCategories = raw.devCategories.map(c => ({ ...c }));
@@ -299,6 +301,8 @@ function exportProject(): void {
     unitConfig: JSON.parse(JSON.stringify(project.unitConfig || {})),
     plcConfig: JSON.parse(JSON.stringify(project.plcConfig || {})),
     plcName: project.plcName || '',
+    // Output as last loaded into the PLC (docs/DESIGN_OUTPUT_DIFF.md), so the diff survives export/import.
+    loadedBaseline: project.loadedBaseline ? JSON.parse(JSON.stringify(project.loadedBaseline)) : undefined,
     diagrams,
     version: '3.0',
     exported: new Date().toISOString()

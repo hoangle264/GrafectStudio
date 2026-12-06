@@ -72,17 +72,16 @@ Thứ tự tải script phải bám đúng `src/index.html`. Thứ tự hiện t
 13. `js/editor/export.js`
 14. `js/editor/tables.js`
 15. `js/editor/vars.js`
-16. `js/editor/excel-import.js`
-17. `js/codegen/sequence.js`
-18. `js/codegen/templates-bundle.js`
-19. `js/codegen/unit-config.js`
-20. `js/codegen/template-manager.js`
-21. `js/codegen/runtime-metadata.js`
-22. `js/codegen/runtime-resolver.js`
-23. `js/codegen/runtime-planner.js`
-24. `js/codegen/output-binding-planner.js`
-25. `js/codegen/runtime-debug.js`
-26. `js/codegen/modal.js`
+16. `js/codegen/sequence.js`
+17. `js/codegen/templates-bundle.js`
+18. `js/codegen/unit-config.js`
+19. `js/codegen/template-manager.js`
+20. `js/codegen/runtime-metadata.js`
+21. `js/codegen/runtime-resolver.js`
+22. `js/codegen/runtime-planner.js`
+23. `js/codegen/output-binding-planner.js`
+24. `js/codegen/runtime-debug.js`
+25. `js/codegen/modal.js`
 
 Không được giả định load order kiểu `constants -> utils -> store`. Hãy bám đúng file HTML hiện có.
 
@@ -128,11 +127,6 @@ Không được giả định load order kiểu `constants -> utils -> store`. H
 - `src/js/editor/vars.js`
   - quản lý `VARIABLE TABLE` cho diagram-local vars
   - quản lý `GLOBAL VARIABLES` panel cho `project.excelVars` và `project.unitConfig`
-
-- `src/js/editor/excel-import.js`
-  - modal import CSV
-  - hỗ trợ import `Unit Station`, `Cylinder CSV`, `Struct Data`
-  - sync dữ liệu import vào `project.excelVars` và/hoặc `project.unitConfig`
 
 ### 4.3 Codegen
 
@@ -218,7 +212,7 @@ Nó có:
 
 - ô filter `#gvt-search`
 - count `#gvt-count`
-- nút `📥 Import` để mở `showExcelImportModal()`
+- nút `📗 Sync Excel` / `📗 Export Excel` (variable workbook, mục 9)
 - bảng `#gvt-tbody`
 
 ### 6.3 Variable Table panel
@@ -278,62 +272,23 @@ Chức năng:
 - import dữ liệu có thể làm thay đổi `project.devices`
 - không nên sửa flow này một cách cục bộ mà bỏ qua migration/sync trong `store.js`
 
-## 9. Import CSV hiện tại
+## 9. Variable workbook (Excel) thay cho import CSV
 
-### 9.1 Modal import
+Struct Data, biến toàn cục và Physical IO lấy từ một file `.xlsx` (thiết kế: `docs/DESIGN_EXCEL_SOURCE_OF_TRUTH.md`). Import CSV cũ (Unit Station, Struct Data, Variables, Physical IO, `showExcelImportModal`) đã bỏ ở giai đoạn 5 (2026-12-04).
 
-`showExcelImportModal()` hiện hỗ trợ 3 loại import:
+### 9.1 Luồng
 
-1. `Unit Station`
-2. `Cylinder CSV`
-3. `Struct Data`
+- `Sync from Excel` / `📗 Sync Excel` → `showWorkbookSync()` (`workbook-sync-ui.ts`): C# đọc file (`READ_VARIABLE_WORKBOOK`), web so khác biệt (`workbook-sync.ts`) rồi Apply.
+- `Export to Excel` / `📗 Export Excel` → `showWorkbookExport()`: web dựng model, C# ghi file (`EXPORT_VARIABLE_WORKBOOK`).
+- Liên kết file (`workbook-link-ui.ts`): khoá sửa trong app, theo dõi file, sao lưu, phát hiện lệch.
+- Biến từ workbook lưu vào `project.excelVars`; `project.unitConfig` của project cũ vẫn đọc được, Apply chuyển chúng thành biến `Unit Station`.
 
-UI có radio `name="ei-import-type"` để chọn loại import.
+### 9.2 Struct `Unit Station`
 
-### 9.2 Import `Cylinder CSV`
+Biến có kiểu `Unit Station` trong workbook (sheet riêng của struct) thì:
 
-- parse qua `eiParseCylinderCSV()`
-- lưu vào `project.excelVars`
-- mỗi entry có `format: 'Cylinder'`
-- có canonical mapping cho `cyl_*`
-- validate địa chỉ bằng `EI_KV_ADDR_RE`
-
-### 9.3 Import `Unit Station`
-
-- parse qua `eiParseUnitCSV()`
-- ưu tiên đọc theo header name nếu file có header
-- fallback về schema cũ nếu không có header
-- lưu vào `project.unitConfig`
-
-Các cột hiện được hỗ trợ bao gồm:
-
-- `UnitName`
-- `UnitIndex`
-- `OriginBase`
-- `AutoBase`
-- `OriginFlag`
-- `AutoFlag`
-- `ManualFlag`
-- `ErrorFlag`
-- `Start`
-- `Stop`
-- `Reset`
-- `EStop`
-- `HomeDone`
-
-### 9.4 Import `Struct Data`
-
-- parse qua `eiParseStructCSV(rows, structTypeName)`
-- map cột theo thứ tự `signals[]` của Struct Data type đã chọn trong `project.devices`
-- lưu vào `project.excelVars`
-- `signalAddresses` lưu key theo `sig.id` nội bộ của Struct Data; khi codegen output, `unit-config.js` sẽ chuẩn hóa thêm map theo `sig.name` (`signalsByName`) để template đọc ổn định theo tên signal
-
-### 9.5 Special case: Struct Data = `Unit Station`
-
-Nếu import qua `Struct Data` và chọn đúng struct type `Unit Station` thì hệ thống sẽ:
-
-1. lưu row vào `project.excelVars`
-2. không sync/mirror sang `project.unitConfig`
+1. lưu vào `project.excelVars`
+2. không sync/mirror sang `project.unitConfig` (dòng `unitConfig` cùng label bị gỡ khi Apply)
 3. codegen đọc lại `project.excelVars` để dựng `ctx.unit`
 
 Tên field trong HBS phải dùng đúng `name` của signal trong Struct Data:
@@ -650,7 +605,7 @@ Legacy keys vẫn còn:
 
 ### 12.1 Nếu lỗi import / global vars
 
-- `src/js/editor/excel-import.js`
+- `src/web/ts/editor/workbook-sync.ts`
 - `src/js/editor/vars.js`
 - `src/js/core/store.js`
 

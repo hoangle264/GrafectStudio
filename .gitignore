@@ -87,8 +87,6 @@ src/web/js/core/interop.js
 src/web/js/core/store-persistence.js
 src/web/js/core/store.js
 src/web/js/core/struct-nesting.js
-src/web/js/editor/excel-import-ui.js
-src/web/js/editor/excel-import.js
 src/web/js/editor/io-mapping-ui.js
 src/web/js/editor/io-mapping.js
 src/web/js/editor/tables-ui.js
@@ -104,6 +102,12 @@ src/web/js/editor/vars.js
 src/web/js/editor/history.js
 src/web/js/editor/ui-feedback.js
 src/web/js/types/project.js
+src/web/js/editor/workbook-sync.js
+src/web/js/editor/workbook-sync-ui.js
+src/web/js/editor/workbook-link-ui.js
+src/web/js/editor/flow-relations.js
+src/web/js/editor/flow-relations-ui.js
+src/web/js/codegen/output-diff.js
 # Generated icons
 assets/icons/
 

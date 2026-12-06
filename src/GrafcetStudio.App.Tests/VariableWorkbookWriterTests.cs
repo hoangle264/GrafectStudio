@@ -1,0 +1,215 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text.Json;
+using ClosedXML.Excel;
+using GrafcetStudio.App.Workbook;
+using Xunit;
+
+namespace GrafcetStudio.App.Tests;
+
+public class VariableWorkbookWriterTests
+{
+    private static readonly string TemplatePath = Path.Combine(FindRepoRoot(), "docs", "samples", "excel", "GrafcetStudio_Variables_Template.xlsx");
+
+    private static string FindRepoRoot()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "GrafectStudio.sln"))) dir = dir.Parent;
+        return dir?.FullName ?? throw new InvalidOperationException("Repository root (GrafectStudio.sln) not found.");
+    }
+
+    private static VariableWorkbook Template() => VariableWorkbookReader.Read(TemplatePath).Workbook!;
+
+    /// <summary>Writes the model the way the app does (to a file stream) and reads it back.</summary>
+    private static VariableWorkbookReadResult RoundTrip(VariableWorkbook model)
+    {
+        using var stream = new MemoryStream();
+        using (var workbook = VariableWorkbookWriter.Build(model)) workbook.SaveAs(stream);
+        stream.Position = 0;
+        return VariableWorkbookReader.Read(stream);
+    }
+
+    private static string Json(object value) => JsonSerializer.Serialize(value);
+
+    [Fact]
+    public void WrittenWorkbook_ReadsBackToTheSameModel()
+    {
+        var model = Template();
+
+        var back = RoundTrip(model);
+
+        Assert.True(back.Ok, string.Join("\n", back.Issues));
+        Assert.Equal(Json(model.Structs), Json(back.Workbook!.Structs));
+        Assert.Equal(Json(model.Variables), Json(back.Workbook.Variables));
+        Assert.Equal(Json(model.PhysicalIOs), Json(back.Workbook.PhysicalIOs));
+        Assert.Equal(model.Meta.Platform, back.Workbook.Meta.Platform);
+        Assert.Equal(model.Meta.ProjectName, back.Workbook.Meta.ProjectName);
+    }
+
+    [Fact]
+    public void WrittenWorkbook_HasTheTemplateLayout()
+    {
+        using var workbook = VariableWorkbookWriter.Build(Template());
+
+        Assert.Equal(
+            new[] { "README", "Meta", "StructData", "StructView", "Variables", "Gripper", "CylUnit", "Motor", "Unit Station", "IOMapping", "Flows", "Relations", "Cases", "_Lists" },
+            workbook.Worksheets.Select(s => s.Name));
+        Assert.Equal(XLWorksheetVisibility.Hidden, workbook.Worksheet("_Lists").Visibility);
+        Assert.True(workbook.Worksheet("StructData").DataValidations.Any());
+        Assert.True(workbook.Worksheet("Variables").DataValidations.Any());
+        Assert.True(workbook.Worksheet("IOMapping").DataValidations.Any());
+
+        // Variables holds basic-type variables only.
+        var vars = workbook.Worksheet("Variables");
+        Assert.Equal(3, vars.LastRowUsed()!.RowNumber());
+        Assert.Equal("G_AutoMode", vars.Cell(2, 1).GetString());
+
+        // A struct sheet: one row per variable, one column per leaf path.
+        var cyl = workbook.Worksheet("CylUnit");
+        Assert.Equal(new[] { "Label", "Comment", "Valve.CoilA", "Valve.CoilB", "Limit.LSH", "Limit.LSL", "Lock" },
+            cyl.Row(1).CellsUsed().Select(c => c.GetString()));
+        Assert.Equal("CY_Lift", cyl.Cell(3, 1).GetString());
+        Assert.Equal("MR112", cyl.Cell(3, 3).GetString());
+        Assert.True(cyl.Cell(3, 7).IsEmpty());
+        Assert.Contains("Bool", cyl.Cell(1, 3).GetComment().Text);
+        Assert.True(cyl.ConditionalFormats.Count() >= 3);
+    }
+
+    [Fact]
+    public void DuplicateMarks_LookAcrossEveryAddressSheet()
+    {
+        using var workbook = VariableWorkbookWriter.Build(Template());
+
+        var formulas = workbook.Worksheet("IOMapping").ConditionalFormats.SelectMany(f => f.Values.Values).Select(v => v.Value).ToList();
+        Assert.Contains(formulas, f => f.Contains("'Variables'!") && f.Contains("'Gripper'!") && f.Contains("'Unit Station'!"));
+    }
+
+    [Fact]
+    public void StructView_IsRebuiltAsATreeWithTheStructSheets()
+    {
+        using var workbook = VariableWorkbookWriter.Build(Template());
+        var view = workbook.Worksheet("StructView");
+
+        Assert.Equal("Gripper", view.Cell(4, 1).GetString());
+        Assert.Equal("▸ Cyl", view.Cell(5, 1).GetString().Trim());
+        Assert.Equal("• CoilA", view.Cell(7, 1).GetString().Trim());
+        Assert.Equal("CylUnit", view.Cell(5, 6).GetString());
+        Assert.Equal(2, view.Cell(5, 7).GetValue<int>());
+        Assert.Equal("CY_Push, CY_Lift", view.Cell(5, 8).GetString());
+        Assert.True(view.Cell(5, 6).HasHyperlink);
+    }
+
+    [Fact]
+    public void AddressesThatLookLikeNumbers_StayText()
+    {
+        var model = Template();
+        var vars = model.Variables.Select(v => v.Label switch
+        {
+            "G_ProductCount" => v with { Address = "0100" },
+            "MOT_Conv" => v with { SignalAddresses = new Dictionary<string, string>(v.SignalAddresses) { ["Run"] = "0200" } },
+            _ => v
+        }).ToList();
+
+        var back = RoundTrip(model with { Variables = vars });
+
+        Assert.Equal("0100", back.Workbook!.Variables.Single(v => v.Label == "G_ProductCount").Address);
+        Assert.Equal("0200", back.Workbook.Variables.Single(v => v.Label == "MOT_Conv").SignalAddresses["Run"]);
+    }
+
+    [Fact]
+    public void DataTheReaderWarnsAbout_IsStillWrittenAndThenReported()
+    {
+        var model = Template();
+        var vars = model.Variables.ToList();
+        // A struct type missing from StructData, and an address under a path the struct does not have.
+        vars.Add(new WorkbookVariable("PUMP1", "Pump", true, string.Empty, string.Empty, new Dictionary<string, string> { ["Run"] = "MR4000" }, 0));
+        var index = vars.FindIndex(v => v.Label == "GRP_Pick");
+        vars[index] = vars[index] with { SignalAddresses = new Dictionary<string, string>(vars[index].SignalAddresses) { ["OldSignal"] = "MR4001" } };
+
+        using var workbook = VariableWorkbookWriter.Build(model with { Variables = vars });
+        Assert.Contains("OldSignal", workbook.Worksheet("Gripper").Row(1).CellsUsed().Select(c => c.GetString()));
+        Assert.Equal("PUMP1", workbook.Worksheet("Pump").Cell(2, 1).GetString());
+
+        var back = VariableWorkbookReader.Read(workbook);
+        Assert.True(back.Ok, string.Join("\n", back.Issues));
+        Assert.Contains(back.Issues, i => i.Message.Contains("\"OldSignal\" is not a signal of struct \"Gripper\""));
+        Assert.Contains(back.Issues, i => i.Message.Contains("\"Pump\" is not a struct in StructData"));
+        // Both are read back as written, so a sync right after the export changes nothing.
+        Assert.Equal("MR4001", back.Workbook!.Variables.Single(v => v.Label == "GRP_Pick").SignalAddresses["OldSignal"]);
+        var pump = back.Workbook.Variables.Single(v => v.Label == "PUMP1");
+        Assert.True(pump.IsStruct);
+        Assert.Equal("Pump", pump.DataType);
+        Assert.Equal("MR4000", pump.SignalAddresses["Run"]);
+    }
+
+    [Fact]
+    public void StructsWithAwkwardNames_GetSheetsThatReadBack()
+    {
+        var longName = "VeryLongStructNameForAPickAndPlaceGantry";
+        var model = new VariableWorkbook(
+            new WorkbookMeta("2.0", "P", "Keyence", "", ""),
+            new[]
+            {
+                new WorkbookStruct("Variables", new[] { new WorkbookStructSignal("A", "Bool", "Var", "", 0) }),
+                new WorkbookStruct(longName, new[] { new WorkbookStructSignal("B", "Bool", "Var", "", 0) })
+            },
+            new[]
+            {
+                new WorkbookVariable("V1", "Variables", true, "", "", new Dictionary<string, string> { ["A"] = "MR1" }, 0),
+                new WorkbookVariable("V2", longName, true, "", "", new Dictionary<string, string> { ["B"] = "MR2" }, 0)
+            },
+            Array.Empty<WorkbookPhysicalIO>());
+
+        using (var workbook = VariableWorkbookWriter.Build(model))
+            Assert.Contains("Variables~2", workbook.Worksheets.Select(s => s.Name));
+        var back = RoundTrip(model);
+
+        Assert.True(back.Ok, string.Join("\n", back.Issues));
+        Assert.Empty(back.Issues);
+        Assert.Equal("MR1", back.Workbook!.Variables.Single(v => v.Label == "V1").SignalAddresses["A"]);
+        Assert.Equal(longName, back.Workbook.Variables.Single(v => v.Label == "V2").DataType);
+    }
+
+    [Fact]
+    public void ParseModel_ReadsTheWebShapeAndFillsGaps()
+    {
+        const string json = """
+            {"meta":{"projectName":"Line 1","platform":"Keyence"},
+             "structs":[{"name":"Valve","signals":[{"name":"CoilA","dataType":"Bool","varType":"Output"}]}],
+             "variables":[{"label":"V1","dataType":"Valve","isStruct":true,"signalAddresses":{"CoilA":"MR100"}},
+                          {"label":"G1","dataType":"Bool","address":"MR2000"}],
+             "physicalIOs":[{"deviceTag":"Y000","plcAddress":"R500","direction":"Output"}]}
+            """;
+
+        var model = VariableWorkbookMessage.ParseModel(json);
+
+        Assert.Equal("Line 1", model.Meta.ProjectName);
+        Assert.Equal(string.Empty, model.Meta.UpdatedBy);
+        Assert.Equal(string.Empty, model.Structs[0].Signals[0].Comment);
+        Assert.Equal("MR100", model.Variables[0].SignalAddresses["CoilA"]);
+        Assert.False(model.Variables[1].IsStruct);
+        Assert.Equal(string.Empty, model.PhysicalIOs[0].Description);
+        Assert.True(RoundTrip(VariableWorkbookWriter.Stamp(model, "me", new DateTime(2026, 12, 3))).Ok);
+    }
+
+    [Fact]
+    public void Stamp_SetsVersionAuthorAndDate()
+    {
+        var stamped = VariableWorkbookWriter.Stamp(Template(), "hoang", new DateTime(2026, 12, 3, 15, 30, 0));
+
+        Assert.Equal("2.0", stamped.Meta.FormatVersion);
+        Assert.Equal("hoang", stamped.Meta.UpdatedBy);
+        Assert.Equal("2026-12-03", stamped.Meta.UpdatedAt);
+    }
+
+    [Theory]
+    [InlineData("Demo Machine", "Demo Machine_Variables.xlsx")]
+    [InlineData("A/B:C", "A_B_C_Variables.xlsx")]
+    [InlineData("", "GrafcetStudio_Variables.xlsx")]
+    public void SuggestedFileName_IsSafeForWindows(string project, string expected)
+    {
+        Assert.Equal(expected, VariableWorkbookWriter.SuggestedFileName(project));
+    }
+}

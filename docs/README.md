@@ -4,12 +4,11 @@
 
 ## Tính năng chính
 - Vẽ sơ đồ trên canvas SVG: Step, Transition, nhánh song song (AND-split/join), Macro Step, action qualifier (N, S, R, P, L, D...).
-- Quản lý project: Unit, Diagram, Struct Data, biến toàn cục, IO Mapping, PLC Block (DB/UDT).
-- Import CSV/Excel: Unit Station, Struct Data, Physical IO.
+- Quản lý project: Unit, Diagram, Struct Data, biến toàn cục, IO Mapping.
+- Struct Data, biến toàn cục và Physical IO lấy từ một file Excel (variable workbook): Sync, Export, liên kết file.
 - Sinh code (chạy ở C#):
   - **Keyence**: file mnemonic `.mnm` (Units, Error, System, Orchestrator, Devices), dùng template Handlebars.
   - **Siemens LAD**: XML SimaticML cho FC, từ template `.hbs` dạng text.
-  - **Siemens DB/UDT**: XML cho UDT, DB (shared flow struct và block).
   - **ABB RAPID**: AI sinh snippet, qua linter, ghép vào skeleton thành `.mod`. Bắt buộc có AI thật.
 - Đẩy XML vào TIA Portal qua Openness bridge (V19). Luôn có đường import thủ công.
 - Trợ lý AI (Gemini): đề xuất biến, struct, IO mapping, flow. Luôn xem trước rồi mới Apply.

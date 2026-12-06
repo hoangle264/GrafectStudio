@@ -13,7 +13,6 @@ namespace GrafcetStudioCodegenPayload {
   type FlowInfo = GrafcetStudioProject.FlowInfo;
   type CodegenPayload = GrafcetStudioProject.CodegenPayload;
   type UnitInfo = GrafcetStudioProject.UnitInfo;
-  type PlcBlock = GrafcetStudioProject.PlcBlock;
 
   export interface CodegenAssets {
     deviceLibraryPath: string;
@@ -42,6 +41,8 @@ namespace GrafcetStudioCodegenPayload {
 
   interface FlowBuildResult extends FlowInfo {
     variables: DeviceVariable[];
+    /** Label of the flow variable linked to the diagram ('' when none). */
+    flowVariableName: string;
   }
 
   interface FlowRange {
@@ -54,11 +55,6 @@ namespace GrafcetStudioCodegenPayload {
     range: FlowRange | null;
   }
 
-  interface ParsedWordAddress {
-    prefix: string;
-    number: number;
-    width: number;
-  }
 
   function splitSiemensSymbolicPath(tagName: string): string[] {
     const source = String(tagName || '').trim();
@@ -110,19 +106,6 @@ namespace GrafcetStudioCodegenPayload {
     return components.map((component, index) => normalizeSiemensSymbolicComponent(component, index)).join('.') + '.%X' + bit;
   }
 
-  function parseWordAddress(address: string): ParsedWordAddress {
-    const match = String(address || '').trim().match(/^([A-Za-z]+)(\d+)$/);
-    if (!match) throw new Error('Invalid word address: ' + address);
-    return { prefix: match[1].toUpperCase(), number: Number(match[2]), width: match[2].length };
-  }
-
-  function formatWordAddress(base: string, offset: number): string {
-    const parsed = parseWordAddress(base);
-    const next = parsed.number + offset;
-    const numberText = parsed.width > 1 ? String(next).padStart(parsed.width, '0') : String(next);
-    return parsed.prefix + numberText;
-  }
-
   function formatBaseAddress(base: ParsedAddressBase, number: number): string {
     const numberText = base.width > 1 ? String(number).padStart(base.width, '0') : String(number);
     return base.prefix + numberText;
@@ -145,15 +128,84 @@ namespace GrafcetStudioCodegenPayload {
     return String(platform || '').trim().toLowerCase().startsWith('siemens');
   }
 
-  export function resolveStepAddress(step: Step, flow: DiagramMeta, platform?: string): ResolvedStepAddress {
+  // ---- Flow variable (docs/DESIGN_FLOW_STRUCT.md) ------------------------------------------------------
+  // Each flow is a variable of struct Flow; the Flows sheet says which diagram it drives. Word and Numeric
+  // step modes keep their step state in members of that variable.
+
+  export const FLOW_STEP_MEMBERS = { active: 'ActiveWord', complete: 'CompleteWord', register: 'StepNo' };
+
+  /** Label of the flow variable the Flows sheet links to this diagram ('' when none). */
+  export function flowVariableName(project: Project | null | undefined, diagram: DiagramMeta | null | undefined): string {
+    const name = String((diagram && diagram.name) || '').trim().toLowerCase();
+    if (!project || !name) return '';
+    const link = (project.flowLinks || []).find(item => !!item && String(item.diagram || '').trim().toLowerCase() === name);
+    return link ? String(link.code || '').trim() : '';
+  }
+
+  /**
+   * A flow variable with what its members are mapped to: a member given an address or label on the Flow sheet
+   * (ActiveWord = st_alg.SqIn.StepIN, or DM100) is used as it is; an empty member stays Variable.Member.
+   */
+  export interface FlowVariableRef { name: string; members: Record<string, string>; }
+
+  /** The flow variable of this diagram and its member mapping, or null when the Flows sheet links none. */
+  export function flowVariable(project: Project | null | undefined, diagram: DiagramMeta | null | undefined): FlowVariableRef | null {
+    const name = flowVariableName(project, diagram);
+    if (!name) return null;
+    const lists: unknown[] = [];
+    const vars = project && (project.variables as unknown as { imported?: unknown; user?: unknown } | undefined);
+    if (vars && !Array.isArray(vars)) lists.push(vars.imported, vars.user);
+    lists.push(project && project.excelVars);
+    const wanted = name.toLowerCase();
+    let found: DeviceVariable | undefined;
+    for (const list of lists) {
+      if (!Array.isArray(list)) continue;
+      found = (list as DeviceVariable[]).find(v => !!v && String(v.label || '').trim().toLowerCase() === wanted);
+      if (found) break;
+    }
+    const members: Record<string, string> = {};
+    const raw: Record<string, string> = (found && found.signalAddresses) || {};
+    Object.keys(raw).forEach(key => {
+      const value = String(raw[key] == null ? '' : raw[key]).trim();
+      if (value) members[key.toLowerCase()] = value;
+    });
+    return { name, members };
+  }
+
+  type FlowVariableArg = string | FlowVariableRef | null | undefined;
+
+  /** Tag of one step member: what the member is mapped to, else Variable.Member. */
+  export function flowMemberTag(flowVariable: FlowVariableArg, member: string): string {
+    const ref = typeof flowVariable === 'string' ? { name: flowVariable, members: {} as Record<string, string> } : flowVariable;
+    const name = String((ref && ref.name) || '').trim();
+    if (!name) return '';
+    return (ref && ref.members[member.toLowerCase()]) || name + '.' + member;
+  }
+
+  /** Bit of a step word. A raw Keyence word device (DM100) holds 16 bits, so bits 16-31 go to the next word. */
+  function keyenceWordBit(tag: string, bit: number): string {
+    const device = /^(DM|EM|FM|ZF|W|TM|CM|LM)(\d+)$/i.exec(tag);
+    if (!device) return tag + '.' + bit;
+    return device[1].toUpperCase() + (Number(device[2]) + Math.floor(bit / 16)) + '.' + (bit % 16);
+  }
+
+  function requireFlowVariable(flow: DiagramMeta, flowVariable: FlowVariableArg, mode: string): string {
+    const name = String((typeof flowVariable === 'string' ? flowVariable : flowVariable && flowVariable.name) || '').trim();
+    if (name) return name;
+    throw new Error('Diagram "' + (flow.name || flow.id) + '" uses ' + mode + ' step mode but has no flow variable. '
+      + 'Add it to the Flows sheet of the workbook (FlowCode, and Diagram when the code is not the diagram name), then Sync.');
+  }
+
+  /** flowVariable: from flowVariable() (or just its name); required in Word and Numeric step modes. */
+  export function resolveStepAddress(step: Step, flow: DiagramMeta, platform?: string, flowVariable?: FlowVariableArg): ResolvedStepAddress {
     const manualExec = step && step.addressManual ? String(step.execAddress || '').trim() : '';
     const manualDone = step && step.addressManual ? String(step.doneAddress || '').trim() : '';
     if (manualExec && manualDone) return { execAddress: manualExec, doneAddress: manualDone };
-    const auto = resolveAutoStepAddress(step, flow, platform);
+    const auto = resolveAutoStepAddress(step, flow, platform, flowVariable);
     return { execAddress: manualExec || auto.execAddress, doneAddress: manualDone || auto.doneAddress };
   }
 
-  function resolveAutoStepAddress(step: Step, flow: DiagramMeta, platform?: string): ResolvedStepAddress {
+  function resolveAutoStepAddress(step: Step, flow: DiagramMeta, platform?: string, flowVariable?: FlowVariableArg): ResolvedStepAddress {
     const stepNumber = Number(step && step.number);
     if (!Number.isInteger(stepNumber) || stepNumber < 1) {
       throw new Error('Step number must be an integer >= 1');
@@ -163,32 +215,16 @@ namespace GrafcetStudioCodegenPayload {
     // Numeric mode: the step is a value of the flow's step register, not a bit; there is no Done state.
     if (mode === 'numeric') return { execAddress: '', doneAddress: '' };
     if (mode === 'word') {
+      // One DWord member per state: step n is bit n-1 of ActiveWord / CompleteWord.
       if (stepNumber > 32) throw new Error('Word address mode supports at most 32 steps per flow');
-      const bitIndex = stepNumber - 1;
-      const wordOffset = Math.floor(bitIndex / 16);
-      const bit = bitIndex % 16;
-      const activeWordTag = String((flow && (flow as any).activeWordTag) || '').trim();
-      const completeWordTag = String((flow && (flow as any).completeWordTag) || '').trim();
-
+      requireFlowVariable(flow, flowVariable, 'Word');
+      const bit = stepNumber - 1;
+      const active = flowMemberTag(flowVariable, FLOW_STEP_MEMBERS.active);
+      const complete = flowMemberTag(flowVariable, FLOW_STEP_MEMBERS.complete);
       if (isSiemensPlatform(platform)) {
-        return {
-          execAddress: activeWordTag
-            ? formatSiemensBitSlice(wordOffset > 0 ? activeWordTag + '_' + wordOffset : activeWordTag, bit)
-            : formatWordAddress(flow.activeWord || 'DM0', wordOffset) + '.' + bit,
-          doneAddress: completeWordTag
-            ? formatSiemensBitSlice(wordOffset > 0 ? completeWordTag + '_' + wordOffset : completeWordTag, bit)
-            : formatWordAddress(flow.completeWord || 'DM100', wordOffset) + '.' + bit
-        };
+        return { execAddress: formatSiemensBitSlice(active, bit), doneAddress: formatSiemensBitSlice(complete, bit) };
       }
-
-      return {
-        execAddress: activeWordTag
-          ? (wordOffset > 0 ? activeWordTag + '_' + wordOffset : activeWordTag) + '.' + bit
-          : formatWordAddress(flow.activeWord || 'DM0', wordOffset) + '.' + bit,
-        doneAddress: completeWordTag
-          ? (wordOffset > 0 ? completeWordTag + '_' + wordOffset : completeWordTag) + '.' + bit
-          : formatWordAddress(flow.completeWord || 'DM100', wordOffset) + '.' + bit
-      };
+      return { execAddress: keyenceWordBit(active, bit), doneAddress: keyenceWordBit(complete, bit) };
     }
 
     const pairOffset = (stepNumber - 1) * 2;
@@ -206,9 +242,10 @@ namespace GrafcetStudioCodegenPayload {
     return Math.max(1, Number(step && step.number) || 1) * 10;
   }
 
-  /** Step register of a numeric flow: the Active word tag when given, else the Active word address. */
-  export function resolveStepVar(flow: DiagramMeta): string {
-    return String((flow && ((flow as any).activeWordTag || flow.activeWord)) || 'DM0').trim();
+  /** Step register of a numeric flow: member StepNo of its flow variable (or what that member is mapped to). */
+  export function resolveStepVar(flow: DiagramMeta, flowVariable?: FlowVariableArg): string {
+    requireFlowVariable(flow, flowVariable, 'Numeric');
+    return flowMemberTag(flowVariable, FLOW_STEP_MEMBERS.register);
   }
 
   function validateNumericFlow(diagram: DiagramMeta, state: { steps?: Step[]; parallels?: unknown[] } | null | undefined): void {
@@ -257,35 +294,22 @@ namespace GrafcetStudioCodegenPayload {
       const reserved = reservedIds.has(diagram.id);
       if (!reserved) validateStepNumbers(steps, diagram.name || diagram.id);
 
-      if (diagram.addressMode === 'numeric') {
-        if (!reserved) validateNumericFlow(diagram, data && data.state);
-        const key = resolveStepVar(diagram).toUpperCase();
-        if (usedWords.has(key)) throw new Error('Step register ' + key + ' is used by both "' + usedWords.get(key) + '" and "' + label(diagram) + '".');
-        usedWords.set(key, label(diagram));
-        return;
-      }
-
-      if (diagram.addressMode === 'word') {
-        if (!reserved && steps.some(step => Number(step.number) > 32)) {
-          throw new Error('Flow "' + (diagram.name || diagram.id) + '" uses word mode but has step.number > 32.');
-        }
-        const maxStepNumber = steps.reduce((max, step) => Math.max(max, Number(step.number) || 0), 0);
-        const wordCount = maxStepNumber > 16 ? 2 : 1;
-        // A tag (label) replaces the word address; activeWord/completeWord then only hold the defaults.
-        const activeTag = String((diagram as any).activeWordTag || '').trim();
-        const completeTag = String((diagram as any).completeWordTag || '').trim();
-        [
-          { tag: activeTag, word: diagram.activeWord || 'DM0' },
-          { tag: completeTag, word: diagram.completeWord || 'DM100' }
-        ].forEach(function(entry) {
-          for (let offset = 0; offset < wordCount; offset++) {
-            const key = (entry.tag
-              ? (offset > 0 ? entry.tag + '_' + offset : entry.tag)
-              : formatWordAddress(entry.word, offset)).toUpperCase();
-            if (usedWords.has(key)) throw new Error('Word address ' + key + ' is used by both "' + usedWords.get(key) + '" and "' + label(diagram) + '".');
-            usedWords.set(key, label(diagram));
+      if (diagram.addressMode === 'numeric' || diagram.addressMode === 'word') {
+        // The step state lives in the flow variable, so two diagrams may not share one.
+        const variable = flowVariableName(context.project, diagram);
+        if (reserved && !variable) return;
+        if (diagram.addressMode === 'numeric') {
+          if (!reserved) validateNumericFlow(diagram, data && data.state);
+          resolveStepVar(diagram, variable);
+        } else {
+          if (!reserved && steps.some(step => Number(step.number) > 32)) {
+            throw new Error('Flow "' + (diagram.name || diagram.id) + '" uses word mode but has step.number > 32.');
           }
-        });
+          requireFlowVariable(diagram, variable, 'Word');
+        }
+        const key = variable.toUpperCase();
+        if (usedWords.has(key)) throw new Error('Flow variable ' + variable + ' is linked to both "' + usedWords.get(key) + '" and "' + label(diagram) + '" in the Flows sheet.');
+        usedWords.set(key, label(diagram));
         return;
       }
 
@@ -363,8 +387,7 @@ namespace GrafcetStudioCodegenPayload {
         format: normalizeVariableFormat(variable as any),
         address: variable.address || null,
         signalAddresses: signalAddresses,
-        declarationMode: variable.declarationMode,
-        blockId: variable.blockId || ''
+        declarationMode: variable.declarationMode
       });
     };
 
@@ -397,8 +420,17 @@ namespace GrafcetStudioCodegenPayload {
     const data = context.loadDiagramData(diagramId);
     const state = ((data && data.state) || { steps: [], transitions: [], connections: [], vars: [] }) as DiagramState & { vars?: ProjectVariable[] };
     if (context.ensureFlowAddressConfig) context.ensureFlowAddressConfig(diagram, true);
+    const flowRef = flowVariable(context.project, diagram);
+    const addressMode = String(diagram.addressMode || 'bool').toLowerCase();
+    // The C# side reads the step state names from the diagram's tags (step register, sequence end).
+    const stepTags = addressMode === 'word'
+      ? (requireFlowVariable(diagram, flowRef, 'Word'),
+        { activeWordTag: flowMemberTag(flowRef, FLOW_STEP_MEMBERS.active), completeWordTag: flowMemberTag(flowRef, FLOW_STEP_MEMBERS.complete) })
+      : addressMode === 'numeric'
+        ? { activeWordTag: resolveStepVar(diagram, flowRef), completeWordTag: '' }
+        : { activeWordTag: '', completeWordTag: '' };
     const steps = (state.steps || []).map(step => {
-      const address = resolveStepAddress(step, diagram, platform);
+      const address = resolveStepAddress(step, diagram, platform, flowRef);
       return {
         id: step.id || '',
         number: Number(step.number || 0),
@@ -450,15 +482,16 @@ namespace GrafcetStudioCodegenPayload {
         addressMode: diagram.addressMode || 'bool',
         boolAddressMode: diagram.boolAddressMode || 'linear',
         baseMr: diagram.baseMr == null || diagram.baseMr === '' ? null : String(diagram.baseMr),
-        activeWord: diagram.activeWord || '',
-        completeWord: diagram.completeWord || '',
-        activeWordTag: String((diagram as any).activeWordTag || ''),
-        completeWordTag: String((diagram as any).completeWordTag || '')
+        activeWord: '',
+        completeWord: '',
+        activeWordTag: stepTags.activeWordTag,
+        completeWordTag: stepTags.completeWordTag
       },
       steps,
       transitions,
       macroPortVariable,
-      variables
+      variables,
+      flowVariableName: flowRef ? flowRef.name : ''
     };
   }
 
@@ -480,16 +513,6 @@ namespace GrafcetStudioCodegenPayload {
     };
   }
 
-  function buildBlocksInfo(context: PayloadContext): PlcBlock[] {
-    return ((context.project && context.project.blocks) || []).map(block => ({
-      id: block.id || '',
-      name: block.name || block.id || '',
-      kind: block.kind || '',
-      memberVarIds: (block.memberVarIds || []).slice(),
-      comment: block.comment || ''
-    }));
-  }
-
   function buildUnitsInfo(context: PayloadContext): UnitInfo[] {
     const units = (context.project.units || []).map(unit => ({
       id: unit.id || '',
@@ -502,30 +525,6 @@ namespace GrafcetStudioCodegenPayload {
     }
 
     return units;
-  }
-
-  function buildSharedFlowStructInfo(context: PayloadContext): GrafcetStudioProject.SharedFlowStructSchema {
-    const project = context.project;
-    const shared: GrafcetStudioProject.SharedFlowStructSchema = (project && project.sharedFlowStruct)
-      ? JSON.parse(JSON.stringify(project.sharedFlowStruct))
-      : { enabled: true, structTypeName: 'UDT_FlowData', members: [] };
-
-    const typeName = shared.structTypeName || 'UDT_FlowData';
-
-    if (!shared.members || shared.members.length === 0) {
-      const devices = (project && project.devices) || [];
-      const matchingDevice = devices.find(d => d && d.name === typeName);
-      if (matchingDevice && Array.isArray(matchingDevice.signals)) {
-        shared.members = matchingDevice.signals.map(s => ({
-          id: s.id || s.name,
-          name: s.name,
-          type: s.dataType || 'BOOL',
-          comment: s.comment || ''
-        }));
-      }
-    }
-
-    return shared;
   }
 
   function buildCSharpPayloadCore(
@@ -543,9 +542,6 @@ namespace GrafcetStudioCodegenPayload {
       allVars.push(variable);
     };
 
-    const sharedStruct = buildSharedFlowStructInfo(context);
-    const structTypeName = sharedStruct.structTypeName || 'UDT_FlowData';
-
     const projectVars = getCSharpVariables(context, { steps: [], transitions: [], connections: [], vars: [] });
     const projectVarMap = new Map<string, DeviceVariable>();
     projectVars.forEach(v => {
@@ -557,19 +553,7 @@ namespace GrafcetStudioCodegenPayload {
 
     const flows = flowsWithVariables.map(flow => {
       (flow.variables || []).forEach(addVar);
-      const flowName = (flow.diagram && flow.diagram.name) || 'Flow';
-      const instanceName = 'ST_' + flowName.replace(/[^a-zA-Z0-9_]/g, '_');
-      const existingProjectVar = projectVarMap.get(instanceName);
-
-      const flowVar: DeviceVariable = existingProjectVar ? existingProjectVar : {
-        label: instanceName,
-        format: structTypeName,
-        declarationMode: 'SymbolicBlock'
-      };
-
-      if (sharedStruct.enabled !== false && !existingProjectVar) {
-        addVar(flowVar);
-      }
+      const flowVar = (flow.flowVariableName && projectVarMap.get(flow.flowVariableName)) || null;
       return {
         id: flow.diagram && flow.diagram.id,
         name: flow.diagram && flow.diagram.name,
@@ -584,8 +568,6 @@ namespace GrafcetStudioCodegenPayload {
         steps: flow.steps,
         transitions: flow.transitions,
         macroPortVariable: (flow as any).macroPortVariable || null,
-        structInstanceName: instanceName,
-        structTypeName: structTypeName,
         flowVariable: flowVar
       };
     });
@@ -617,9 +599,7 @@ namespace GrafcetStudioCodegenPayload {
       units,
       flows,
       variables: allVars,
-      blocks: buildBlocksInfo(context),
       deviceTypes: getCSharpDeviceTypes(context),
-      sharedFlowStruct: sharedStruct,
       ioMapping: JSON.parse(JSON.stringify((context.project && context.project.ioMapping) || { physicalIOs: [], entries: [] })),
       unitConfig: JSON.parse(JSON.stringify((context.project && context.project.unitConfig) || {}))
     };
@@ -776,7 +756,10 @@ namespace GrafcetStudioCodegenPayload {
     buildCSharpProjectPayload(context: PayloadContext, platform: string): CodegenPayload;
     validateUnitAddressConfig(context: PayloadContext, unitDiagrams: DiagramMeta[], reservedDiagrams?: DiagramMeta[]): void;
     isExcludedFromCodegen(diagram: DiagramMeta | null | undefined): boolean;
-    resolveStepAddress(step: Step, flow: DiagramMeta, platform?: string): ResolvedStepAddress;
+    resolveStepAddress(step: Step, flow: DiagramMeta, platform?: string, flowVariable?: FlowVariableArg): ResolvedStepAddress;
+    flowVariableName(project: Project | null | undefined, diagram: DiagramMeta | null | undefined): string;
+    flowVariable(project: Project | null | undefined, diagram: DiagramMeta | null | undefined): FlowVariableRef | null;
+    flowMemberTag(flowVariable: FlowVariableArg, member: string): string;
     resolveStepValue(step: Step): number;
   }
 
@@ -788,6 +771,9 @@ namespace GrafcetStudioCodegenPayload {
     validateUnitAddressConfig,
     isExcludedFromCodegen,
     resolveStepAddress,
+    flowVariableName,
+    flowVariable,
+    flowMemberTag,
     resolveStepValue
   };
 }

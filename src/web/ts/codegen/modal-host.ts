@@ -58,7 +58,8 @@ function cgBuildPayloadContext(): GrafcetStudioCodegenPayload.PayloadContext {
 }
 
 function resolveStepAddress(step: GrafcetStudioProject.Step, flow: GrafcetStudioProject.DiagramMeta, platform?: string): GrafcetStudioCodegenPayload.ResolvedStepAddress {
-  return cgGetPayloadApi()!.resolveStepAddress(step, flow, platform);
+  const api = cgGetPayloadApi()!;
+  return api.resolveStepAddress(step, flow, platform, api.flowVariable(project, flow));
 }
 
 function cgBuildCSharpPayload(platform: string, unitId?: string): MhCodegenPayload {
@@ -69,7 +70,7 @@ function cgBuildCSharpPayload(platform: string, unitId?: string): MhCodegenPaylo
     ? cgGetSelectedDiagramIds()
     : undefined;
   const payload = cgGetPayloadApi()!.buildCSharpPayload(cgBuildPayloadContext(), platform, unitId || cgGetDefaultUnitId() || '', diagramIds);
-  if ((platform === 'siemens-lad' || platform === 'siemens-db') && typeof cgGetSiemensTiaConfig === 'function') {
+  if (platform === 'siemens-lad' && typeof cgGetSiemensTiaConfig === 'function') {
     // Preview and push both emit SimaticML for the TIA version picked in the modal.
     payload.tiaVersion = Number(cgGetSiemensTiaConfig().tiaVersion.replace(/^V/i, '')) || undefined;
   }
@@ -138,7 +139,7 @@ function cgGenerateViaHost(platform: string, diagId: string): boolean {
       chromeHost.webview.postMessage({
         type: 'PUSH_SIEMENS_LAD',
         payload: {
-          platform: platform === 'siemens-db' ? 'siemens-db' : 'siemens-lad',
+          platform: 'siemens-lad',
           templateRootPath: codegenPayload.templateRootPath || '',
           deviceLibraryPath: codegenPayload.deviceLibraryPath || '',
           outputPath: codegenPayload.outputPath || '',

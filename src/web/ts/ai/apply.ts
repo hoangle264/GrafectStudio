@@ -484,6 +484,10 @@
     if (!context) return { result: fail(validProposal.id, dryRun, ['Apply context is not available.']) };
     if (validProposal.status !== 'validated') return { result: fail(validProposal.id, dryRun, ['Proposal status must be validated before apply; current status is ' + validProposal.status + '.']) };
     if (appliedProposalIds[validProposal.id]) return { result: fail(validProposal.id, dryRun, ['Proposal has already been applied: ' + validProposal.id + '.']) };
+    const linked = context.getProject().workbookLink;
+    if (linked && linked.path && ['create-variable', 'clone-variable', 'create-structure'].indexOf(validProposal.intent) >= 0) {
+      return { result: fail(validProposal.id, dryRun, ['The project is linked to the Excel workbook ' + linked.path + ': add variables and structs there, then use Sync from Excel.']) };
+    }
     return { proposal: validProposal };
   }
   export function dryRunProposal(proposal: unknown, options?: ApplyOptions): ApplyResult {

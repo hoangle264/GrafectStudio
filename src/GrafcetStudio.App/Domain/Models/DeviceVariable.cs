@@ -21,9 +21,6 @@ public class DeviceVariable
     [JsonPropertyName("declarationMode")]
     public string? DeclarationMode { get; init; }
 
-    [JsonPropertyName("blockId")]
-    public string BlockId { get; init; } = string.Empty;
-
     public string? GetSignalAddress(string signalId)
         => SignalAddresses.TryGetValue(signalId, out var address) ? address : null;
 

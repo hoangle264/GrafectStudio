@@ -69,3 +69,29 @@ public class WriteTemplateFileRequestedEvent : PubSubEvent<WriteTemplateFilePayl
 public class PushSiemensLadRequestedEvent : PubSubEvent<PushSiemensLadPayload>
 {
 }
+
+public class ReadVariableWorkbookRequestedEvent : PubSubEvent<ReadVariableWorkbookPayload>
+{
+}
+
+public class ExportVariableWorkbookRequestedEvent : PubSubEvent<ExportVariableWorkbookPayload>
+{
+}
+
+/// <summary>Read the Flows / Relations / Cases sheets of a workbook (design view, nothing is stored).</summary>
+public class ReadFlowRelationsRequestedEvent : PubSubEvent<ReadVariableWorkbookPayload>
+{
+}
+
+public class CheckFlowRelationsRequestedEvent : PubSubEvent<FlowRelationsEditPayload>
+{
+}
+
+public class SaveFlowRelationsRequestedEvent : PubSubEvent<FlowRelationsEditPayload>
+{
+}
+
+/// <summary>Linked workbook file: check, open in Excel, watch, back up.</summary>
+public class VariableWorkbookFileRequestedEvent : PubSubEvent<VariableWorkbookFilePayload>
+{
+}

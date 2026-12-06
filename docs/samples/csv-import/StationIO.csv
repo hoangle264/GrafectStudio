@@ -1,3 +1,0 @@
-Label,Start,Cyl1.Valve.CoilA,Cyl1.Limit.LSH,Cyl2.Valve.CoilA,Cyl2.Limit.LSH
-ST_Load,@MR2000,@MR2010,@MR2012,@MR2020,@MR2022
-ST_Unload,@MR2100,@MR2110,@MR2112,,

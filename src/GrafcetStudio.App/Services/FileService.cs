@@ -97,6 +97,34 @@ public class FileService : IFileService
         return BrowseFolderAsync("Select output folder");
     }
 
+    public Task<string?> BrowseVariableWorkbookAsync()
+    {
+        return System.Windows.Application.Current.Dispatcher.InvokeAsync(() =>
+        {
+            var dlg = new Microsoft.Win32.OpenFileDialog
+            {
+                Title = "Select variable workbook",
+                Filter = "Excel Workbook|*.xlsx|All Files|*.*"
+            };
+            return dlg.ShowDialog() == true ? dlg.FileName : null;
+        }).Task;
+    }
+
+    public Task<string?> PickVariableWorkbookSavePathAsync(string suggestedFileName)
+    {
+        return System.Windows.Application.Current.Dispatcher.InvokeAsync(() =>
+        {
+            var dlg = new Microsoft.Win32.SaveFileDialog
+            {
+                Title = "Export variable workbook",
+                Filter = "Excel Workbook|*.xlsx",
+                DefaultExt = ".xlsx",
+                FileName = suggestedFileName
+            };
+            return dlg.ShowDialog() == true ? dlg.FileName : null;
+        }).Task;
+    }
+
 
     internal static string ResolveTemplatePath(string rootPath, string relativePath)
     {
@@ -191,7 +219,6 @@ public class FileService : IFileService
     {
         "keyence" => (".mnm", "KV Mnemonic|*.mnm"),
         "siemens-lad" => (".xml", "Siemens LAD XML|*.xml"),
-        "siemens-db" => (".xml", "Siemens DB/UDT XML|*.xml"),
         _ => (".txt", "Text File|*.txt")
     };
 

@@ -1,0 +1,743 @@
+// Flow relations (docs/DESIGN_FLOW_RELATIONS.md): design aid only. The C# host reads the Flows / Relations /
+// Cases sheets straight from the workbook and runs the design checks; this turns one flow's relations into
+// what the view draws (who it waits for, who waits for it), plain sentences and a logic line.
+// Pure logic, no DOM; nothing is stored in the project and nothing here feeds code generation.
+namespace GrafcetStudioFlowRelations {
+
+  // ---- Model sent by the host (C# FlowRelations, camelCase) ----------------------------------------
+
+  /** group: area of the machine (Flows column F), '' for none; only splits the view, checks cover the whole machine. */
+  export interface FlowDefinition { code: string; name: string; task: string; diagram: string; comment: string; row: number; group?: string; }
+  export interface FlowRelation {
+    case: string; source: string; external: boolean; signal: string; on: boolean;
+    targets: string[]; var: string; comment: string; row: number;
+  }
+  export interface FlowCase { name: string; when: string; required: string; row: number; }
+  export interface FlowSignalInfo { name: string; varType: string; comment: string; }
+  export interface ExternalSignalInfo { name: string; dataType: string; address: string; comment: string; declared: boolean; }
+  export interface Model {
+    flows: FlowDefinition[];
+    relations: FlowRelation[];
+    cases: FlowCase[];
+    normalCase: string;
+    flowSignals: FlowSignalInfo[];
+    externalSignals: ExternalSignalInfo[];
+  }
+  export type Severity = 'error' | 'warning' | 'note';
+  export interface Issue {
+    sheet: string; row: number; severity: Severity; check: number; message: string;
+    flows: string[]; blocking: boolean; text: string;
+  }
+  /** One sheet row as text, in the column order of the sheet; orig is the row it was read from (0 = added here). */
+  export interface SheetRow { row: number; orig: number; cells: string[]; }
+  export interface Sheets { flows: SheetRow[]; relations: SheetRow[]; cases: SheetRow[]; }
+  export interface SignalChoice { name: string; comment: string; }
+  export interface Message {
+    requestId: string; path: string; ok: boolean; cancelled: boolean;
+    hasSheets: boolean; variablesRead: boolean; model: Model | null; issues: Issue[];
+    /** "read", "check" (edits checked, nothing written) or "save" (edits written and read back). */
+    mode?: 'read' | 'check' | 'save';
+    /** Why a save was refused; the edits are kept. */
+    error?: string;
+    backupPath?: string;
+    hash?: string;
+    /** The rows as written (null when the sheets cannot be read, so nothing can be edited). */
+    sheets?: Sheets | null;
+    signals?: SignalChoice[];
+  }
+
+  // ---- View of one flow ------------------------------------------------------------------------------
+
+  export type Var = 'Start' | 'Interlock' | 'Skip';
+  export const VARS: Var[] = ['Start', 'Interlock', 'Skip'];
+
+  /** One condition on the flow, from one Relations row. */
+  export interface Condition {
+    source: string;
+    external: boolean;
+    signal: string;
+    on: boolean;
+    case: string;
+    row: number;
+    comment: string;
+    /** "VC is done", "Auto_LanDau is ON"... */
+    phrase: string;
+    /** What the signal means: struct Flow signal comment or the external variable's comment. */
+    signalComment: string;
+  }
+
+  /** Conditions of one case: they AND together; groups of the same Var OR together. */
+  export interface CaseGroup { case: string; normal: boolean; conditions: Condition[]; }
+
+  /** A flow that waits on this one, with the signals of this flow it uses. */
+  export interface Follower {
+    code: string;
+    name: string;
+    links: Array<{ signal: string; on: boolean; var: Var; case: string; normal: boolean; row: number; phrase: string }>;
+  }
+
+  export interface FlowView {
+    flow: FlowDefinition;
+    start: CaseGroup[];
+    /** Always ANDed, whatever case the row names. */
+    interlock: Condition[];
+    skip: CaseGroup[];
+    followers: Follower[];
+    /** Signals of this flow other flows use, in struct Flow order (drawn as output pins). */
+    outputs: string[];
+  }
+
+  const same = (a: string, b: string): boolean => String(a || '').toLowerCase() === String(b || '').toLowerCase();
+
+  export function findFlow(model: Model, code: string): FlowDefinition | null {
+    return model.flows.find(f => same(f.code, code)) || null;
+  }
+
+  function flowLabel(model: Model, code: string): string {
+    const flow = findFlow(model, code);
+    return flow && flow.name ? code + ' (' + flow.name + ')' : code;
+  }
+
+  /**
+   * What is said about the flow(s) or the external signal: "is done", "is not running", "has reached M1";
+   * for several flows at once "are all done", "none is running", "have all reached M1".
+   */
+  export function predicate(external: boolean, signal: string, on: boolean, count: number): string {
+    if (external) return 'is ' + (on ? 'ON' : 'OFF');
+    const many = count > 1;
+    if (same(signal, 'Done')) return many ? (on ? 'are all done' : 'none is done') : (on ? 'is done' : 'is not done');
+    if (same(signal, 'Busy')) return many ? (on ? 'are all running' : 'none is running') : (on ? 'is running' : 'is not running');
+    return many ? (on ? 'have all reached ' : 'none has reached ') + signal : (on ? 'has reached ' : 'has not reached ') + signal;
+  }
+
+  /** Plain words for "source.signal is ON/OFF", e.g. "VC is done", "VC is not running", "T2 has reached M1". */
+  export function phrase(model: Model, source: string, external: boolean, signal: string, on: boolean, withNames?: boolean): string {
+    if (external) return signal + ' ' + predicate(true, signal, on, 1);
+    return (withNames ? flowLabel(model, source) : source) + ' ' + predicate(false, signal, on, 1);
+  }
+
+  /** Conditions of one group that differ only by their source flow, drawn and said once: "T1, T2 and T3 are all done". */
+  export interface MergedCondition {
+    sources: string[];
+    external: boolean;
+    signal: string;
+    on: boolean;
+    rows: number[];
+    comments: string[];
+    signalComment: string;
+    /** See predicate(): the words after the flow codes (or after the external signal). */
+    predicate: string;
+  }
+
+  export function mergeConditions(conditions: Condition[]): MergedCondition[] {
+    const result: MergedCondition[] = [];
+    conditions.forEach(function(c) {
+      let merged = result.find(m => m.external === c.external && m.on === c.on && same(m.signal, c.signal));
+      if (!merged) {
+        merged = { sources: [], external: c.external, signal: c.signal, on: c.on, rows: [], comments: [], signalComment: c.signalComment, predicate: '' };
+        result.push(merged);
+      }
+      if (!merged.sources.some(s => same(s, c.source))) merged.sources.push(c.source);
+      merged.rows.push(c.row);
+      if (c.comment && merged.comments.indexOf(c.comment) < 0) merged.comments.push(c.comment);
+    });
+    result.forEach(m => { m.predicate = predicate(m.external, m.signal, m.on, m.external ? 1 : m.sources.length); });
+    return result;
+  }
+
+  function joinOr(parts: string[]): string {
+    if (parts.length <= 1) return parts.join('');
+    return parts.slice(0, -1).join(', ') + ' or ' + parts[parts.length - 1];
+  }
+
+  /** A merged condition as a clause: "VC (Transfer) is done", "T1, T2 and T3 are all done", "none of T1 or T2 is running". */
+  export function clause(model: Model, m: MergedCondition): string {
+    if (m.external) return m.signal + ' ' + m.predicate;
+    if (m.sources.length === 1) return flowLabel(model, m.sources[0]) + ' ' + m.predicate;
+    if (m.on) return joinAnd(m.sources) + ' ' + m.predicate;
+    return 'none of ' + joinOr(m.sources) + ' ' + m.predicate.replace(/^none /, '');
+  }
+
+  /** Flows that wait on this one in exactly the same way, drawn and said once. */
+  /** linkRows[i]: the Relations rows of links[i] for every flow of the group (they differ per flow). */
+  export interface FollowerGroup { codes: string[]; names: string[]; links: Follower['links']; linkRows: number[][]; }
+
+  export function mergeFollowers(followers: Follower[]): FollowerGroup[] {
+    const result: Array<FollowerGroup & { key: string }> = [];
+    followers.forEach(function(f) {
+      const key = f.links.map(l => [l.var, l.signal.toLowerCase(), l.on, l.case.toLowerCase()].join('|')).join(';');
+      const group = result.find(g => g.key === key);
+      if (group) {
+        group.codes.push(f.code); group.names.push(f.name);
+        f.links.forEach((l, i) => { if (group.linkRows[i].indexOf(l.row) < 0) group.linkRows[i].push(l.row); });
+      }
+      else result.push({ key, codes: [f.code], names: [f.name], links: f.links, linkRows: f.links.map(l => [l.row]) });
+    });
+    return result.map(g => ({ codes: g.codes, names: g.names, links: g.links, linkRows: g.linkRows }));
+  }
+
+  function signalComment(model: Model, relation: FlowRelation): string {
+    if (relation.external) {
+      const info = model.externalSignals.find(s => same(s.name, relation.signal));
+      return info ? info.comment : '';
+    }
+    const info = model.flowSignals.find(s => same(s.name, relation.signal));
+    return info ? info.comment : '';
+  }
+
+  function condition(model: Model, relation: FlowRelation): Condition {
+    return {
+      source: relation.source,
+      external: relation.external,
+      signal: relation.signal,
+      on: relation.on,
+      case: relation.case,
+      row: relation.row,
+      comment: relation.comment,
+      phrase: phrase(model, relation.source, relation.external, relation.signal, relation.on),
+      signalComment: signalComment(model, relation)
+    };
+  }
+
+  function groups(model: Model, relations: FlowRelation[]): CaseGroup[] {
+    const result: CaseGroup[] = [];
+    relations.forEach(function(relation) {
+      let group = result.find(g => same(g.case, relation.case));
+      if (!group) {
+        group = { case: relation.case, normal: same(relation.case, model.normalCase), conditions: [] };
+        result.push(group);
+      }
+      group.conditions.push(condition(model, relation));
+    });
+    // The normal case first, then the others in the order the sheet first uses them.
+    return result.filter(g => g.normal).concat(result.filter(g => !g.normal));
+  }
+
+  export function flowView(model: Model, code: string): FlowView | null {
+    const flow = findFlow(model, code);
+    if (!flow) return null;
+    const into = (v: Var) => model.relations.filter(r => r.var === v && r.targets.some(t => same(t, flow.code)));
+
+    const followers: Follower[] = [];
+    model.relations
+      .filter(r => !r.external && same(r.source, flow.code))
+      .forEach(function(relation) {
+        relation.targets.forEach(function(target) {
+          let follower = followers.find(f => same(f.code, target));
+          if (!follower) {
+            const def = findFlow(model, target);
+            follower = { code: def ? def.code : target, name: def ? def.name : '', links: [] };
+            followers.push(follower);
+          }
+          follower.links.push({
+            signal: relation.signal, on: relation.on, var: relation.var as Var, case: relation.case,
+            normal: same(relation.case, model.normalCase), row: relation.row,
+            phrase: phrase(model, flow.code, false, relation.signal, relation.on)
+          });
+        });
+      });
+    const order = model.flows.map(f => f.code.toLowerCase());
+    followers.sort((a, b) => order.indexOf(a.code.toLowerCase()) - order.indexOf(b.code.toLowerCase()));
+
+    // Output pins in the order the followers use them, so the wires cross as little as possible.
+    const outputs: string[] = [];
+    followers.forEach(f => f.links.forEach(l => { if (!outputs.some(o => same(o, l.signal))) outputs.push(l.signal); }));
+
+    return {
+      flow,
+      start: groups(model, into('Start')),
+      interlock: into('Interlock').map(r => condition(model, r)),
+      skip: groups(model, into('Skip')),
+      followers,
+      outputs
+    };
+  }
+
+  // ---- Words and logic -------------------------------------------------------------------------------
+
+  function caseIntro(group: CaseGroup): string {
+    return group.normal ? '' : 'in case ' + group.case + ': ';
+  }
+
+  function joinAnd(parts: string[]): string {
+    if (parts.length <= 1) return parts.join('');
+    return parts.slice(0, -1).join(', ') + ' and ' + parts[parts.length - 1];
+  }
+
+  function conditionsWords(model: Model, conditions: Condition[]): string {
+    return joinAnd(mergeConditions(conditions).map(m => clause(model, m)));
+  }
+
+  function groupWords(model: Model, group: CaseGroup): string {
+    return caseIntro(group) + conditionsWords(model, group.conditions);
+  }
+
+  /** Sentences that read the flow's relations out loud, one per line. */
+  export function describe(model: Model, view: FlowView): string[] {
+    const code = view.flow.code;
+    const lines: string[] = [];
+    if (view.start.length) {
+      lines.push(code + ' starts when ' + view.start.map(g => groupWords(model, g)).join('; or ') + '.');
+    } else {
+      lines.push(code + ' has no Start condition: it starts as soon as it may run.');
+    }
+    if (view.interlock.length) {
+      lines.push('It may only run while ' + conditionsWords(model, view.interlock) + '.');
+    }
+    if (view.skip.length) {
+      lines.push('It is skipped (reports Done at once) ' + view.skip.map(g => (g.normal ? 'when ' : 'in case ' + g.case + ', when ')
+        + conditionsWords(model, g.conditions)).join('; or ') + '.');
+    }
+    mergeFollowers(view.followers).forEach(function(group) {
+      const needs = group.links.map(l => l.var + (l.normal ? '' : ' (case ' + l.case + ')') + ': ' + l.phrase);
+      const who = group.codes.length === 1 ? flowLabel(model, group.codes[0]) + ' depends' : joinAnd(group.codes) + ' depend';
+      lines.push(who + ' on it. ' + needs.join('; ') + '.');
+    });
+    if (!view.followers.length) lines.push('No other flow waits on ' + code + '.');
+    return lines;
+  }
+
+  function term(c: Condition): string {
+    return (c.on ? '' : 'NOT ') + (c.external ? c.signal : c.source + '.' + c.signal);
+  }
+
+  function orOfGroups(list: CaseGroup[]): string {
+    const parts = list.map(g => g.conditions.map(term).join(' AND '));
+    return parts.map(p => (list.length > 1 && p.includes(' AND ') ? '(' + p + ')' : p)).join(' OR ');
+  }
+
+  /** "T1.Start = VC.Done OR Auto_LanDau", one line per Var that has conditions. */
+  export function logic(view: FlowView): string[] {
+    const code = view.flow.code;
+    const lines: string[] = [];
+    if (view.start.length) lines.push(code + '.Start = ' + orOfGroups(view.start));
+    if (view.interlock.length) lines.push(code + '.Interlock = ' + view.interlock.map(term).join(' AND '));
+    if (view.skip.length) lines.push(code + '.Skip = ' + orOfGroups(view.skip));
+    return lines;
+  }
+
+  // ---- Diagrams and findings -------------------------------------------------------------------------
+
+  export interface DiagramRef { id: string; name: string; diagramType?: string; }
+
+  /** The diagram each flow is drawn in: the Diagram column, or a diagram named like the flow; Macro diagrams win. */
+  export function matchDiagrams(model: Model, diagrams: DiagramRef[]): Record<string, DiagramRef | null> {
+    const result: Record<string, DiagramRef | null> = {};
+    model.flows.forEach(function(flow) {
+      const wanted = flow.diagram || flow.code;
+      const matches = (diagrams || []).filter(d => d && same(d.name, wanted));
+      result[flow.code] = matches.find(d => same(String(d.diagramType || ''), 'Macro')) || matches[0] || null;
+    });
+    return result;
+  }
+
+  // ---- Whole machine ---------------------------------------------------------------------------------
+
+  /** Every relation between one pair of flows, drawn as one wire (docs: "1 pair of flows = 1 wire"). */
+  export interface OverviewEdge {
+    source: string;
+    target: string;
+    /** Vars of the rows, in VARS order (the first one gives the wire its colour). */
+    vars: Var[];
+    rows: number[];
+    /** "Start: VC is done", "Interlock (case Manual): VC is not running"... one per row. */
+    lines: string[];
+    /** The target is not to the right of the source (a wait cycle, or an Interlock pointing back). */
+    back: boolean;
+  }
+
+  export interface Overview {
+    /** Columns from left to right: a flow sits right of every flow its Start waits for (cycles broken in sheet order). */
+    layers: string[][];
+    edges: OverviewEdge[];
+  }
+
+  export function overview(model: Model): Overview {
+    const codes = model.flows.map(f => f.code);
+    const index = (code: string) => codes.findIndex(c => same(c, code));
+
+    const edges: OverviewEdge[] = [];
+    model.relations.forEach(function(r) {
+      const s = index(r.source);
+      if (r.external || s < 0) return;
+      r.targets.forEach(function(target) {
+        const t = index(target);
+        if (t < 0 || t === s) return;
+        let edge = edges.find(e => e.source === codes[s] && e.target === codes[t]);
+        if (!edge) { edge = { source: codes[s], target: codes[t], vars: [], rows: [], lines: [], back: false }; edges.push(edge); }
+        const v = r.var as Var;
+        if (edge.vars.indexOf(v) < 0) edge.vars.push(v);
+        edge.rows.push(r.row);
+        edge.lines.push(v + (same(r.case, model.normalCase) ? '' : ' (case ' + r.case + ')') + ': ' + phrase(model, codes[s], false, r.signal, r.on));
+      });
+    });
+    edges.forEach(e => e.vars.sort((a, b) => VARS.indexOf(a) - VARS.indexOf(b)));
+
+    // Columns follow what a flow waits for to start (Start rows on a flow signal being ON); Interlock and Skip
+    // do not move flows. Wait cycles are cut where it reads best (Eades' greedy order): flows nothing waits on go
+    // first, flows that wait on nothing left go last, otherwise the flow with the most outgoing waits; on a tie
+    // the flow that waits on fewer flows goes first, so a flow that gathers several (a join) ends up on their right.
+    const waits: number[][] = codes.map(() => []);
+    model.relations.forEach(function(r) {
+      const s = index(r.source);
+      if (r.external || r.var !== 'Start' || !r.on || s < 0) return;
+      r.targets.forEach(t => { const i = index(t); if (i >= 0 && i !== s && waits[s].indexOf(i) < 0) waits[s].push(i); });
+    });
+    const inCount = codes.map((_, i) => waits.filter(list => list.indexOf(i) >= 0).length);
+    const left: number[] = [];
+    const right: number[] = [];
+    const rest = new Set(codes.map((_, i) => i));
+    const outOf = (u: number) => waits[u].filter(v => rest.has(v)).length;
+    const inOf = (u: number) => Array.from(rest).filter(w => waits[w].indexOf(u) >= 0).length;
+    while (rest.size) {
+      let moved = true;
+      while (moved) {
+        moved = false;
+        Array.from(rest).forEach(function(u) {
+          if (!rest.has(u)) return;
+          if (inOf(u) === 0) { left.push(u); rest.delete(u); moved = true; }
+          else if (outOf(u) === 0) { right.unshift(u); rest.delete(u); moved = true; }
+        });
+      }
+      if (!rest.size) break;
+      const pick = Array.from(rest).sort((a, b) => (outOf(b) - inOf(b)) - (outOf(a) - inOf(a)) || inCount[a] - inCount[b] || a - b)[0];
+      left.push(pick);
+      rest.delete(pick);
+    }
+    const order = left.concat(right);
+    const position = codes.map((_, i) => order.indexOf(i));
+    const backEdge = new Set<string>();
+    waits.forEach((list, u) => list.forEach(v => { if (position[v] < position[u]) backEdge.add(u + '>' + v); }));
+
+    const layer = codes.map(() => 0);
+    for (let pass = 0; pass < codes.length; pass++) {
+      let changed = false;
+      waits.forEach((list, u) => list.forEach(v => {
+        if (!backEdge.has(u + '>' + v) && layer[v] < layer[u] + 1) { layer[v] = layer[u] + 1; changed = true; }
+      }));
+      if (!changed) break;
+    }
+    // A flow that waits on no flow sits just left of the first flow that waits on it, not always in column one,
+    // so its wire stays short instead of arcing over the flows in between.
+    codes.forEach(function(_, u) {
+      if (waits.some((list, w) => list.indexOf(u) >= 0 && !backEdge.has(w + '>' + u))) return;
+      const next = waits[u].filter(v => !backEdge.has(u + '>' + v)).map(v => layer[v]);
+      if (next.length) layer[u] = Math.max(layer[u], Math.min.apply(null, next) - 1);
+    });
+
+    const layers: string[][] = [];
+    codes.forEach((code, i) => { (layers[layer[i]] = layers[layer[i]] || []).push(code); });
+    // Fewer crossings: each flow moves towards the average place of the flows it is wired to on its left.
+    for (let l = 1; l < layers.length; l++) {
+      const place = (code: string) => {
+        const prev = layers[l - 1];
+        const from = edges.filter(e => same(e.target, code) && prev.some(p => same(p, e.source))).map(e => prev.findIndex(p => same(p, e.source)));
+        return from.length ? from.reduce((a, b) => a + b, 0) / from.length : layers[l].indexOf(code);
+      };
+      const keys = new Map(layers[l].map(code => [code, place(code)] as [string, number]));
+      layers[l] = layers[l].slice().sort((a, b) => (keys.get(a) as number) - (keys.get(b) as number));
+    }
+    edges.forEach(e => { e.back = layer[index(e.target)] <= layer[index(e.source)]; });
+    return { layers: layers.filter(Boolean), edges };
+  }
+
+  // ---- Groups (areas of the machine) -----------------------------------------------------------------
+
+  export function groupOf(model: Model, code: string): string {
+    const flow = findFlow(model, code);
+    return flow ? String(flow.group || '').trim() : '';
+  }
+
+  export interface GroupInfo { name: string; codes: string[]; }
+
+  /** Groups in the order the Flows sheet first uses them, flows without a group last (name ''); [] when no flow has a group. */
+  export function groupList(model: Model): GroupInfo[] {
+    const result: GroupInfo[] = [];
+    model.flows.forEach(function(flow) {
+      const name = String(flow.group || '').trim();
+      let group = result.find(g => same(g.name, name));
+      if (!group) { group = { name, codes: [] }; result.push(group); }
+      group.codes.push(flow.code);
+    });
+    if (!result.some(g => g.name)) return [];
+    return result.filter(g => g.name).concat(result.filter(g => !g.name));
+  }
+
+  /** One Relations row seen from a group: only the targets on the far side of the group's border. */
+  export interface GroupLink {
+    row: number; source: string; external: boolean; signal: string; on: boolean;
+    var: string; case: string; normal: boolean; targets: string[];
+  }
+
+  export interface GroupLinks {
+    /** Flows of other groups this group waits on. */
+    incoming: GroupLink[];
+    /** Flows of other groups that wait on this group. */
+    outgoing: GroupLink[];
+    /** External signals the group's flows wait on. */
+    external: GroupLink[];
+    /** Rows that stay inside the group. */
+    internal: number;
+  }
+
+  export function groupLinks(model: Model, group: string): GroupLinks {
+    const inGroup = (code: string) => !!findFlow(model, code) && same(groupOf(model, code), group);
+    const result: GroupLinks = { incoming: [], outgoing: [], external: [], internal: 0 };
+    model.relations.forEach(function(r) {
+      const link = (targets: string[]): GroupLink => ({
+        row: r.row, source: r.source, external: r.external, signal: r.signal, on: r.on, var: r.var,
+        case: r.case, normal: same(r.case, model.normalCase), targets
+      });
+      const inside = r.targets.filter(inGroup);
+      const outside = r.targets.filter(t => !inGroup(t));
+      if (r.external) { if (inside.length) result.external.push(link(inside)); return; }
+      if (inGroup(r.source)) {
+        if (outside.length) result.outgoing.push(link(outside));
+        if (inside.length) result.internal += 1;
+      } else if (inside.length) {
+        result.incoming.push(link(inside));
+      }
+    });
+    return result;
+  }
+
+  /** Border links that differ only by their source flow, said once: "T1 and T2 are all done → Start of VC". */
+  export interface MergedGroupLink extends GroupLink { sources: string[]; rows: number[]; predicate: string; }
+
+  export function mergeGroupLinks(links: GroupLink[]): MergedGroupLink[] {
+    const result: Array<MergedGroupLink & { key: string }> = [];
+    links.forEach(function(l) {
+      const key = [l.external, l.signal.toLowerCase(), l.on, l.var, l.case.toLowerCase(),
+        l.targets.map(t => t.toLowerCase()).sort().join(',')].join('|') + (l.external ? '|' + l.row : '');
+      const found = result.find(m => m.key === key);
+      if (found) {
+        if (!found.sources.some(s => same(s, l.source))) found.sources.push(l.source);
+        found.rows.push(l.row);
+      } else {
+        result.push(Object.assign({}, l, { key, sources: [l.source], rows: [l.row], predicate: '' }));
+      }
+    });
+    return result.map(function(m) {
+      const { key, ...rest } = m;
+      void key;
+      return Object.assign(rest, { predicate: predicate(m.external, m.signal, m.on, m.external ? 1 : m.sources.length) });
+    });
+  }
+
+  export function issuesFor(issues: Issue[], code: string): Issue[] {
+    return (issues || []).filter(i => (i.flows || []).some(f => same(f, code)));
+  }
+
+  export interface Counts { error: number; warning: number; note: number; }
+
+  export function counts(issues: Issue[]): Counts {
+    const result: Counts = { error: 0, warning: 0, note: 0 };
+    (issues || []).forEach(i => { if (i.severity in result) result[i.severity] += 1; });
+    return result;
+  }
+
+  /** Cases with how many relation rows use them, in Cases order (cases only used on Relations come last). */
+  export function caseUsage(model: Model): Array<{ name: string; when: string; required: string; rows: number; declared: boolean }> {
+    const list = model.cases.map(c => ({ name: c.name, when: c.when, required: c.required, rows: 0, declared: true }));
+    model.relations.forEach(function(relation) {
+      let entry = list.find(c => same(c.name, relation.case));
+      if (!entry) {
+        entry = { name: relation.case, when: '', required: '', rows: 0, declared: false };
+        list.push(entry);
+      }
+      entry.rows += 1;
+    });
+    return list;
+  }
+
+  // ---- Editing the sheets in the app ------------------------------------------------------------------
+  // Each edit returns new Sheets; the host checks them (CHECK_FLOW_RELATIONS) and writes them (SAVE_FLOW_RELATIONS).
+  // Column order: Flows FlowCode, Name, Task, Comment, Diagram; Relations Case, Source, Signal, OnOff, Targets, Var,
+  // Comment; Cases Case, When, Required.
+
+  export const EXTERNAL = 'External';
+
+  export function emptySheets(): Sheets { return { flows: [], relations: [], cases: [] }; }
+
+  function copy(sheets: Sheets): Sheets {
+    const rows = (list: SheetRow[]) => (list || []).map(r => ({ row: r.row, orig: r.orig, cells: (r.cells || []).slice() }));
+    return { flows: rows(sheets.flows), relations: rows(sheets.relations), cases: rows(sheets.cases) };
+  }
+
+  function nextRow(rows: SheetRow[]): number {
+    return rows.reduce((max, r) => Math.max(max, r.row), 1) + 1;
+  }
+
+  function cell(row: SheetRow, index: number): string {
+    return String((row.cells || [])[index] || '').trim();
+  }
+
+  function splitTargets(text: string): string[] {
+    return String(text || '').split(/[,;\s]+/).map(t => t.trim()).filter(Boolean);
+  }
+
+  /** A diagram name as a flow code (a PLC variable name): letters, digits and _; never starts with a digit. */
+  export function codeFromName(name: string): string {
+    const code = String(name || '').trim().replace(/[^A-Za-z0-9_]+/g, '_').replace(/^_+|_+$/g, '');
+    return /^[0-9]/.test(code) ? 'F_' + code : code;
+  }
+
+  export interface DiagramPick { name: string; description?: string; }
+
+  /** Adds one flow per diagram (skipping codes already there); the Diagram column is filled when the code differs from the name. */
+  export function addFlows(sheets: Sheets, diagrams: DiagramPick[], group?: string): Sheets {
+    const result = copy(sheets);
+    diagrams.forEach(function(d) {
+      const code = codeFromName(d.name);
+      if (!code || result.flows.some(r => same(cell(r, 0), code))) return;
+      result.flows.push({ row: nextRow(result.flows), orig: 0,
+        cells: [code, String(d.description || '').trim() || d.name, '', '', code === d.name ? '' : d.name, String(group || '').trim()] });
+    });
+    return result;
+  }
+
+  /** Diagrams that can become flows: Macro (or Main) diagrams not yet used by a flow. */
+  export function diagramsToAdd(sheets: Sheets, diagrams: DiagramRef[]): DiagramRef[] {
+    const used = (sheets.flows || []).map(r => [cell(r, 0), cell(r, 4)]);
+    return (diagrams || []).filter(function(d) {
+      const type = String(d.diagramType || 'Macro');
+      if (!same(type, 'Macro') && !same(type, 'Main')) return false;
+      const code = codeFromName(d.name);
+      return !used.some(([c, diagram]) => same(diagram || c, d.name) || same(c, code));
+    });
+  }
+
+  export interface FlowFields { name: string; task: string; comment: string; diagram: string; group: string; }
+
+  export function updateFlow(sheets: Sheets, code: string, fields: FlowFields): Sheets {
+    const result = copy(sheets);
+    result.flows.filter(r => same(cell(r, 0), code)).forEach(r => {
+      r.cells = [cell(r, 0), fields.name, fields.task, fields.comment, fields.diagram, fields.group].map(v => String(v || '').trim());
+    });
+    return result;
+  }
+
+  /** Sets the group of each flow named in the map (flow code → group, '' for none); other flows keep theirs. */
+  export function setGroups(sheets: Sheets, groups: Record<string, string>): Sheets {
+    const result = copy(sheets);
+    result.flows.forEach(function(r) {
+      const key = Object.keys(groups).find(k => same(k, cell(r, 0)));
+      if (key !== undefined && cell(r, 5) !== String(groups[key] || '').trim()) r.cells = setCell(r.cells, 5, String(groups[key] || '').trim());
+    });
+    return result;
+  }
+
+  /** Gives every flow of a group another group name (merging the two groups when the new name is taken). */
+  export function renameGroup(sheets: Sheets, from: string, to: string): Sheets {
+    const result = copy(sheets);
+    result.flows.filter(r => same(cell(r, 5), from) && cell(r, 5)).forEach(r => { r.cells = setCell(r.cells, 5, String(to || '').trim()); });
+    return result;
+  }
+
+  /** Removes the flow and every relation about it: rows it is the source of, and it as a target (rows left with none go). */
+  export function removeFlow(sheets: Sheets, code: string): Sheets {
+    const result = copy(sheets);
+    result.flows = result.flows.filter(r => !same(cell(r, 0), code));
+    result.relations = result.relations
+      .filter(r => !same(cell(r, 1), code))
+      .map(r => ({ row: r.row, orig: r.orig, cells: setCell(r.cells, 4, splitTargets(cell(r, 4)).filter(t => !same(t, code)).join(',')), had: splitTargets(cell(r, 4)).length }))
+      .filter(r => !r.had || splitTargets(r.cells[4]).length > 0)
+      .map(r => ({ row: r.row, orig: r.orig, cells: r.cells }));
+    return result;
+  }
+
+  function setCell(cells: string[], index: number, value: string): string[] {
+    const result = cells.slice();
+    while (result.length <= index) result.push('');
+    result[index] = value;
+    return result;
+  }
+
+  export interface RelationFields {
+    case: string; source: string; signal: string; on: boolean; targets: string[]; var: Var; comment: string;
+  }
+
+  /** Adds a Relations row (a blank Case for the normal case) and the case to Cases when it is new. */
+  export function addRelation(sheets: Sheets, fields: RelationFields, normalCase: string): Sheets {
+    const caseName = String(fields.case || '').trim();
+    const result = same(caseName, normalCase) || !caseName ? copy(sheets) : addCase(sheets, caseName, '', '', normalCase);
+    const targets = fields.targets.filter((t, i, all) => t && all.findIndex(o => same(o, t)) === i);
+    result.relations.push({
+      row: nextRow(result.relations), orig: 0,
+      cells: [same(caseName, normalCase) ? '' : caseName, fields.source, fields.signal, fields.on ? 'ON' : 'OFF', targets.join(','), fields.var, String(fields.comment || '').trim()]
+    });
+    return result;
+  }
+
+  /** Takes the flows out of the Targets of those rows; a row left with no target is removed. */
+  export function removeTargets(sheets: Sheets, rows: number[], codes: string[]): Sheets {
+    const result = copy(sheets);
+    result.relations = result.relations.map(function(r) {
+      if (rows.indexOf(r.row) < 0) return r;
+      return { row: r.row, orig: r.orig, cells: setCell(r.cells, 4, splitTargets(cell(r, 4)).filter(t => !codes.some(c => same(c, t))).join(',')) };
+    }).filter(r => rows.indexOf(r.row) < 0 || splitTargets(cell(r, 4)).length > 0);
+    return result;
+  }
+
+  /**
+   * Adds a case to Cases. When Cases is empty its first row is what a blank Case means, so the normal case is
+   * written first (otherwise the new case would become the normal one).
+   */
+  export function addCase(sheets: Sheets, name: string, when: string, required: string, normalCase: string): Sheets {
+    const result = copy(sheets);
+    const caseName = String(name || '').trim();
+    if (!caseName || result.cases.some(r => same(cell(r, 0), caseName))) return result;
+    if (!result.cases.length && !same(caseName, normalCase)) {
+      result.cases.push({ row: 2, orig: 0, cells: [normalCase || DEFAULT_NORMAL_CASE, '', ''] });
+    }
+    result.cases.push({ row: nextRow(result.cases), orig: 0, cells: [caseName, String(when || '').trim(), String(required || '').trim()] });
+    return result;
+  }
+
+  export const DEFAULT_NORMAL_CASE = 'Normal';
+
+  export function removeCase(sheets: Sheets, name: string): Sheets {
+    const result = copy(sheets);
+    result.cases = result.cases.filter(r => !same(cell(r, 0), name));
+    return result;
+  }
+
+  export interface FlowRelationsApi {
+    findFlow(model: Model, code: string): FlowDefinition | null;
+    flowView(model: Model, code: string): FlowView | null;
+    phrase(model: Model, source: string, external: boolean, signal: string, on: boolean, withNames?: boolean): string;
+    predicate(external: boolean, signal: string, on: boolean, count: number): string;
+    mergeConditions(conditions: Condition[]): MergedCondition[];
+    clause(model: Model, m: MergedCondition): string;
+    mergeFollowers(followers: Follower[]): FollowerGroup[];
+    describe(model: Model, view: FlowView): string[];
+    logic(view: FlowView): string[];
+    matchDiagrams(model: Model, diagrams: DiagramRef[]): Record<string, DiagramRef | null>;
+    issuesFor(issues: Issue[], code: string): Issue[];
+    counts(issues: Issue[]): Counts;
+    caseUsage(model: Model): Array<{ name: string; when: string; required: string; rows: number; declared: boolean }>;
+    emptySheets(): Sheets;
+    codeFromName(name: string): string;
+    addFlows(sheets: Sheets, diagrams: DiagramPick[], group?: string): Sheets;
+    diagramsToAdd(sheets: Sheets, diagrams: DiagramRef[]): DiagramRef[];
+    updateFlow(sheets: Sheets, code: string, fields: FlowFields): Sheets;
+    removeFlow(sheets: Sheets, code: string): Sheets;
+    addRelation(sheets: Sheets, fields: RelationFields, normalCase: string): Sheets;
+    removeTargets(sheets: Sheets, rows: number[], codes: string[]): Sheets;
+    addCase(sheets: Sheets, name: string, when: string, required: string, normalCase: string): Sheets;
+    removeCase(sheets: Sheets, name: string): Sheets;
+    renameGroup(sheets: Sheets, from: string, to: string): Sheets;
+    setGroups(sheets: Sheets, groups: Record<string, string>): Sheets;
+    groupOf(model: Model, code: string): string;
+    groupList(model: Model): GroupInfo[];
+    groupLinks(model: Model, group: string): GroupLinks;
+    mergeGroupLinks(links: GroupLink[]): MergedGroupLink[];
+    overview(model: Model): Overview;
+  }
+
+  export const api: FlowRelationsApi = {
+    findFlow, flowView, phrase, predicate, mergeConditions, clause, mergeFollowers, describe, logic, matchDiagrams, issuesFor, counts, caseUsage,
+    emptySheets, codeFromName, addFlows, diagramsToAdd, updateFlow, removeFlow, addRelation, removeTargets, addCase, removeCase,
+    renameGroup, setGroups, groupOf, groupList, groupLinks, mergeGroupLinks, overview
+  };
+}
