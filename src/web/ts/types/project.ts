@@ -45,6 +45,8 @@ namespace GrafcetStudioProject {
     structFolders?: StructFolder[];  // one level under Structure > User; tree grouping only, never read by code generation
     /** Set once the project is linked to a variable workbook: structs, variables and physical IO are then edited in Excel. */
     workbookLink?: WorkbookLink;
+    /** Output as last loaded into the PLC, per generated file (docs/DESIGN_OUTPUT_DIFF.md). */
+    loadedBaseline?: LoadedBaseline;
     [key: string]: unknown;
   }
 
@@ -285,6 +287,36 @@ namespace GrafcetStudioProject {
   export interface CodegenFile {
     path: string;
     content: string;
+    /** Keyence .mnm only: the file's rungs with stable keys (docs/DESIGN_OUTPUT_DIFF.md). */
+    rungs?: GeneratedRung[];
+  }
+
+  /** One rung of generated code, as the C# host keys it (GeneratedRung in CodegenPayload.cs). */
+  export interface GeneratedRung {
+    /** Symbolic coil: step ID for step rungs, device signal name for output rungs. */
+    key: string;
+    flowId?: string | null;
+    flowName?: string | null;
+    /** Text to paste, comment lines included. */
+    text: string;
+    /** Instructions only, normalized; changes when addresses change. */
+    code: string;
+    /** Instructions with addresses replaced by names; changes only when the logic changes. */
+    symbolic: string;
+  }
+
+  /** The generated output as last loaded into the PLC ("Đánh dấu đã nạp"), the reference for the output diff. */
+  export interface LoadedBaseline {
+    /** ISO time of the last "Đánh dấu đã nạp". */
+    markedAt: string;
+    files: LoadedBaselineFile[];
+  }
+
+  export interface LoadedBaselineFile {
+    path: string;
+    /** ISO time this file was marked; files of units not generated at that time keep their older mark. */
+    markedAt: string;
+    rungs: GeneratedRung[];
   }
 
   export interface CodegenOutput {

@@ -88,7 +88,7 @@ public class KeyenceGeneratorBaselineTests
         }
     }
 
-    private static CodegenPayload BuildComprehensivePayload()
+    internal static CodegenPayload BuildComprehensivePayload()
     {
         return new CodegenPayload
         {

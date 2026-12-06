@@ -125,6 +125,41 @@ public class CodegenFile
 {
     [JsonPropertyName("path")] public string Path { get; set; } = string.Empty;
     [JsonPropertyName("content")] public string Content { get; set; } = string.Empty;
+
+    /// <summary>
+    /// The file's rungs with stable keys, for the output diff against the "loaded" baseline
+    /// (docs/DESIGN_OUTPUT_DIFF.md). Null when the platform has no rung splitter (Keyence .mnm only for now).
+    /// </summary>
+    [JsonPropertyName("rungs")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<GeneratedRung>? Rungs { get; set; }
+}
+
+/// <summary>One rung (network) of generated code: the unit the user copies into the PLC program.</summary>
+public class GeneratedRung
+{
+    /// <summary>
+    /// Stable key: the symbolic coil (step ID for step rungs, device signal name for output rungs),
+    /// never the address or a template comment. Same key in two generations = same rung.
+    /// </summary>
+    [JsonPropertyName("key")] public string Key { get; set; } = string.Empty;
+
+    /// <summary>Flow the rung's coil belongs to (step exec/done bits, step register); null for output rungs.</summary>
+    [JsonPropertyName("flowId")] public string? FlowId { get; set; }
+
+    [JsonPropertyName("flowName")] public string? FlowName { get; set; }
+
+    /// <summary>Exact text to paste: the rung's comment lines and instructions as generated.</summary>
+    [JsonPropertyName("text")] public string Text { get; set; } = string.Empty;
+
+    /// <summary>Instructions only, comments removed and spacing normalized: changes when addresses change.</summary>
+    [JsonPropertyName("code")] public string Code { get; set; } = string.Empty;
+
+    /// <summary>
+    /// <see cref="Code"/> with step and device addresses replaced by names: changes only when the logic changes.
+    /// Same symbolic + different code = only the addresses moved.
+    /// </summary>
+    [JsonPropertyName("symbolic")] public string Symbolic { get; set; } = string.Empty;
 }
 
 public class CodegenOutput

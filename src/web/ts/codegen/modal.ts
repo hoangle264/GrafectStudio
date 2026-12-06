@@ -10,12 +10,19 @@ declare function cgGenerateSelectedUnit(): boolean;
 declare function cgGenerateAllUnits(): boolean;
 declare function cgResolveHostPlatform(target: string): string;
 declare function openTemplateEditor(): void;
+declare function saveProject(): void;
+declare function confirmDialog(title: string, message: string, okLabel?: string, danger?: boolean): Promise<boolean>;
 
 let cgSavedPaths: { deviceLibraryPath: string; templatePath: string; outputPath: string } = { deviceLibraryPath: '', templatePath: '', outputPath: '' };
 let cgSavedSiemensTiaConfig: { projectPath: string; deviceName: string; plcName: string; targetFolderPath: string; overwriteMode: string; tiaVersion: string } = { projectPath: '', deviceName: '', plcName: '', targetFolderPath: 'Program blocks', overwriteMode: 'FailIfExists', tiaVersion: 'V19' };
 let cgPendingSiemensTiaPush = false;
 
 let cgStep = 1;
+
+// Output diff (docs/DESIGN_OUTPUT_DIFF.md): 'diff' shows only the rungs that changed since "Đánh dấu đã nạp".
+let cgDiffView: 'diff' | 'full' = 'diff';
+let cgCurrentDiff: GrafcetStudioOutputDiff.FileDiff | null = null;
+let cgCurrentGroups: GrafcetStudioOutputDiff.FlowGroup[] = [];
 
 function showGenerateCodeModal(): void {
   if (activeDiagramId && typeof flushState === 'function') flushState();
@@ -138,6 +145,7 @@ function showGenerateCodeModal(): void {
         <button class="btn" onclick="cgGoStep(2)">Back</button>
         <span id="cg-stat" class="cg-stat"></span>
         <button class="btn" onclick="openTemplateEditor()">Template Editor</button>
+        <button class="btn" id="cg-mark-loaded" onclick="cgMarkLoaded()" title="Lưu output vừa sinh làm mốc: lần sau chỉ hiện các rung thay đổi so với bản này">Đánh dấu đã nạp</button>
         <button class="btn" onclick="cgCopyAllFiles()">Copy all</button>
         <button class="btn a" onclick="cgDownloadAllFiles()">Download ZIP</button>
       </div>
@@ -172,15 +180,20 @@ function cgRenderGeneratedFiles(files: MdCodegenFile[]): void {
   if (!window.GrafcetStudio) window.GrafcetStudio = {};
   (window.GrafcetStudio as unknown as { codegenLastFiles?: MdCodegenFile[] }).codegenLastFiles = Array.isArray(files) ? files : [];
   (window.GrafcetStudio as unknown as { codegenSelectedFileIndex?: number }).codegenSelectedFileIndex = 0;
+  cgUpdateMarkLoadedButton();
 
   if (!files || !files.length) {
     root.innerHTML = '<div class="cg-empty">No files generated yet.</div>';
     return;
   }
 
-  const options = files.map((file, index) => `<option value="${index}">${esc2(file && file.path ? String(file.path) : 'file.st')}</option>`).join('');
-  root.innerHTML = `<div class="cg-file-bar"><label>FILE</label><select id="cg-file-select" class="cg-select cg-file-select" onchange="cgShowGeneratedFile(this.value)">${options}</select><span class="cg-foot-spacer"></span><button class="btn" onclick="cgCopySelectedFile()">Copy file</button><button class="btn" onclick="cgDownloadSelectedFile()">Download file</button></div><div id="cg-file-meta" class="cg-file-meta"></div><pre id="cg-file-preview" class="cg-file-preview"></pre>`;
-  cgShowGeneratedFile(0);
+  const options = files.map((file, index) => `<option value="${index}">${esc2(cgFileOptionLabel(file))}</option>`).join('');
+  const firstChanged = files.findIndex(file => { const diff = cgDiffOf(file); return !!diff && diff.changed > 0; });
+  root.innerHTML = `<div class="cg-file-bar"><label>FILE</label><select id="cg-file-select" class="cg-select cg-file-select" onchange="cgShowGeneratedFile(this.value)">${options}</select>`
+    + `<span id="cg-view-toggle" class="od-view-toggle"><button class="btn" data-view="diff" onclick="cgSetDiffView('diff')">Thay đổi</button><button class="btn" data-view="full" onclick="cgSetDiffView('full')">Toàn bộ file</button></span>`
+    + `<span class="cg-foot-spacer"></span><button class="btn" onclick="cgCopySelectedFile()">Copy file</button><button class="btn" onclick="cgDownloadSelectedFile()">Download file</button></div>`
+    + `<div id="cg-file-meta" class="cg-file-meta"></div><pre id="cg-file-preview" class="cg-file-preview"></pre><div id="cg-diff-view" class="od-view"></div>`;
+  cgShowGeneratedFile(firstChanged >= 0 && cgHasBaseline() ? firstChanged : 0);
 }
 
 function cgShowGeneratedFile(index: number | string): void {
@@ -190,11 +203,166 @@ function cgShowGeneratedFile(index: number | string): void {
   const preview = document.getElementById('cg-file-preview');
   const meta = document.getElementById('cg-file-meta');
   const select = document.getElementById('cg-file-select') as HTMLSelectElement | null;
+  const diffRoot = document.getElementById('cg-diff-view');
+  const toggle = document.getElementById('cg-view-toggle');
   if (!file || !preview) return;
   if (window.GrafcetStudio) (window.GrafcetStudio as unknown as { codegenSelectedFileIndex?: number }).codegenSelectedFileIndex = safeIndex;
   if (select) select.value = String(safeIndex);
   preview.textContent = file.content || '';
   if (meta) meta.textContent = (file.path || 'file.st') + ' - ' + String((file.content || '').length) + ' chars';
+
+  cgCurrentDiff = cgDiffOf(file);
+  cgCurrentGroups = cgCurrentDiff ? GrafcetStudioOutputDiff.api.groups(cgCurrentDiff) : [];
+  // The diff view needs rungs (Keyence .mnm) and a loaded baseline to compare with.
+  const canDiff = !!cgCurrentDiff && cgHasBaseline();
+  const showDiff = canDiff && cgDiffView === 'diff';
+  if (toggle) {
+    toggle.style.display = canDiff ? '' : 'none';
+    toggle.querySelectorAll<HTMLElement>('button').forEach(button => button.classList.toggle('a', button.dataset.view === (showDiff ? 'diff' : 'full')));
+  }
+  preview.style.display = showDiff ? 'none' : '';
+  if (diffRoot) {
+    diffRoot.style.display = showDiff ? '' : 'none';
+    diffRoot.innerHTML = showDiff && cgCurrentDiff ? cgRenderDiff(cgCurrentDiff, cgCurrentGroups) : '';
+  }
+}
+
+function cgSetDiffView(view: 'diff' | 'full'): void {
+  cgDiffView = view;
+  const index = (window.GrafcetStudio && (window.GrafcetStudio as unknown as { codegenSelectedFileIndex?: number }).codegenSelectedFileIndex) || 0;
+  cgShowGeneratedFile(index);
+}
+
+function cgBaseline(): GrafcetStudioProject.LoadedBaseline | null {
+  return typeof project !== 'undefined' && project && project.loadedBaseline ? project.loadedBaseline : null;
+}
+
+function cgHasBaseline(): boolean {
+  const baseline = cgBaseline();
+  return !!baseline && Array.isArray(baseline.files) && baseline.files.length > 0;
+}
+
+function cgDiffOf(file: MdCodegenFile): GrafcetStudioOutputDiff.FileDiff | null {
+  return GrafcetStudioOutputDiff.api.diffFile(file, cgBaseline());
+}
+
+function cgFileOptionLabel(file: MdCodegenFile): string {
+  const path = file && file.path ? String(file.path) : 'file.st';
+  const diff = cgHasBaseline() ? cgDiffOf(file) : null;
+  if (!diff) return path;
+  return diff.changed ? `${path}  (${diff.changed} thay đổi)` : `${path}  (không đổi)`;
+}
+
+const CG_STATUS_LABEL: Record<GrafcetStudioOutputDiff.Status, string> = {
+  new: 'Mới',
+  logic: 'Đổi logic',
+  address: 'Chỉ đổi địa chỉ',
+  deleted: 'Xoá',
+  same: 'Không đổi'
+};
+
+const CG_STATUS_HINT: Record<GrafcetStudioOutputDiff.Status, string> = {
+  new: 'Chưa có trong bản đã nạp: dán thêm vào PLC',
+  logic: 'Điều kiện thay đổi: dán đè, nên kiểm tra kỹ',
+  address: 'Logic y cũ, chỉ dồn bit: dán đè, không cần kiểm tra',
+  deleted: 'Không còn trong bản mới: tự xoá trong PLC',
+  same: 'Giống bản đã nạp'
+};
+
+function cgFormatTime(iso: string | null): string {
+  if (!iso) return '';
+  const date = new Date(iso);
+  if (isNaN(date.getTime())) return iso;
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${pad(date.getDate())}/${pad(date.getMonth() + 1)}/${date.getFullYear()} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+function cgRenderDiff(diff: GrafcetStudioOutputDiff.FileDiff, groups: GrafcetStudioOutputDiff.FlowGroup[]): string {
+  const badge = (status: GrafcetStudioOutputDiff.Status, text: string) => `<span class="od-badge od-${status}" title="${esc2(CG_STATUS_HINT[status])}">${esc2(text)}</span>`;
+  const counts = (['new', 'logic', 'address', 'deleted'] as GrafcetStudioOutputDiff.Status[])
+    .filter(status => diff.counts[status] > 0)
+    .map(status => badge(status, `${CG_STATUS_LABEL[status]} ${diff.counts[status]}`))
+    .join('');
+  const mark = diff.markedAt
+    ? `So với bản đã nạp lúc ${esc2(cgFormatTime(diff.markedAt))}`
+    : 'File này chưa có mốc "đã nạp": mọi rung đều là Mới';
+  let html = `<div class="od-summary"><span>${mark}</span>${counts}${diff.changed ? '' : '<span class="od-none">Không có thay đổi</span>'}</div>`;
+
+  // Deleted rungs come first and always show: they are the one thing the app cannot paste for the user.
+  if (diff.deleted.length) {
+    html += `<div class="od-group od-group-deleted"><div class="od-group-head"><span class="od-group-title">Phải tự xoá trong PLC</span><span class="od-group-count">${diff.deleted.length} rung</span></div>`
+      + diff.deleted.map((rung, index) => cgRenderRung(rung, `deleted-${index}`)).join('') + '</div>';
+  }
+
+  groups.forEach((group, groupIndex) => {
+    if (!group.changed) return;
+    const title = group.flowId ? `Flow ${group.flowName}` : 'Output và phần khác';
+    const unchanged = group.rungs.length - group.changed;
+    const copyFlow = group.flowId
+      ? `<button class="btn" onclick="cgOdCopyFlow(${groupIndex})" title="Copy cả ${group.rungs.length} rung của flow theo thứ tự, dán đè một lần">Copy cả flow</button>`
+      : '';
+    html += `<div class="od-group"><div class="od-group-head"><span class="od-group-title">${esc2(title)}</span>`
+      + `<span class="od-group-count">${group.changed} thay đổi${unchanged ? ` · ${unchanged} không đổi` : ''}</span><span class="cg-foot-spacer"></span>${copyFlow}</div>`;
+    group.rungs.forEach((rung, rungIndex) => {
+      if (rung.status !== 'same') html += cgRenderRung(rung, `${groupIndex}-${rungIndex}`);
+    });
+    html += '</div>';
+  });
+  return html;
+}
+
+function cgRenderRung(rung: GrafcetStudioOutputDiff.RungChange, id: string): string {
+  const copy = rung.status === 'deleted' ? '' : `<button class="btn" onclick="cgOdCopyRung('${id}')">Copy</button>`;
+  const old = rung.status === 'logic' || rung.status === 'address'
+    ? `<details class="od-old"><summary>Bản đã nạp</summary><pre>${esc2(rung.oldText)}</pre></details>`
+    : '';
+  return `<div class="od-rung od-rung-${rung.status}"><div class="od-rung-head"><span class="od-badge od-${rung.status}" title="${esc2(CG_STATUS_HINT[rung.status])}">${esc2(CG_STATUS_LABEL[rung.status])}</span>`
+    + `<span class="od-key">${esc2(rung.key)}</span><span class="cg-foot-spacer"></span>${copy}</div><pre class="od-text">${esc2(rung.text)}</pre>${old}</div>`;
+}
+
+function cgOdFindRung(id: string): GrafcetStudioOutputDiff.RungChange | null {
+  if (!cgCurrentDiff) return null;
+  const parts = String(id).split('-');
+  if (parts[0] === 'deleted') return cgCurrentDiff.deleted[Number(parts[1])] || null;
+  const group = cgCurrentGroups[Number(parts[0])];
+  return group ? group.rungs[Number(parts[1])] || null : null;
+}
+
+function cgOdCopyRung(id: string): void {
+  const rung = cgOdFindRung(id);
+  if (rung) cgCopyText(rung.text);
+}
+
+function cgOdCopyFlow(groupIndex: number): void {
+  const group = cgCurrentGroups[groupIndex];
+  if (!cgCurrentDiff || !group || !group.flowId) return;
+  cgCopyText(GrafcetStudioOutputDiff.api.flowText(cgCurrentDiff, group.flowId));
+}
+
+function cgUpdateMarkLoadedButton(): void {
+  const button = document.getElementById('cg-mark-loaded');
+  const baseline = cgBaseline();
+  if (button) button.title = 'Lưu output vừa sinh làm mốc: lần sau chỉ hiện các rung thay đổi so với bản này'
+    + (baseline ? `\nMốc hiện tại: ${cgFormatTime(baseline.markedAt)}` : '\nChưa có mốc');
+}
+
+/** "Đánh dấu đã nạp": the output just generated is what is now in the PLC. */
+async function cgMarkLoaded(): Promise<void> {
+  const files = (window.GrafcetStudio && (window.GrafcetStudio as unknown as { codegenLastFiles?: MdCodegenFile[] }).codegenLastFiles) || [];
+  const marked = files.filter(file => file && Array.isArray(file.rungs));
+  if (!marked.length) {
+    toast('Chưa có output Keyence (.mnm) để đánh dấu. Hãy sinh code trước.');
+    return;
+  }
+  const ok = await confirmDialog(
+    'Đánh dấu đã nạp',
+    `Lưu ${marked.length} file vừa sinh làm mốc "đã nạp"?\nLần sau, phần thay đổi sẽ so với bản này. Mốc cũ của các file này sẽ bị thay.`,
+    'Đánh dấu');
+  if (!ok) return;
+  project.loadedBaseline = GrafcetStudioOutputDiff.api.markLoaded(project.loadedBaseline, marked, new Date().toISOString());
+  saveProject();
+  toast('Đã đánh dấu đã nạp');
+  cgRenderGeneratedFiles(files);
 }
 
 function cgCopySelectedFile(): void {

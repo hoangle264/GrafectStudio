@@ -1,6 +1,6 @@
 # Đánh dấu thay đổi trong code sinh ra (Output diff)
 
-Trạng thái: đã chốt thiết kế (2026-12-05). Chưa code.
+Trạng thái: đã chốt thiết kế (2026-12-05). Đã code cả 3 giai đoạn (2026-12-06), chỉ Keyence; chưa thử với KV Studio thật.
 
 ## Vấn đề thật
 
@@ -76,8 +76,37 @@ Cùng hướng với **phát hiện lệch so với PLC thật** (đã chốt 10
 2. **Lưu mốc "đã nạp"** theo project + nút "Đánh dấu đã nạp".
 3. **Panel diff trên UI** — 4 nhãn, nút Copy từng rung, nút "Copy cả flow".
 
-## Câu hỏi mở (cần chốt trước khi code)
+## Câu hỏi mở — đã chốt khi code (2026-12-06)
 
-1. **Tách "đổi logic" với "chỉ đổi địa chỉ".** Để biết logic có đổi không phải so rung ở dạng chưa gán địa chỉ (toán hạng là tên step / tên biến), rồi mới so dạng đã gán. Nghĩa là generator phải trả về cả 2 dạng cho mỗi rung, hoặc trả về dạng ký hiệu + bảng địa chỉ. Cần chọn khi làm giai đoạn 1.
-2. **Hãng nào trước.** Thiết kế viết theo Keyence (KV Studio, double word / flow). Siemens LAD đẩy qua TIA Openness theo cả block, nên có thể chưa cần — mặc định giai đoạn 1 chỉ làm Keyence.
-3. **Templates không nằm trong git** (`templates/**` gitignored), nên test golden của giai đoạn 1 chỉ chạy được trên máy có template; cần chọn: tự bỏ qua khi thiếu file (như test template hiện nay) hay đưa bộ template dùng cho test vào repo.
+1. **Tách "đổi logic" với "chỉ đổi địa chỉ"**: chọn **dạng ký hiệu + bảng địa chỉ**. Mỗi rung có `code` (lệnh đã gán địa chỉ, bỏ comment, chuẩn hoá khoảng trắng) và `symbolic` (cùng lệnh đó nhưng toán hạng là tên: bit step → `step:<flowId>/<stepId>.exec|.done`, thanh ghi step số → `flow:<flowId>.stepNo`, hằng số `#N` cạnh thanh ghi đó → step có StepValue N, địa chỉ tín hiệu thiết bị → `<Thiết bị>.<Tín hiệu>`). `symbolic` khác → 🟡; `symbolic` giống mà `code` khác → 🔵.
+2. **Hãng nào trước**: chỉ Keyence (file `.mnm` của platform Keyence). Các platform khác không có `rungs`, UI giữ như cũ.
+3. **Test golden**: test không đọc thư mục `templates/`; dùng `KeyenceGoldenOutput.mnm` có sẵn trong repo và text mnemonic viết trong test. Text output không đổi vì việc tách rung chạy **sau** khi render.
+
+## Cách đã làm
+
+**Tách rung trên text đã render, không cần đánh dấu trong .hbs.** Không thêm marker hay comment vào template: generator render như cũ, rồi `KeyenceRungExtractor` tách text mnemonic thành rung. Quy tắc: rung = các dòng comment phía trước + khối điều kiện (`LD*`, `AND*`, `AN*`, `OR*`, `MPS/MRD/MPP`, ...) + các lệnh ghi (`OUT`, `SET`, `RES`, `MOV`, ...). Sau lệnh ghi, gặp `LD*` hoặc dòng comment thì sang rung mới. Dòng trống bỏ qua; comment ở cuối file không có lệnh theo sau thì không thành rung.
+
+**Khoá** = toán hạng đích của lệnh ghi đầu tiên (toán hạng cuối với lệnh `*MOV*`, toán hạng đầu với lệnh khác), đổi sang tên qua `RungSymbolTable`. Bảng này dựng trong C# từ payload (step ID, địa chỉ step, tín hiệu thiết bị), không lấy từ comment. Nhiều rung cùng ghi một coil (double coil, thanh ghi step số) thì **tất cả** rung đó được thêm dòng điều kiện đầu dạng ký hiệu vào khoá (`Cyl1.CoilA @ LD step:f1/s1.exec`); nếu vẫn trùng thì thêm `#1`, `#2`.
+
+**Rung thuộc flow nào** (dùng cho "Copy cả flow"): coil là bit step / thanh ghi step của flow đó. Rung OUT thiết bị nằm giữa hai rung của cùng một flow cũng tính vào flow đó, để copy ra một khối liền; rung ở phần OUTPUT riêng thì không thuộc flow nào.
+
+| Phần | File |
+|---|---|
+| Model `GeneratedRung`, `CodegenFile.rungs` | `src/GrafcetStudio.App/Domain/Models/CodegenPayload.cs` |
+| Bảng địa chỉ → tên | `src/GrafcetStudio.App/Generators/Common/RungSymbolTable.cs` |
+| Tách rung + khoá | `src/GrafcetStudio.App/Generators/Keyence/KeyenceRungExtractor.cs` |
+| Gắn `rungs` vào mọi file `.mnm` khi platform là Keyence | `CodeGeneratorService.AttachRungs` |
+| So sánh, nhóm theo flow, lưu mốc (không có DOM) | `src/web/ts/codegen/output-diff.ts` |
+| UI: nút "Đánh dấu đã nạp", xem "Thay đổi / Toàn bộ file", Copy từng rung, "Copy cả flow" | `src/web/ts/codegen/modal.ts` |
+| Test | `KeyenceRungExtractorTests.cs`, `tests/web/output-diff.test.js` |
+
+**Mốc "đã nạp"** lưu trong project: `project.loadedBaseline = { markedAt, files: [{ path, markedAt, rungs }] }`. Mốc được lưu cùng project trong localStorage, và được đưa vào khi Export / Import (replace) `.grafcet2`. Đánh dấu chỉ thay mốc của những file vừa sinh; file của unit không sinh lần này giữ mốc cũ. File chưa từng đánh dấu thì mọi rung là 🟢 Mới.
+
+**Màn hình kết quả**: khi có mốc, file đang chọn hiện ở chế độ "Thay đổi". Phần trên cùng là tóm tắt số lượng theo từng nhãn. Tiếp theo là nhóm 🔴 **Phải tự xoá trong PLC**, luôn hiện khi có rung bị xoá. Sau đó là từng flow có thay đổi, mỗi flow có nút "Copy cả flow" (copy mọi rung của flow, kể cả rung không đổi, theo thứ tự), rồi đến nhóm "Output và phần khác". Mỗi rung thay đổi có nút Copy; rung 🟡/🔵 có thể mở xem "Bản đã nạp". Ô chọn file ghi số thay đổi của từng file.
+
+**Chưa kiểm chứng / giới hạn**
+- Chưa thử dán đè từng rung trên KV Studio thật. Text copy gồm cả các dòng comment ngay trước rung, nên rung đầu của một phần có thể mang theo dòng tiêu đề `;<h1/>...`.
+- Comment chỉ thay đổi (đổi nhãn step) không tính là thay đổi.
+- Khoá phụ thuộc đường dẫn file (`Units/Unit_<tên unit>.mnm`): đổi tên unit thì file đó coi như chưa có mốc.
+- Rung có coil trùng nhau và trùng cả dòng điều kiện đầu thì phân biệt bằng thứ tự (`#n`); đảo thứ tự những rung này sẽ báo đổi.
+- Hash phiên bản chương trình (ghi vào ô DM) chưa làm.

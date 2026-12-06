@@ -107,6 +107,7 @@ src/web/js/editor/workbook-sync-ui.js
 src/web/js/editor/workbook-link-ui.js
 src/web/js/editor/flow-relations.js
 src/web/js/editor/flow-relations-ui.js
+src/web/js/codegen/output-diff.js
 # Generated icons
 assets/icons/
 
