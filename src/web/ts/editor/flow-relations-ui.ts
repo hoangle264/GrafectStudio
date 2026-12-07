@@ -388,16 +388,28 @@ function frFlowPill(model: FrModel, code: string): string {
   return `<button class="fr-pill${other ? ' fr-pill-other' : ''}" data-flow="${frAttr(code)}" title="${frAttr(flow ? flow.name + (flow.task ? ' — ' + flow.task : '') + (other ? '\nIn group ' + (group || '(none)') : '') : '')}">${esc(code)}${other ? `<span class="fr-pill-group">${esc(group || 'no group')}</span>` : ''}</button>`;
 }
 
+/** The worst error / warning the checks found on these Relations rows, to mark the line that causes it. */
+function frRowsIssue(rows: number[]): FrIssue | null {
+  const issues = frState && frState.message ? frState.message.issues || [] : [];
+  const hits = issues.filter(i => i.sheet === 'Relations' && i.severity !== 'note' && rows.indexOf(i.row) >= 0);
+  return hits.find(i => i.severity === 'error') || hits[0] || null;
+}
+
+function frRowsIssueMark(issue: FrIssue | null): string {
+  return issue ? `<span class="fr-cond-mark" title="${frAttr(issue.message)}">${issue.severity === 'error' ? '⛔' : '⚠'}</span>` : '';
+}
+
 function frConditionHtml(model: FrModel, c: FrMerged, flow?: string): string {
   const what = c.external
     ? `<span class="fr-pill fr-ext" title="Signal from outside the flows">EXT</span><code>${esc(c.signal)}</code> is <b class="fr-onoff ${c.on ? 'on' : 'off'}">${c.on ? 'ON' : 'OFF'}</b>`
     : c.sources.map(source => frFlowPill(model, source)).join('') + ' ' + esc(c.predicate);
   const note = [c.signalComment].concat(c.comments).filter(Boolean).join(' · ');
   const rows = 'Relations row' + (c.rows.length > 1 ? 's ' : ' ') + c.rows.join(', ');
+  const issue = frRowsIssue(c.rows);
   const remove = flow && frState && frState.sheets
     ? `<button class="fr-x" data-action="del-cond" data-rows="${c.rows.join(',')}" data-codes="${frAttr(flow)}" title="Remove this condition from ${frAttr(flow)}">✕</button>` : '';
-  return `<div class="fr-cond" title="${frAttr(rows)}">
-    <div class="fr-cond-main">${what}${remove}</div>${note ? `<div class="fr-cond-note">${esc(note)}</div>` : ''}</div>`;
+  return `<div class="fr-cond${issue ? ' fr-cond-' + issue.severity : ''}" title="${frAttr(rows)}">
+    <div class="fr-cond-main">${frRowsIssueMark(issue)}${what}${remove}</div>${note ? `<div class="fr-cond-note">${esc(note)}</div>` : ''}</div>`;
 }
 
 /** Conditions that must all hold; the same signal of several flows is one line. */
@@ -412,31 +424,31 @@ function frGroupsHtml(model: FrModel, groups: FrCaseGroup[], flow: string): stri
     </div>`).join('<div class="fr-or"><span>OR</span></div>');
 }
 
+/** Card title per Var: the variable's name first (as in the legend), then what it means. */
+const FR_VAR_TITLE: Record<FrVar, { text: string; hint: string; none: string }> = {
+  Start: { text: 'when', hint: 'any one case is enough', none: 'No Start condition: the flow starts as soon as it may run.' },
+  Interlock: { text: 'may run only while', hint: 'always, in every case', none: 'No Interlock: nothing stops the flow once started.' },
+  Skip: { text: 'skipped when', hint: 'reports Done at once', none: 'No Skip: the flow always runs.' }
+};
+
 function frInputsHtml(model: FrModel, view: FrView): string {
-  const cards: string[] = [];
-  if (view.start.length) {
-    cards.push(`<div class="fr-card fr-v-Start" data-wire-in="Start">
-      <div class="fr-card-title">START when${view.start.length > 1 ? ' <span class="fr-hint">any one case is enough</span>' : ''}</div>
-      ${frGroupsHtml(model, view.start, view.flow.code)}</div>`);
-  }
-  if (view.interlock.length) {
-    cards.push(`<div class="fr-card fr-v-Interlock" data-wire-in="Interlock">
-      <div class="fr-card-title">MAY RUN only while <span class="fr-hint">always, in every case</span></div>
-      <div class="fr-group">${frAndHtml(model, view.interlock, view.flow.code)}</div></div>`);
-  }
-  if (view.skip.length) {
-    cards.push(`<div class="fr-card fr-v-Skip" data-wire-in="Skip">
-      <div class="fr-card-title">SKIPPED when <span class="fr-hint">reports Done at once</span></div>
-      ${frGroupsHtml(model, view.skip, view.flow.code)}</div>`);
-  }
-  if (!view.start.length) {
-    cards.unshift(`<div class="fr-card fr-none">No Start condition: ${esc(view.flow.code)} starts as soon as it may run.</div>`);
-  }
-  if (frState && frState.sheets) {
-    cards.push(`<div class="fr-adds">${GrafcetStudioFlowRelations.VARS.map(v =>
-      `<button class="fr-add fr-v-${v}" data-action="add-cond" data-var="${v}" title="Add a ${v} condition to ${frAttr(view.flow.code)}">＋ ${v}</button>`).join('')}</div>`);
-  }
-  return cards.join('');
+  const editable = !!(frState && frState.sheets);
+  const add = (v: FrVar, label: string) => editable
+    ? `<button class="fr-add fr-v-${v}" data-action="add-cond" data-var="${v}" title="Add a ${v} condition to ${frAttr(view.flow.code)}">＋ ${label}</button>` : '';
+  return GrafcetStudioFlowRelations.VARS.map(function(v) {
+    const t = FR_VAR_TITLE[v];
+    const count = v === 'Start' ? view.start.length : v === 'Interlock' ? view.interlock.length : view.skip.length;
+    if (!count) {
+      return `<div class="fr-card fr-none fr-v-${v}"><span class="fr-none-var">${v.toUpperCase()}</span><span>${esc(t.none)}</span>${add(v, 'Add')}</div>`;
+    }
+    const body = v === 'Interlock'
+      ? `<div class="fr-group">${frAndHtml(model, view.interlock, view.flow.code)}</div>`
+      : frGroupsHtml(model, v === 'Start' ? view.start : view.skip, view.flow.code);
+    const hint = v !== 'Start' || count > 1 ? ` <span class="fr-hint">${t.hint}</span>` : '';
+    return `<div class="fr-card fr-v-${v}" data-wire-in="${v}">
+      <div class="fr-card-title">${v.toUpperCase()} <span class="fr-card-sub">${t.text}</span>${hint}</div>
+      ${body}${editable ? `<div class="fr-card-foot">${add(v, (v === 'Interlock' ? 'AND condition' : 'condition'))}</div>` : ''}</div>`;
+  }).join('');
 }
 
 function frOutputsHtml(model: FrModel, view: FrView): string {
@@ -447,8 +459,8 @@ function frOutputsHtml(model: FrModel, view: FrView): string {
   return FR.mergeFollowers(view.followers).map(f => `<div class="fr-card fr-follower">
       <div class="fr-card-title">${f.codes.map(code => frFlowPill(model, code)).join('')}
         ${f.codes.length === 1 ? `<span class="fr-follower-name">${esc(f.names[0])}</span>` : '<span class="fr-hint">each one, the same way</span>'}</div>
-      ${f.links.map((l, i) => `<div class="fr-link fr-v-${l.var}" data-wire-out="${frAttr(l.signal)}" data-var="${l.var}" title="Relations row ${f.linkRows[i].join(', ')}">
-          <span class="fr-link-var">${l.var}</span><span class="fr-link-needs">needs ${l.on ? '' : '<b class="fr-onoff off">NOT</b> '}<code>${esc(l.signal)}</code></span>
+      ${f.links.map((l, i) => `<div class="fr-link fr-v-${l.var}${frRowsIssue(f.linkRows[i]) ? ' fr-cond-' + (frRowsIssue(f.linkRows[i]) as FrIssue).severity : ''}" data-wire-out="${frAttr(l.signal)}" data-var="${l.var}" title="Relations row ${f.linkRows[i].join(', ')}">
+          ${frRowsIssueMark(frRowsIssue(f.linkRows[i]))}<span class="fr-link-var">${l.var}</span><span class="fr-link-needs">needs ${l.on ? '' : '<b class="fr-onoff off">NOT</b> '}<code>${esc(l.signal)}</code></span>
           ${l.normal ? '' : `<span class="fr-case-tag">${esc(l.case)}</span>`}
           ${editable ? `<button class="fr-x" data-action="del-cond" data-rows="${f.linkRows[i].join(',')}" data-codes="${frAttr(f.codes.join(','))}" title="${frAttr(f.codes.join(', '))} no longer ${f.codes.length > 1 ? 'wait' : 'waits'} on this">✕</button>` : ''}</div>`).join('')}
     </div>`).join('') + add;
@@ -492,8 +504,11 @@ function frFlowHtml(model: FrModel, issues: FrIssue[], code: string): string {
     : `<span class="fr-muted" title="Name the Macro diagram like the flow code, or write its name in the Diagram column of the Flows sheet.">No diagram named “${esc(flow.diagram || flow.code)}”</span>`;
   const total = FR.counts(issues);
   const own = FR.issuesFor(issues, flow.code);
-  const banner = total.error
-    ? `<button class="fr-banner" data-action="findings">⛔ The design has ${total.error} error${total.error > 1 ? 's' : ''}${total.warning ? ' and ' + total.warning + ' warning' + (total.warning > 1 ? 's' : '') : ''}: see all findings</button>`
+  // Only what is wrong elsewhere goes in the banner: this flow's own findings sit right under its title.
+  const ownCount = FR.counts(own);
+  const otherErrors = total.error - ownCount.error;
+  const banner = otherErrors > 0
+    ? `<button class="fr-banner" data-action="findings">⛔ ${otherErrors} more error${otherErrors > 1 ? 's' : ''} in other flows: see all findings</button>`
     : '';
   return `${banner}
     <div class="fr-title">
@@ -504,6 +519,7 @@ function frFlowHtml(model: FrModel, issues: FrIssue[], code: string): string {
         <button class="btn" data-action="remove-flow" title="Remove ${frAttr(flow.code)} and every relation about it">Remove</button>` : ''}
     </div>
     ${flow.task ? `<div class="fr-task">${esc(flow.task)}</div>` : ''}
+    ${own.length ? frOwnFindingsHtml(model, own) : ''}
     <div class="fr-legend">
       <span class="fr-key fr-v-Start">Start</span><span class="fr-key fr-v-Interlock">Interlock</span><span class="fr-key fr-v-Skip">Skip</span>
       <span class="fr-key fr-ext-key">External signal</span><span class="fr-legend-hint">Click a flow to follow it.</span>
@@ -517,8 +533,19 @@ function frFlowHtml(model: FrModel, issues: FrIssue[], code: string): string {
     <div class="fr-panels">
       ${frPanelHtml('words', 'IN WORDS', `<ul class="fr-words">${FR.describe(model, view).map(line => '<li>' + esc(line) + '</li>').join('')}</ul>`)}
       ${frPanelHtml('logic', 'LOGIC', `<pre class="fr-logic">${esc(FR.logic(view).join('\n') || '(no conditions)')}</pre>`)}
-    </div>
-    ${frFindingsPanelHtml(model, own, 'FINDINGS FOR ' + esc(flow.code))}`;
+    </div>`;
+}
+
+/** A flow's own errors and warnings, at the top of its page (notes stay folded in the count). */
+function frOwnFindingsHtml(model: FrModel, own: FrIssue[]): string {
+  const list = own.filter(i => i.severity !== 'note');
+  const notes = own.length - list.length;
+  const worst = list.some(i => i.severity === 'error') ? 'error' : 'warning';
+  if (!list.length) return `<button class="fr-own-notes fr-own-notes-only" data-action="findings">ℹ ${notes} note${notes > 1 ? 's' : ''} for this flow: see all findings</button>`;
+  return `<section class="fr-own fr-own-${worst}">
+      ${list.length ? `<ul class="fr-issue-list">${list.map(i => frIssueHtml(model, i, false)).join('')}</ul>` : ''}
+      ${notes ? `<button class="fr-own-notes" data-action="findings">ℹ ${notes} note${notes > 1 ? 's' : ''}: see all findings</button>` : ''}
+    </section>`;
 }
 
 /** A panel under the chart whose body can be hidden by clicking its title (remembered between sessions). */
