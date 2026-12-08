@@ -1,6 +1,7 @@
 # Flow Relations v2: nhóm OR, bỏ Skip, giao diện kiểu node
 
-Trạng thái: **đã chốt thiết kế (2026-12-08), chưa code.** Tài liệu này dùng để giao việc (Claude Code trên VS Code).
+Trạng thái: **đã chốt thiết kế (2026-12-08). Giai đoạn 1 (dữ liệu và kiểm tra) và giai đoạn 2 (UI dạng nút) đã code 2026-12-08**; giai đoạn 3 (Wait) chưa làm. Tài liệu này dùng để giao việc (Claude Code trên VS Code).
+Giai đoạn 2, chỗ cần biết: UI cũ (`frSetsHtml`, khối và thẻ cũ) đã bỏ; sửa một điều kiện nằm trên dòng có nhiều Target thì tách dòng (`editCondition`), các flow khác giữ nguyên; panel phải chỉ là nơi sửa, Case chỉ chọn ở nút cạnh tiêu đề. Giai đoạn 1: form thêm điều kiện có ô OrGroup; example trong `FlowRelationsReaderTests` đổi 6 dòng Skip thành Interlock (giữ số dòng cho các test khác).
 Bổ sung cho [DESIGN_FLOW_RELATIONS.md](DESIGN_FLOW_RELATIONS.md). Chỗ nào hai file khác nhau thì theo file này.
 Demo: `docs/flow-relations-v2/demo.html` (tĩnh, 4 trạng thái) và các ảnh `docs/flow-relations-v2/*.png`. Bản bấm thử được: artifact "Demo Flow Relations: node và gọn", bảng vẽ "B v2 · after review".
 

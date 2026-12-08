@@ -15,8 +15,8 @@ const run = (name, fn, expect) => {
   if (!pass) process.exitCode = 1;
 };
 
-const rel = (row, kase, source, signal, on, targets, v, comment) => ({
-  case: kase, source, external: source === 'External', signal, on, targets, var: v, comment: comment || '', row
+const rel = (row, kase, source, signal, on, targets, v, comment, orGroup) => ({
+  case: kase, source, external: source === 'External', signal, on, targets, var: v, comment: comment || '', row, orGroup: orGroup || ''
 });
 
 // The 4-station example as the host sends it (C# FlowRelations, camelCase).
@@ -34,7 +34,7 @@ function model() {
       rel(5, 'Normal', 'VC', 'Busy', false, ['T1', 'T2'], 'Interlock'),
       rel(6, 'First run', 'External', 'Auto_First', true, ['T1', 'T2'], 'Start'),
       rel(7, 'First run', 'External', 'Ready', true, ['T1'], 'Start'),
-      rel(8, 'Stop feeding', 'External', 'HMI_Stop', true, ['T1'], 'Skip'),
+      rel(8, 'Stop feeding', 'External', 'HMI_Stop', false, ['T1'], 'Interlock'), // Interlock ignores the case
       rel(9, 'Normal', 'T1', 'M1', true, ['T2'], 'Interlock'),
     ],
     cases: [
@@ -59,15 +59,61 @@ run('phrase: flow and external signals',
          F.phrase(model(), 'VC', false, 'Done', true, true)].join(' | '),
   'OK VC is done | VC is not running | T1 has reached M1 | X is OFF | VC (Transfer) is done');
 
-run('flowView T1: Start groups OR, normal first; interlock; skip',
+run('flowView T1: Start groups OR, normal first; interlock sets; no skip',
   () => {
     const v = F.flowView(model(), 't1');
     return [v.flow.code,
-      v.start.map(g => g.case + ':' + g.conditions.map(c => c.phrase).join('&')).join(' / '),
-      v.interlock.map(c => c.phrase).join('&'),
-      v.skip.map(g => g.case + ':' + g.conditions[0].signalComment).join('/')].join(' | ');
+      v.start.map(g => g.case + ':' + g.sets.map(s => s.conditions.map(c => c.phrase).join('|')).join('&')).join(' / '),
+      v.interlock.map(s => s.conditions.map(c => c.phrase + ' (' + c.signalComment + ')').join('|')).join('&'),
+      String(v.skip)].join(' | ');
   },
-  'OK T1 | Normal:VC is done / First run:Auto_First is ON&Ready is ON | VC is not running | Stop feeding:Stop feeding');
+  'OK T1 | Normal:VC is done / First run:Auto_First is ON&Ready is ON | VC is not running ()&HMI_Stop is OFF (Stop feeding) | undefined');
+
+// T3.Start = (VC.Done OR HMI_Bypass_VC) AND (T1.Done OR T2.Done) AND X_CoSP_T3, or in case First run Auto_First
+// (docs/DESIGN_FLOW_RELATIONS_V2.md 2.1); its Interlock ORs two rows too.
+function orModel() {
+  const m = model();
+  m.flows.push({ code: 'T3', name: 'Camera', task: '', diagram: '', comment: '', row: 5 });
+  m.externalSignals.push({ name: 'HMI_Bypass_VC', dataType: 'Bool', address: '', comment: '', declared: true },
+    { name: 'X_CoSP_T3', dataType: 'Bool', address: '', comment: '', declared: true });
+  m.relations.push(
+    rel(20, 'Normal', 'VC', 'Done', true, ['T3'], 'Start', '', 'G1'),
+    rel(21, 'Normal', 'External', 'HMI_Bypass_VC', true, ['T3'], 'Start', '', 'G1'),
+    rel(22, 'Normal', 'T1', 'Done', true, ['T3'], 'Start', '', 'g2 '),
+    rel(23, 'Normal', 'T2', 'Done', true, ['T3'], 'Start', '', 'G2'),
+    rel(24, 'Normal', 'External', 'X_CoSP_T3', true, ['T3'], 'Start'),
+    rel(25, 'First run', 'External', 'Auto_First', true, ['T3'], 'Start'),
+    rel(26, 'Normal', 'VC', 'Busy', false, ['T3'], 'Interlock', '', 'G1'),
+    rel(27, 'Normal', 'T2', 'M1', true, ['T3'], 'Interlock', '', 'G1'),
+    rel(28, 'Normal', 'T1', 'Busy', false, ['T3'], 'Interlock'));
+  return m;
+}
+
+run('flowView: rows with the same OrGroup form one set (case and spaces ignored), a blank one stands alone',
+  () => {
+    const v = F.flowView(orModel(), 'T3');
+    const sets = list => list.map(s => (s.group || '-') + '[' + s.conditions.map(c => c.row).join(',') + ']').join(' ');
+    return v.start.map(g => g.case + ': ' + sets(g.sets)).join(' / ') + ' | ' + sets(v.interlock);
+  },
+  'OK Normal: G1[20,21] g2[22,23] -[24] / First run: -[25] | G1[26,27] -[28]');
+
+run('logic: an OR group of several rows goes in brackets',
+  () => F.logic(F.flowView(orModel(), 'T3')).join(' | '),
+  'OK T3.Start = ((VC.Done OR HMI_Bypass_VC) AND (T1.Done OR T2.Done) AND X_CoSP_T3) OR Auto_First'
+  + ' | T3.Interlock = (NOT VC.Busy OR T2.M1) AND NOT T1.Busy');
+
+run('logic: a lone OR group needs no brackets',
+  () => {
+    const m = model();
+    m.relations = [rel(2, 'Normal', 'T1', 'Done', true, ['VC'], 'Start', '', 'G1'), rel(3, 'Normal', 'T2', 'Done', true, ['VC'], 'Start', '', 'G1')];
+    return F.logic(F.flowView(m, 'VC')).join(' | ');
+  },
+  'OK VC.Start = T1.Done OR T2.Done');
+
+run('describe: OR groups read "(… or …)"',
+  () => F.describe(orModel(), F.flowView(orModel(), 'T3')).slice(0, 2).join('\n'),
+  'OK T3 starts when (VC (Transfer) is done or HMI_Bypass_VC is ON), (T1 (Load) is done or T2 (Assemble) is done) and X_CoSP_T3 is ON;'
+  + ' or in case First run: Auto_First is ON.\nIt may only run while (VC (Transfer) is not running or T2 (Assemble) has reached M1) and T1 (Load) is not running.');
 
 run('flowView T1: followers and output pins in struct order',
   () => {
@@ -81,8 +127,7 @@ run('flowView: unknown flow is null', () => String(F.flowView(model(), 'T9')), '
 run('describe T1 reads the relations out loud',
   () => F.describe(model(), F.flowView(model(), 'T1')).join('\n'),
   'OK T1 starts when VC (Transfer) is done; or in case First run: Auto_First is ON and Ready is ON.\n'
-  + 'It may only run while VC (Transfer) is not running.\n'
-  + 'It is skipped (reports Done at once) in case Stop feeding, when HMI_Stop is ON.\n'
+  + 'It may only run while VC (Transfer) is not running and HMI_Stop is OFF.\n'
   + 'VC (Transfer) depends on it. Start: T1 is done.\n'
   + 'T2 (Assemble) depends on it. Interlock: T1 has reached M1.');
 
@@ -96,7 +141,7 @@ run('describe: no Start condition, nobody waiting',
 
 run('logic: AND inside a case, OR between cases, NOT for OFF',
   () => F.logic(F.flowView(model(), 'T1')).join(' | '),
-  'OK T1.Start = VC.Done OR (Auto_First AND Ready) | T1.Interlock = NOT VC.Busy | T1.Skip = HMI_Stop');
+  'OK T1.Start = VC.Done OR (Auto_First AND Ready) | T1.Interlock = NOT VC.Busy AND NOT HMI_Stop');
 
 run('logic: VC waits for both stations in one case',
   () => F.logic(F.flowView(model(), 'VC')).join(' | '),
@@ -131,7 +176,7 @@ run('caseUsage: rows per case, unused and undeclared cases',
   'OK Normal:5 First run:2 Stop feeding:1 Unused:0 Typo case:1!');
 
 run('mergeConditions: same signal of several flows is one line',
-  () => F.mergeConditions(F.flowView(model(), 'VC').start[0].conditions).map(m => m.sources.join('+') + ' ' + m.predicate + ' @' + m.rows.join(',')).join(' | '),
+  () => F.mergeConditions(F.flowView(model(), 'VC').start[0].sets.map(s => s.conditions[0])).map(m => m.sources.join('+') + ' ' + m.predicate + ' @' + m.rows.join(',')).join(' | '),
   'OK T1+T2 are all done @3,4');
 
 run('clause: plural ON / OFF and single with names',
@@ -193,7 +238,34 @@ run('addRelation: normal case is blank; a new case is added to Cases after the n
     const two = F.addRelation(sheets(), { case: 'Manual', source: 'External', signal: 'HMI_Go', on: true, targets: ['VC'], var: 'Start', comment: '' }, 'Normal');
     return rowsText(one.relations.slice(3)) + ' # ' + rowsText(two.relations.slice(3)) + ' # ' + rowsText(two.cases);
   },
-  'OK 5:0:|VC|Busy|OFF|T1|Interlock|x # 5:0:Manual|External|HMI_Go|ON|VC|Start| # 2:0:Normal|| / 3:0:Manual||');
+  'OK 5:0:|VC|Busy|OFF|T1|Interlock|x| # 5:0:Manual|External|HMI_Go|ON|VC|Start|| # 2:0:Normal|| / 3:0:Manual||');
+
+run('editCondition: a row of one flow changes in place, keeping cells whose meaning is the same',
+  () => {
+    const s = { flows: [], cases: [], relations: [
+      { row: 2, orig: 2, cells: ['', 'Ngoài', 'Auto', '', 'VC', 'Start', 'c'] }] };
+    const same = F.editCondition(s, 2, 'vc', { source: 'External', signal: 'Auto', on: true, orGroup: '', comment: 'c' });
+    const changed = F.editCondition(s, 2, 'VC', { on: false, orGroup: ' G1 ' });
+    return rowsText(same.relations) + ' # ' + rowsText(changed.relations);
+  },
+  'OK 2:2:|Ngoài|Auto||VC|Start|c| # 2:2:|Ngoài|Auto|OFF|VC|Start|c|G1');
+
+run('editCondition: a row shared with other flows is split, they keep it as it was',
+  () => rowsText(F.editCondition(sheets(), 4, 'T1', { signal: 'Auto2', orGroup: 'G2' }).relations.slice(2)),
+  'OK 4:4:|External|Auto|ON|VC|Interlock| / 5:0:|External|Auto2|ON|T1|Interlock||G2');
+
+run('setOrGroup: every row of the group, then Split into AND clears it',
+  () => {
+    const grouped = F.setOrGroup(sheets(), [2, 4], 'T1', 'G1');
+    const split = F.setOrGroup(grouped, [2, 5], 'T1', '');
+    return rowsText(grouped.relations) + ' # ' + rowsText(split.relations.filter(r => r.row === 2 || r.row === 5));
+  },
+  'OK 2:2:|VC|Done|ON|T1|Start||G1 / 3:3:|T1|Done|ON|VC|Start| / 4:4:|External|Auto|ON|VC|Interlock| / 5:0:|External|Auto|ON|T1|Interlock||G1'
+  + ' # 2:2:|VC|Done|ON|T1|Start|| / 5:0:|External|Auto|ON|T1|Interlock||');
+
+run('addRelation writes OrGroup in column H',
+  () => rowsText(F.addRelation(sheets(), { case: '', source: 'T1', signal: 'Done', on: true, targets: ['VC'], var: 'Start', comment: '', orGroup: ' G1 ' }, 'Normal').relations.slice(3)),
+  'OK 5:0:|T1|Done|ON|VC|Start||G1');
 
 run('addCase / removeCase / updateFlow',
   () => {
@@ -230,7 +302,7 @@ run('groupLinks: what crosses the border of a group',
     return ['in ' + links.incoming.map(show).join(' '), 'out ' + links.outgoing.map(show).join(' '),
       'ext ' + links.external.map(show).join(' '), 'inside ' + links.internal].join(' | ');
   },
-  'OK in VC.Done>Start:T1 VC.Busy/off>Interlock:T1 | out T1.Done>Start:VC T1.M1>Interlock:T2 | ext External.Auto_First>Start:T1 External.Ready>Start:T1 External.HMI_Stop>Skip:T1 | inside 0');
+  'OK in VC.Done>Start:T1 VC.Busy/off>Interlock:T1 | out T1.Done>Start:VC T1.M1>Interlock:T2 | ext External.Auto_First>Start:T1 External.Ready>Start:T1 External.HMI_Stop/off>Interlock:T1 | inside 0');
 
 run('renameGroup / addFlows with a group / updateFlow keeps the group column',
   () => {

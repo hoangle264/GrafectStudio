@@ -24,12 +24,13 @@ Trước đây mỗi flow có hai struct chạy song song:
 ## Struct Flow
 | Signal | DataType | VarType | Dùng cho |
 |---|---|---|---|
-| Start, Interlock, Skip | Bool | Input | Flow Relations |
+| Start, Interlock | Bool | Input | Flow Relations |
 | Busy, Done, M1–M5 | Bool | Output | Flow Relations |
 | ActiveWord | DWord | Var | Chế độ Word: bit n−1 = bước n đang chạy |
 | CompleteWord | DWord | Var | Chế độ Word: bit n−1 = bước n đã xong |
 | StepNo | DInt | Var | Chế độ Numeric: thanh ghi bước (10, 20, …) |
 
+- Bỏ `Skip` từ 2026-12-08 (DESIGN_FLOW_RELATIONS_V2.md): bộ mặc định không còn `Skip`. File cũ đã có member `Skip` thì giữ nguyên, không báo lỗi; nó chỉ là một signal thường.
 - `FlowRelationsFormat.StepMembers` khai 3 member cuối. Member người dùng đã khai thì không bao giờ bị đổi.
 - **Ai thêm 3 member này vào Excel** (người dùng chốt 2026-12-06: không thêm lúc Save ở Flow Relations):
   - **Sync:** reader báo `MissingFlowStepMembers` khi struct Flow có trong StructData mà thiếu member. Hộp thoại Sync hiện khung cảnh báo kèm nút **Add to Excel**: host ghi các dòng thiếu vào cuối StructData (`FlowRelationsWriter.AddFlowStepMembers`, thao tác file `addFlowStepMembers`), có kiểm tra file chưa bị đổi kể từ lúc đọc, không bị Excel khoá, backup trước, rồi Sync đọc lại file. Khung này làm Sync tự mở (không lặng lẽ đóng) dù không có thay đổi nào khác.

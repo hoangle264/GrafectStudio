@@ -26,7 +26,8 @@ public class FlowRelationsReaderTests
     private static readonly string[] ExternalSignals =
         { "Auto_LanDau", "HMI_NgungNap", "HMI_Bypass_T2", "X_CoSP_T2", "X_CoSP_T3", "X_CoSP_T4", "SP_NG_T3" };
 
-    // Relations rows start at row 2: Case, Source, Signal, OnOff, Targets, Var, Comment.
+    // Relations rows start at row 2: Case, Source, Signal, OnOff, Targets, Var, Comment. The sheet has no OrGroup
+    // column, as in files made before it (tests that need it add the header). Rows 13-18 were Skip rows before v2.
     private static readonly string[][] ExampleRelations =
     {
         new[] { "", "VC", "Done", "ON", "T1,T2,T3,T4", "Start", "VC moved one step" },                 // 2
@@ -40,12 +41,12 @@ public class FlowRelationsReaderTests
         new[] { "", "T3", "Busy", "OFF", "VC", "Interlock", "" },                                         // 10
         new[] { "", "T4", "Busy", "OFF", "VC", "Interlock", "" },                                         // 11
         new[] { "Lần đầu", "Ngoài", "Auto_LanDau", "ON", "T1,T2,T3,T4", "Start", "Stations finish first" }, // 12
-        new[] { "Ngừng nạp", "Ngoài", "HMI_NgungNap", "ON", "T1", "Skip", "" },                          // 13
-        new[] { "Không có SP", "External", "X_CoSP_T2", "OFF", "T2", "Skip", "" },                       // 14
-        new[] { "Không có SP", "External", "X_CoSP_T3", "OFF", "T3", "Skip", "" },                       // 15
-        new[] { "Không có SP", "External", "X_CoSP_T4", "OFF", "T4", "Skip", "" },                       // 16
-        new[] { "SP NG", "External", "SP_NG_T3", "", "T3", "Skip", "" },                                  // 17
-        new[] { "Bypass trạm", "External", "HMI_Bypass_T2", "ON", "T2", "Skip", "" },                    // 18
+        new[] { "Ngừng nạp", "Ngoài", "HMI_NgungNap", "ON", "T1", "Interlock", "" },                          // 13
+        new[] { "Không có SP", "External", "X_CoSP_T2", "OFF", "T2", "Interlock", "" },                       // 14
+        new[] { "Không có SP", "External", "X_CoSP_T3", "OFF", "T3", "Interlock", "" },                       // 15
+        new[] { "Không có SP", "External", "X_CoSP_T4", "OFF", "T4", "Interlock", "" },                       // 16
+        new[] { "SP NG", "External", "SP_NG_T3", "", "T3", "Interlock", "" },                                  // 17
+        new[] { "Bypass trạm", "External", "HMI_Bypass_T2", "ON", "T2", "Interlock", "" },                    // 18
     };
 
     /// <summary>Template + struct Flow + flow variables + external signals + the three relation sheets.</summary>
@@ -146,20 +147,26 @@ public class FlowRelationsReaderTests
         Assert.Equal(ExternalSignals.OrderBy(s => s), model.ExternalSignals.Select(s => s.Name).OrderBy(s => s));
         Assert.All(model.ExternalSignals, s => Assert.True(s.Declared));
         Assert.Equal("MR7000", model.ExternalSignals.Single(s => s.Name == "Auto_LanDau").Address);
+        // A struct Flow made before v2 keeps its Skip member, with no finding: it is just one more signal.
         Assert.Equal(new[] { "Start", "Interlock", "Skip", "Busy", "Done", "M1", "M2" }, model.FlowSignals.Select(s => s.Name));
+        Assert.All(model.Relations, r => Assert.Equal(string.Empty, r.OrGroup)); // no OrGroup column
     }
 
     [Fact]
     public void Example_SerializesForTheWebSide()
     {
-        var json = FlowRelationsMessage.Read("r1", "C:/x.xlsx", Read());
+        var json = FlowRelationsMessage.Read("r1", "C:/x.xlsx", Read(wb => OrGroups(wb, (3, "G4"))));
         using var doc = JsonDocument.Parse(json);
         var root = doc.RootElement;
         Assert.True(root.GetProperty("ok").GetBoolean());
         Assert.Equal("VC", root.GetProperty("model").GetProperty("flows")[0].GetProperty("code").GetString());
-        Assert.Equal("Start", root.GetProperty("model").GetProperty("relations")[0].GetProperty("var").GetString());
+        var relations = root.GetProperty("model").GetProperty("relations");
+        Assert.Equal("Start", relations[0].GetProperty("var").GetString());
+        Assert.Equal("", relations[0].GetProperty("orGroup").GetString());
+        Assert.Equal("G4", relations[1].GetProperty("orGroup").GetString());
         Assert.True(root.GetProperty("issues").GetArrayLength() > 0);
-        Assert.Equal("note", root.GetProperty("issues")[0].GetProperty("severity").GetString());
+        Assert.Equal("warning", root.GetProperty("issues")[0].GetProperty("severity").GetString());
+        Assert.Equal(8, root.GetProperty("sheets").GetProperty("relations")[0].GetProperty("cells").GetArrayLength());
     }
 
     [Fact]
@@ -291,10 +298,100 @@ public class FlowRelationsReaderTests
     }
 
     [Fact]
-    public void Check11_SkippedFlowMustStillTurnOnWhatOthersWaitFor()
+    public void Check2_SkipIsNoLongerAVar()
     {
-        var issue = AssertIssue(Read(), "note", 11, "Flows", 3, "Flow T1 can be skipped: when it skips it must still turn on Done, or VC.Start");
-        Assert.Equal(new[] { "T1", "VC" }, issue.Flows);
+        var result = Read(wb => SetRelation(wb, 13, 6, "Skip"));
+        var issue = AssertIssue(result, "error", 2, "Relations", 13, "Var \"Skip\" must be Start or Interlock.");
+        Assert.Equal(new[] { "T1" }, issue.Flows);
+        Assert.DoesNotContain(result.Model!.Relations, r => r.Row == 13);
+        Assert.DoesNotContain(result.Issues, i => i.Check == 11);
+    }
+
+    // ---- OrGroup (docs/DESIGN_FLOW_RELATIONS_V2.md) -------------------------------------------------------
+
+    /// <summary>Adds the OrGroup header (column H) and puts each group name on its Relations row.</summary>
+    private static void OrGroups(XLWorkbook workbook, params (int Row, string Group)[] rows)
+    {
+        var sheet = workbook.Worksheet("Relations");
+        sheet.Cell(1, 8).Value = "OrGroup";
+        foreach (var (row, group) in rows) sheet.Cell(row, 8).Value = group;
+    }
+
+    [Fact]
+    public void OrGroup_IsReadWhenItsHeaderIsThere()
+    {
+        var result = Read(wb => OrGroups(wb, (3, "G1"), (4, " g1 ")));
+        Assert.True(result.Ok, List(result));
+        var model = result.Model!;
+        Assert.Equal("G1", model.Relations.Single(r => r.Row == 3).OrGroup);
+        Assert.Equal("g1", model.Relations.Single(r => r.Row == 4).OrGroup);
+        Assert.Equal(string.Empty, model.Relations.Single(r => r.Row == 5).OrGroup);
+        Assert.Equal("", result.Sheets!.Relations.Single(r => r.Row == 5).Cells[7]);
+        // G1 and " g1 " are the same group: two rows, so no check 14.
+        Assert.DoesNotContain(result.Issues, i => i.Severity != FlowRelationsFormat.Note);
+
+        // Without its header column H is not read, whatever it holds.
+        var noHeader = Read(wb => wb.Worksheet("Relations").Cell(3, 8).Value = "G1");
+        Assert.Equal(string.Empty, noHeader.Model!.Relations.Single(r => r.Row == 3).OrGroup);
+    }
+
+    [Fact]
+    public void Check6_AnOrGroupWithAWayOutBreaksTheWaitCycle()
+    {
+        // Without the first-run case VC and the stations wait for each other. VC.Start = T1.Done OR ... OR T4.Done
+        // still waits for stuck flows only, so the cycle is still there...
+        var stuck = Read(wb =>
+        {
+            wb.Worksheet("Relations").Row(12).Delete();
+            OrGroups(wb, (3, "G1"), (4, "G1"), (5, "G1"), (6, "G1"));
+        });
+        AssertIssue(stuck, "error", 6, "Relations", 2, "Wait cycle");
+
+        // ...until the group has a row that can hold on its own.
+        var free = Read(wb =>
+        {
+            wb.Worksheet("Relations").Row(12).Delete();
+            OrGroups(wb, (3, "G1"), (4, "G1"), (5, "G1"), (6, "G1"));
+            Append(wb.Worksheet("Relations"), "", "External", "Auto_LanDau", "ON", "VC", "Start", "", "G1");
+        });
+        Assert.True(free.Ok, List(free));
+        Assert.DoesNotContain(free.Issues, i => i.Check == 6);
+    }
+
+    [Fact]
+    public void Check9_RowsWithAlternativesInTheirGroupDoNotClash()
+    {
+        // VC.Busy ON for T1's Start clashes with VC.Busy OFF (its Interlock) and with VC.Done (check 9)...
+        var result = Read(wb =>
+        {
+            Append(wb.Worksheet("Relations"), "", "VC", "Busy", "ON", "T1", "Start", "");
+            Append(wb.Worksheet("Relations"), "", "External", "Auto_LanDau", "ON", "T1", "Start", "");
+            OrGroups(wb, (19, "G1"), (20, "G1"));
+        });
+        // ...unless it is only one way among others in an OR group.
+        Assert.True(result.Ok, List(result));
+        Assert.DoesNotContain(result.Issues, i => i.Check == 9 && i.Flows.Contains("T1"));
+    }
+
+    [Fact]
+    public void Check14_OrGroupWithOneRow()
+    {
+        var result = Read(wb => OrGroups(wb, (3, "G4"), (8, "G9")));
+        var start = AssertIssue(result, "warning", 14, "Relations", 3,
+            "OrGroup \"G4\" has only one row (VC.Start, case Bình thường): it acts as a plain AND. Typo?");
+        Assert.Equal(new[] { "VC" }, start.Flows);
+        AssertIssue(result, "warning", 14, "Relations", 8, "OrGroup \"G9\" has only one row (VC.Interlock)");
+    }
+
+    [Fact]
+    public void Check15_OrGroupThatAlwaysHolds()
+    {
+        var result = Read(wb =>
+        {
+            Append(wb.Worksheet("Relations"), "", "T1", "Done", "OFF", "VC", "Start", "");
+            OrGroups(wb, (3, "G1"), (19, "G1"));
+        });
+        AssertIssue(result, "warning", 15, "Relations", 3, "OrGroup \"G1\" of VC.Start (case Bình thường) is always true: it holds T1.Done OR NOT T1.Done.");
     }
 
     [Fact]
@@ -423,7 +520,7 @@ public class FlowRelationsWriterTests
         var sheets = result.Sheets!;
         Assert.Equal(5, sheets.Flows.Count);
         Assert.Equal((2, 2), (sheets.Relations[0].Row, sheets.Relations[0].Orig));
-        Assert.Equal(new[] { "", "VC", "Done", "ON", "T1,T2,T3,T4", "Start", "VC moved one step" }, sheets.Relations[0].Cells);
+        Assert.Equal(new[] { "", "VC", "Done", "ON", "T1,T2,T3,T4", "Start", "VC moved one step", "" }, sheets.Relations[0].Cells);
         Assert.Contains(result.Signals, s => s.Name == "Auto_LanDau" && s.Comment == "signal 0");
         Assert.Contains(result.Signals, s => s.Name == "CY_Push.Valve.CoilA");
         Assert.DoesNotContain(result.Signals, s => s.Name.StartsWith("VC."));
@@ -504,7 +601,9 @@ public class FlowRelationsWriterTests
         Assert.Equal("Diagram", workbook.Worksheet("Flows").Cell(1, 5).GetString());
         Assert.Equal("Station 1", result.Model!.Flows[1].Diagram);
         var variables = VariableWorkbookReader.Read(workbook).Workbook!;
-        Assert.Equal(13, variables.Structs.Single(s => s.Name == "Flow").Signals.Count); // 10 Bool signals + 3 step members
+        var flowStruct = variables.Structs.Single(s => s.Name == "Flow");
+        Assert.Equal(12, flowStruct.Signals.Count); // 9 Bool signals + 3 step members
+        Assert.DoesNotContain(flowStruct.Signals, s => s.Name == "Skip");
         Assert.Equal(new[] { "VC", "T1" }, variables.Variables.Where(v => v.DataType == "Flow").Select(v => v.Label));
         var structData = workbook.Worksheet("StructData");
         Assert.All(structData.RowsUsed().Skip(1).Where(r => r.Cell(1).GetString() == "Flow"),
@@ -582,6 +681,40 @@ public class FlowRelationsWriterTests
         SaveAndRead(other, grouped);
         Assert.Equal("keep me", other.Worksheet("Flows").Cell(2, 6).GetString());
         Assert.Equal("", other.Worksheet("Flows").Cell(3, 6).GetString());
+    }
+
+    [Fact]
+    public void Apply_WritesOrGroup_AddingItsHeaderWhenNeeded_AndKeepsItOnLaterSaves()
+    {
+        using var workbook = Example();   // its Relations sheet has no OrGroup column
+        var read = FlowRelationsReader.Read(workbook).Sheets!;
+        var grouped = read with
+        {
+            Relations = read.Relations.Select(r => r.Orig is 3 or 4 ? r with { Cells = r.Cells.Take(7).Append("G1").ToList() } : r).ToList()
+        };
+
+        FlowRelationsWriter.Apply(workbook, grouped);
+        Assert.Equal("OrGroup", workbook.Worksheet("Relations").Cell(1, 8).GetString());
+        using var saved = new MemoryStream();
+        workbook.SaveAs(saved);
+        using var source = new MemoryStream(saved.ToArray());
+        using var back = new XLWorkbook(source);
+        var result = FlowRelationsReader.Read(back);
+        Assert.Equal(new[] { "G1", "G1" }, result.Model!.Relations.Where(r => r.Row is 3 or 4).Select(r => r.OrGroup));
+
+        // Saving the rows as read back changes nothing.
+        var again = SaveAndRead(back, result.Sheets!);
+        Assert.Equal(new[] { "G1", "G1" }, again.Model!.Relations.Where(r => r.Row is 3 or 4).Select(r => r.OrGroup));
+
+        // Rows with no OrGroup never add the header; a column H holding something else is never written.
+        using var plain = Example();
+        SaveAndRead(plain, FlowRelationsReader.Read(plain).Sheets!);
+        Assert.Equal("", plain.Worksheet("Relations").Cell(1, 8).GetString());
+        using var other = Example();
+        other.Worksheet("Relations").Cell(1, 8).Value = "Notes";
+        other.Worksheet("Relations").Cell(3, 8).Value = "keep me";
+        SaveAndRead(other, grouped);
+        Assert.Equal("keep me", other.Worksheet("Relations").Cell(3, 8).GetString());
     }
 
     [Fact]

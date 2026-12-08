@@ -171,13 +171,16 @@ public static class FlowRelationsWriter
             : VariableWorkbookWriter.AddFlowRelationSheet(workbook, name, NewSheetPosition(workbook, WorkbookFormat.ListsSheet));
 
     /// <summary>
-    /// Columns a save writes. Optional columns (Diagram, Group on Flows): written where the header is; the header is
-    /// added in a blank cell when a row needs it; a column whose header cell holds something else is never written.
+    /// Columns a save writes. Optional columns (Diagram, Group on Flows; OrGroup on Relations): written where the header
+    /// is; the header is added in a blank cell when a row needs it; a column whose header cell holds something else is
+    /// never written.
     /// </summary>
     private static List<int> WritableColumns(IXLWorksheet sheet, string name, IReadOnlyList<string> headers, IReadOnlyList<FlowSheetRow> rows)
     {
         var width = headers.Count;
-        var required = name == FlowRelationsFormat.FlowsSheet ? FlowRelationsFormat.FlowsRequiredHeaders : width;
+        var required = name == FlowRelationsFormat.FlowsSheet ? FlowRelationsFormat.FlowsRequiredHeaders
+            : name == FlowRelationsFormat.RelationsSheet ? FlowRelationsFormat.RelationsRequiredHeaders
+            : width;
         return Enumerable.Range(1, width).Where(c =>
         {
             if (c <= required) return true;
@@ -224,7 +227,6 @@ public static class FlowRelationsWriter
     {
         ("Start", "Input", "Allowed to start"),
         ("Interlock", "Input", "Allowed to run"),
-        ("Skip", "Input", "Skip: report Done at once"),
         ("Busy", "Output", "Running"),
         ("Done", "Output", "Finished"),
         ("M1", "Output", "Milestone 1"),

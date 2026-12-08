@@ -29,7 +29,11 @@ public sealed record FlowDefinition(string Code, string Name, string Task, strin
 /// <param name="Case">Case name; a blank cell is read as <see cref="FlowRelations.NormalCase"/>.</param>
 /// <param name="Source">A flow code, or <see cref="FlowRelationsFormat.ExternalSource"/> when <paramref name="External"/>.</param>
 /// <param name="Targets">Flow codes the row applies to; codes that are not flows are left out (and reported).</param>
-/// <param name="Var">"Start", "Interlock" or "Skip".</param>
+/// <param name="Var">"Start" or "Interlock".</param>
+/// <param name="OrGroup">
+/// OR group (docs/DESIGN_FLOW_RELATIONS_V2.md): rows with the same Target, Var, Case and OrGroup OR together, and
+/// the groups AND together. Empty = the row stands alone (ANDed with the rest). Compared ignoring case.
+/// </param>
 public sealed record FlowRelation(
     string Case,
     string Source,
@@ -39,7 +43,8 @@ public sealed record FlowRelation(
     IReadOnlyList<string> Targets,
     string Var,
     string Comment,
-    int Row);
+    int Row,
+    string OrGroup = "");
 
 public sealed record FlowCase(string Name, string When, string Required, int Row);
 
@@ -96,7 +101,9 @@ public static class FlowRelationsFormat
     /// <summary>Diagram and Group are optional: each is read when its header is there.</summary>
     public static readonly IReadOnlyList<string> FlowsHeaders = new[] { "FlowCode", "Name", "Task", "Comment", "Diagram", "Group" };
     public const int FlowsRequiredHeaders = 4;
-    public static readonly IReadOnlyList<string> RelationsHeaders = new[] { "Case", "Source", "Signal", "OnOff", "Targets", "Var", "Comment" };
+    /// <summary>OrGroup is optional: read when its header is there (files made before it still read).</summary>
+    public static readonly IReadOnlyList<string> RelationsHeaders = new[] { "Case", "Source", "Signal", "OnOff", "Targets", "Var", "Comment", "OrGroup" };
+    public const int RelationsRequiredHeaders = 7;
     public static readonly IReadOnlyList<string> CasesHeaders = new[] { "Case", "When", "Required" };
 
     public static readonly IReadOnlyList<string> SheetNames = new[] { FlowsSheet, RelationsSheet, CasesSheet };
@@ -104,8 +111,11 @@ public static class FlowRelationsFormat
     /// <summary>Struct a FlowCode variable must have as its type.</summary>
     public const string FlowStructName = "Flow";
 
-    /// <summary>Signals assumed for a flow when StructData has no struct Flow.</summary>
-    public static readonly IReadOnlyList<string> DefaultFlowSignals = new[] { "Start", "Interlock", "Skip", "Busy", "Done", "M1", "M2", "M3", "M4", "M5" };
+    /// <summary>
+    /// Signals assumed for a flow when StructData has no struct Flow. A struct Flow that still has a Skip member
+    /// (files made before v2) keeps it: it is then just one more signal.
+    /// </summary>
+    public static readonly IReadOnlyList<string> DefaultFlowSignals = new[] { "Start", "Interlock", "Busy", "Done", "M1", "M2", "M3", "M4", "M5" };
 
     /// <summary>
     /// Members of struct Flow that hold a flow's step state for code generation (docs/DESIGN_FLOW_STRUCT.md):
@@ -128,7 +138,11 @@ public static class FlowRelationsFormat
             ? Array.Empty<string>()
             : StepMembers.Select(m => m.Name).Where(name => !declaredSignals.Contains(name, StringComparer.OrdinalIgnoreCase)).ToList();
 
-    public static readonly IReadOnlyList<string> Vars = new[] { "Start", "Interlock", "Skip" };
+    public static readonly IReadOnlyList<string> Vars = new[] { "Start", "Interlock" };
+
+    /// <summary>Key rows of one (Target, Var, Case) share when they OR together; a blank OrGroup gives each row its own key.</summary>
+    public static string OrSetKey(FlowRelation relation) =>
+        relation.OrGroup.Trim().Length == 0 ? "\u0001" + relation.Row : relation.OrGroup.Trim().ToUpperInvariant();
     public static readonly IReadOnlyList<string> OnOff = new[] { "ON", "OFF" };
 
     /// <summary>Source of a signal that does not belong to a flow (sensor, HMI, machine mode...).</summary>

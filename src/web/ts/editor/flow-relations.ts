@@ -8,9 +8,13 @@ namespace GrafcetStudioFlowRelations {
 
   /** group: area of the machine (Flows column F), '' for none; only splits the view, checks cover the whole machine. */
   export interface FlowDefinition { code: string; name: string; task: string; diagram: string; comment: string; row: number; group?: string; }
+  /**
+   * orGroup (docs/DESIGN_FLOW_RELATIONS_V2.md): rows with the same target, var, case and orGroup OR together, and the
+   * groups AND together; '' = the row stands alone. Compared ignoring case and surrounding spaces.
+   */
   export interface FlowRelation {
     case: string; source: string; external: boolean; signal: string; on: boolean;
-    targets: string[]; var: string; comment: string; row: number;
+    targets: string[]; var: string; comment: string; row: number; orGroup: string;
   }
   export interface FlowCase { name: string; when: string; required: string; row: number; }
   export interface FlowSignalInfo { name: string; varType: string; comment: string; }
@@ -48,8 +52,8 @@ namespace GrafcetStudioFlowRelations {
 
   // ---- View of one flow ------------------------------------------------------------------------------
 
-  export type Var = 'Start' | 'Interlock' | 'Skip';
-  export const VARS: Var[] = ['Start', 'Interlock', 'Skip'];
+  export type Var = 'Start' | 'Interlock';
+  export const VARS: Var[] = ['Start', 'Interlock'];
 
   /** One condition on the flow, from one Relations row. */
   export interface Condition {
@@ -60,14 +64,19 @@ namespace GrafcetStudioFlowRelations {
     case: string;
     row: number;
     comment: string;
+    /** OrGroup as written on the row ('' when it stands alone). */
+    orGroup: string;
     /** "VC is done", "Auto_LanDau is ON"... */
     phrase: string;
     /** What the signal means: struct Flow signal comment or the external variable's comment. */
     signalComment: string;
   }
 
-  /** Conditions of one case: they AND together; groups of the same Var OR together. */
-  export interface CaseGroup { case: string; normal: boolean; conditions: Condition[]; }
+  /** Conditions that OR together (one OrGroup); group '' = a row standing alone, so a set of one. */
+  export interface OrSet { group: string; conditions: Condition[]; }
+
+  /** Conditions of one case: its sets AND together; the cases of the same Var OR together. */
+  export interface CaseGroup { case: string; normal: boolean; sets: OrSet[]; }
 
   /** A flow that waits on this one, with the signals of this flow it uses. */
   export interface Follower {
@@ -79,9 +88,8 @@ namespace GrafcetStudioFlowRelations {
   export interface FlowView {
     flow: FlowDefinition;
     start: CaseGroup[];
-    /** Always ANDed, whatever case the row names. */
-    interlock: Condition[];
-    skip: CaseGroup[];
+    /** The sets AND together, whatever case the rows name. */
+    interlock: OrSet[];
     followers: Follower[];
     /** Signals of this flow other flows use, in struct Flow order (drawn as output pins). */
     outputs: string[];
@@ -194,21 +202,31 @@ namespace GrafcetStudioFlowRelations {
       case: relation.case,
       row: relation.row,
       comment: relation.comment,
+      orGroup: String(relation.orGroup || '').trim(),
       phrase: phrase(model, relation.source, relation.external, relation.signal, relation.on),
       signalComment: signalComment(model, relation)
     };
   }
 
-  function groups(model: Model, relations: FlowRelation[]): CaseGroup[] {
-    const result: CaseGroup[] = [];
-    relations.forEach(function(relation) {
-      let group = result.find(g => same(g.case, relation.case));
-      if (!group) {
-        group = { case: relation.case, normal: same(relation.case, model.normalCase), conditions: [] };
-        result.push(group);
-      }
-      group.conditions.push(condition(model, relation));
+  /** Splits the conditions of one (target, var, case) into OR sets, in the order the sheet first uses them. */
+  export function orSets(conditions: Condition[]): OrSet[] {
+    const result: OrSet[] = [];
+    conditions.forEach(function(c) {
+      const found = c.orGroup ? result.find(s => s.group && same(s.group, c.orGroup)) : undefined;
+      if (found) found.conditions.push(c);
+      else result.push({ group: c.orGroup, conditions: [c] });
     });
+    return result;
+  }
+
+  function groups(model: Model, relations: FlowRelation[]): CaseGroup[] {
+    const byCase: Array<{ case: string; conditions: Condition[] }> = [];
+    relations.forEach(function(relation) {
+      let entry = byCase.find(g => same(g.case, relation.case));
+      if (!entry) { entry = { case: relation.case, conditions: [] }; byCase.push(entry); }
+      entry.conditions.push(condition(model, relation));
+    });
+    const result: CaseGroup[] = byCase.map(g => ({ case: g.case, normal: same(g.case, model.normalCase), sets: orSets(g.conditions) }));
     // The normal case first, then the others in the order the sheet first uses them.
     return result.filter(g => g.normal).concat(result.filter(g => !g.normal));
   }
@@ -246,8 +264,7 @@ namespace GrafcetStudioFlowRelations {
     return {
       flow,
       start: groups(model, into('Start')),
-      interlock: into('Interlock').map(r => condition(model, r)),
-      skip: groups(model, into('Skip')),
+      interlock: orSets(into('Interlock').map(r => condition(model, r))),
       followers,
       outputs
     };
@@ -264,12 +281,28 @@ namespace GrafcetStudioFlowRelations {
     return parts.slice(0, -1).join(', ') + ' and ' + parts[parts.length - 1];
   }
 
-  function conditionsWords(model: Model, conditions: Condition[]): string {
-    return joinAnd(mergeConditions(conditions).map(m => clause(model, m)));
+  /**
+   * Sets that AND together, in words: rows standing alone are merged as before ("T1 and T2 are all done"); an OR
+   * group of several rows reads "(VC is done or HMI_Bypass_VC is ON)", in brackets when there is more than it.
+   */
+  function setsWords(model: Model, sets: OrSet[]): string {
+    const alone = mergeConditions(sets.filter(s => s.conditions.length === 1).map(s => s.conditions[0]));
+    const said = new Set<MergedCondition>();
+    const parts: string[] = [];
+    sets.forEach(function(set) {
+      if (set.conditions.length > 1) {
+        const words = set.conditions.map(c => clause(model, mergeConditions([c])[0])).join(' or ');
+        parts.push(sets.length > 1 ? '(' + words + ')' : words);
+        return;
+      }
+      const merged = alone.find(m => m.rows.indexOf(set.conditions[0].row) >= 0);
+      if (merged && !said.has(merged)) { said.add(merged); parts.push(clause(model, merged)); }
+    });
+    return joinAnd(parts);
   }
 
   function groupWords(model: Model, group: CaseGroup): string {
-    return caseIntro(group) + conditionsWords(model, group.conditions);
+    return caseIntro(group) + setsWords(model, group.sets);
   }
 
   /** Sentences that read the flow's relations out loud, one per line. */
@@ -282,11 +315,7 @@ namespace GrafcetStudioFlowRelations {
       lines.push(code + ' has no Start condition: it starts as soon as it may run.');
     }
     if (view.interlock.length) {
-      lines.push('It may only run while ' + conditionsWords(model, view.interlock) + '.');
-    }
-    if (view.skip.length) {
-      lines.push('It is skipped (reports Done at once) ' + view.skip.map(g => (g.normal ? 'when ' : 'in case ' + g.case + ', when ')
-        + conditionsWords(model, g.conditions)).join('; or ') + '.');
+      lines.push('It may only run while ' + setsWords(model, view.interlock) + '.');
     }
     mergeFollowers(view.followers).forEach(function(group) {
       const needs = group.links.map(l => l.var + (l.normal ? '' : ' (case ' + l.case + ')') + ': ' + l.phrase);
@@ -301,18 +330,25 @@ namespace GrafcetStudioFlowRelations {
     return (c.on ? '' : 'NOT ') + (c.external ? c.signal : c.source + '.' + c.signal);
   }
 
-  function orOfGroups(list: CaseGroup[]): string {
-    const parts = list.map(g => g.conditions.map(term).join(' AND '));
-    return parts.map(p => (list.length > 1 && p.includes(' AND ') ? '(' + p + ')' : p)).join(' OR ');
+  /** "(VC.Done OR HMI_Bypass_VC) AND X_CoSP_T3": an OR group of several rows goes in brackets when ANDed with more. */
+  function andOfSets(sets: OrSet[]): string {
+    return sets.map(function(set) {
+      const p = set.conditions.map(term).join(' OR ');
+      return sets.length > 1 && set.conditions.length > 1 ? '(' + p + ')' : p;
+    }).join(' AND ');
   }
 
-  /** "T1.Start = VC.Done OR Auto_LanDau", one line per Var that has conditions. */
+  function orOfGroups(list: CaseGroup[]): string {
+    const parts = list.map(g => andOfSets(g.sets));
+    return parts.map(p => (list.length > 1 && (p.includes(' AND ') || p.includes(' OR ')) ? '(' + p + ')' : p)).join(' OR ');
+  }
+
+  /** "T3.Start = ((VC.Done OR HMI_Bypass_VC) AND X_CoSP_T3) OR Auto_First", one line per Var that has conditions. */
   export function logic(view: FlowView): string[] {
     const code = view.flow.code;
     const lines: string[] = [];
     if (view.start.length) lines.push(code + '.Start = ' + orOfGroups(view.start));
-    if (view.interlock.length) lines.push(code + '.Interlock = ' + view.interlock.map(term).join(' AND '));
-    if (view.skip.length) lines.push(code + '.Skip = ' + orOfGroups(view.skip));
+    if (view.interlock.length) lines.push(code + '.Interlock = ' + andOfSets(view.interlock));
     return lines;
   }
 
@@ -373,8 +409,8 @@ namespace GrafcetStudioFlowRelations {
     });
     edges.forEach(e => e.vars.sort((a, b) => VARS.indexOf(a) - VARS.indexOf(b)));
 
-    // Columns follow what a flow waits for to start (Start rows on a flow signal being ON); Interlock and Skip
-    // do not move flows. Wait cycles are cut where it reads best (Eades' greedy order): flows nothing waits on go
+    // Columns follow what a flow waits for to start (Start rows on a flow signal being ON); Interlock does not
+    // move flows. Wait cycles are cut where it reads best (Eades' greedy order): flows nothing waits on go
     // first, flows that wait on nothing left go last, otherwise the flow with the most outgoing waits; on a tie
     // the flow that waits on fewer flows goes first, so a flow that gathers several (a join) ends up on their right.
     const waits: number[][] = codes.map(() => []);
@@ -552,8 +588,8 @@ namespace GrafcetStudioFlowRelations {
 
   // ---- Editing the sheets in the app ------------------------------------------------------------------
   // Each edit returns new Sheets; the host checks them (CHECK_FLOW_RELATIONS) and writes them (SAVE_FLOW_RELATIONS).
-  // Column order: Flows FlowCode, Name, Task, Comment, Diagram; Relations Case, Source, Signal, OnOff, Targets, Var,
-  // Comment; Cases Case, When, Required.
+  // Column order: Flows FlowCode, Name, Task, Comment, Diagram, Group; Relations Case, Source, Signal, OnOff, Targets,
+  // Var, Comment, OrGroup; Cases Case, When, Required.
 
   export const EXTERNAL = 'External';
 
@@ -653,8 +689,9 @@ namespace GrafcetStudioFlowRelations {
     return result;
   }
 
+  /** orGroup: '' (or left out) = the row stands alone, ANDed with the rest. */
   export interface RelationFields {
-    case: string; source: string; signal: string; on: boolean; targets: string[]; var: Var; comment: string;
+    case: string; source: string; signal: string; on: boolean; targets: string[]; var: Var; comment: string; orGroup?: string;
   }
 
   /** Adds a Relations row (a blank Case for the normal case) and the case to Cases when it is new. */
@@ -664,9 +701,49 @@ namespace GrafcetStudioFlowRelations {
     const targets = fields.targets.filter((t, i, all) => t && all.findIndex(o => same(o, t)) === i);
     result.relations.push({
       row: nextRow(result.relations), orig: 0,
-      cells: [same(caseName, normalCase) ? '' : caseName, fields.source, fields.signal, fields.on ? 'ON' : 'OFF', targets.join(','), fields.var, String(fields.comment || '').trim()]
+      cells: [same(caseName, normalCase) ? '' : caseName, fields.source, fields.signal, fields.on ? 'ON' : 'OFF', targets.join(','), fields.var,
+        String(fields.comment || '').trim(), String(fields.orGroup || '').trim()]
     });
     return result;
+  }
+
+  /** Source names that mean "a signal from outside the flows" (C# FlowRelationsFormat.ExternalAliases). */
+  export function isExternal(source: string): boolean {
+    return ['External', 'Ngoài', 'Ngoai', 'Ext'].some(a => same(a, String(source || '').trim()));
+  }
+
+  /** What can be changed on one condition; a field left out keeps its value. */
+  export interface ConditionFields { source?: string; signal?: string; on?: boolean; orGroup?: string; comment?: string; }
+
+  /**
+   * Changes one condition of one flow: Relations row `row` as seen from `target`. A row that also applies to other
+   * flows is split, so they keep it as it was: `target` leaves its Targets and gets a new row with the changes.
+   * Case and Var stay. Cells whose meaning does not change keep their text (blank OnOff, "Ngoài").
+   */
+  export function editCondition(sheets: Sheets, row: number, target: string, fields: ConditionFields): Sheets {
+    const result = copy(sheets);
+    const old = result.relations.find(r => r.row === row);
+    if (!old) return result;
+    const onNow = !same(cell(old, 3), 'OFF');
+    const on = fields.on === undefined ? onNow : fields.on;
+    const source = fields.source === undefined || same(fields.source, cell(old, 1))
+      || (isExternal(fields.source) && isExternal(cell(old, 1))) ? cell(old, 1) : String(fields.source).trim();
+    const pick = (value: string | undefined, index: number) => value === undefined ? cell(old, index) : String(value).trim();
+    const cells = (targets: string) => [cell(old, 0), source, pick(fields.signal, 2), on === onNow ? cell(old, 3) : (on ? 'ON' : 'OFF'),
+      targets, cell(old, 5), pick(fields.comment, 6), pick(fields.orGroup, 7)];
+    const others = splitTargets(cell(old, 4)).filter(t => !same(t, target));
+    if (!others.length) {
+      old.cells = cells(cell(old, 4));
+    } else {
+      old.cells = setCell(old.cells, 4, others.join(','));
+      result.relations.push({ row: nextRow(result.relations), orig: 0, cells: cells(target) });
+    }
+    return result;
+  }
+
+  /** Puts these rows of `target` into OR group `group` ('' = each stands alone again), splitting shared rows. */
+  export function setOrGroup(sheets: Sheets, rows: number[], target: string, group: string): Sheets {
+    return rows.reduce((s, row) => editCondition(s, row, target, { orGroup: group }), sheets);
   }
 
   /** Takes the flows out of the Targets of those rows; a row left with no target is removed. */
@@ -705,6 +782,7 @@ namespace GrafcetStudioFlowRelations {
   export interface FlowRelationsApi {
     findFlow(model: Model, code: string): FlowDefinition | null;
     flowView(model: Model, code: string): FlowView | null;
+    orSets(conditions: Condition[]): OrSet[];
     phrase(model: Model, source: string, external: boolean, signal: string, on: boolean, withNames?: boolean): string;
     predicate(external: boolean, signal: string, on: boolean, count: number): string;
     mergeConditions(conditions: Condition[]): MergedCondition[];
@@ -724,6 +802,9 @@ namespace GrafcetStudioFlowRelations {
     removeFlow(sheets: Sheets, code: string): Sheets;
     addRelation(sheets: Sheets, fields: RelationFields, normalCase: string): Sheets;
     removeTargets(sheets: Sheets, rows: number[], codes: string[]): Sheets;
+    editCondition(sheets: Sheets, row: number, target: string, fields: ConditionFields): Sheets;
+    setOrGroup(sheets: Sheets, rows: number[], target: string, group: string): Sheets;
+    isExternal(source: string): boolean;
     addCase(sheets: Sheets, name: string, when: string, required: string, normalCase: string): Sheets;
     removeCase(sheets: Sheets, name: string): Sheets;
     renameGroup(sheets: Sheets, from: string, to: string): Sheets;
@@ -736,8 +817,8 @@ namespace GrafcetStudioFlowRelations {
   }
 
   export const api: FlowRelationsApi = {
-    findFlow, flowView, phrase, predicate, mergeConditions, clause, mergeFollowers, describe, logic, matchDiagrams, issuesFor, counts, caseUsage,
-    emptySheets, codeFromName, addFlows, diagramsToAdd, updateFlow, removeFlow, addRelation, removeTargets, addCase, removeCase,
+    findFlow, flowView, orSets, phrase, predicate, mergeConditions, clause, mergeFollowers, describe, logic, matchDiagrams, issuesFor, counts, caseUsage,
+    emptySheets, codeFromName, addFlows, diagramsToAdd, updateFlow, removeFlow, addRelation, removeTargets, editCondition, setOrGroup, isExternal, addCase, removeCase,
     renameGroup, setGroups, groupOf, groupList, groupLinks, mergeGroupLinks, overview
   };
 }

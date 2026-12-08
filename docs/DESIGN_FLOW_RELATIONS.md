@@ -3,6 +3,7 @@
 Trạng thái: đã chốt thiết kế (2026-12-05). Giai đoạn 1 và 2 đã code (2026-12-06), thêm phần tạo / sửa quan hệ ngay trong app (2026-12-06), branch `feat/excel-source-of-truth`, chưa commit — xem "Đã làm" cuối file.
 Sửa 2026-12-06 (người dùng chốt): **phần quan hệ flow chỉ dùng để thiết kế, không dùng để sinh code.** Đã bỏ giai đoạn sinh code liên động, luật "Relations sở hữu Start / Interlock / Skip" và việc sửa template Skip khỏi tính năng này.
 Chốt thêm 2026-12-06: (1) flow vẫn là biến kiểu struct `Flow`; (2) app đọc thẳng từ file mỗi lần xem, không lưu vào project; (3) có nối flow với diagram (cột Diagram, tuỳ chọn); ưu tiên cao nhất là phần hiển thị quan hệ phải dễ hiểu.
+**Bản v2 (2026-12-08): [DESIGN_FLOW_RELATIONS_V2.md](DESIGN_FLOW_RELATIONS_V2.md)** — thêm cột `OrGroup`, **bỏ `Skip`**, giao diện kiểu node. Chỗ nào hai file khác nhau thì theo v2; các đoạn nói về Skip dưới đây là lịch sử.
 Liên quan: [DESIGN_EXCEL_SOURCE_OF_TRUTH.md](DESIGN_EXCEL_SOURCE_OF_TRUTH.md) (3 sheet mới nằm trong file đó).
 Nguồn thiết kế: artifact "Quan hệ flow demo" (https://claude.ai/artifact/5bYdZKXEghK51zVEov7wzs) + file `Quan he Flow v2.xlsx` (05/12/2026, ở OneDrive\Documents của người dùng, không nằm trong repo).
 
@@ -19,7 +20,7 @@ Giá trị nằm ở **bắt lỗi thiết kế** (vòng chờ, điều kiện m
 
 1 flow = **1 diagram Macro**. Ví dụ: `VC` (vận chuyển), `T1`…`T4` (các trạm).
 
-Mỗi flow có các tín hiệu quy ước: `Start`, `Interlock`, `Skip` (đầu vào), `Busy`, `Done` (đầu ra) và mốc `M1`…`M5`.
+Mỗi flow có các tín hiệu quy ước: `Start`, `Interlock` (đầu vào), `Busy`, `Done` (đầu ra) và mốc `M1`…`M5`. (`Skip` bỏ từ v2.)
 
 Flow là **biến kiểu struct `Flow`** (chốt 2026-12-06): struct `Flow` khai ở StructData, `VC`, `T1`… là biến ở sheet struct `Flow` (1 dòng / flow). Tín hiệu dùng được của một flow = các signal của struct `Flow`. Từ 2026-12-06 struct này thay luôn shared flow struct `UDT_FlowData` / `ST_<Diagram>` của app, và chứa địa chỉ bước của chế độ Word / Numeric (xem DESIGN_FLOW_STRUCT.md).
 
@@ -45,7 +46,7 @@ Vì Relations không sinh code, diagram vẫn được ghi `*.Start` / `*.Interl
 | Sheet | Cột | Ghi chú |
 |---|---|---|
 | Flows | FlowCode, Name, Task, Comment, Diagram | Task = "Việc chính" của file v2 (mô tả, chữ tự do). Diagram (tuỳ chọn, thêm 2026-12-06) = tên diagram Macro của flow; trống = diagram trùng tên FlowCode |
-| Relations | Case, Source, Signal, OnOff, Targets, Var, Comment | Xem quy tắc dưới |
+| Relations | Case, Source, Signal, OnOff, Targets, Var, Comment, OrGroup | Xem quy tắc dưới. OrGroup (tuỳ chọn, v2) |
 | Cases | Case, When, Required | Case = trường hợp cần xử lý (edge case) |
 
 Đối chiếu file v2: `Flow` (Mã flow, Tên flow, Việc chính) → Flows; `Quan hệ` (Trường hợp, Nguồn, Tín hiệu, ON/OFF, Flow sau, Biến, Ghi chú) → Relations; `Trường hợp` (Trường hợp, Khi nào xảy ra, Hệ thống phải làm gì) → Cases; `Tín hiệu` bỏ (tín hiệu ngoài là biến). Các cột tự tính của v2 (Diễn giải, Logic, cột phụ, Start khi / Interlock khi / Skip khi / Ảnh hưởng tới, Số dòng, Biến liên quan) không đưa sang.
@@ -54,10 +55,11 @@ Quy tắc sheet Relations:
 - **`Targets` cho nhiều đích**, cách nhau bằng dấu phẩy: `T1,T2,T3,T4`. Nhờ vậy 26 dòng của bản v2 còn ~11 dòng.
 - `Source` = mã flow, hoặc `Ngoài` cho tín hiệu bên ngoài.
 - `OnOff` = `ON` / `OFF`; `OFF` nghĩa là NOT. Trống = ON (như file v2).
-- `Var` chỉ nhận `Start`, `Interlock`, `Skip`.
+- `Var` chỉ nhận `Start`, `Interlock` (v2: `Skip` báo lỗi).
 - `Case` trống = Bình thường.
 - **`Case` là nhóm OR**: các dòng cùng Case AND với nhau, các Case khác nhau OR với nhau. Interlock luôn ghép AND (đúng cho mọi trường hợp), như file v2.
   Ví dụ: `T1.Start ← VC.Done OR [Lần đầu] Auto_LanDau`.
+- **`OrGroup`** (v2): trong cùng Target, Var, Case, các dòng cùng OrGroup OR với nhau rồi AND với phần còn lại: `Target.Var = OR theo Case ( AND theo nhóm ( OR các dòng trong nhóm ) )`.
 - **Không đưa cột tự tính vào Excel** (Diễn giải, Logic, các cột phụ). Muốn xem thì để app hiện. Excel càng ít công thức càng dễ sửa tay.
 
 ## Kiểm tra khi đọc (danh sách lỗi thiết kế)
@@ -66,7 +68,7 @@ Phần đáng tiền nhất của tính năng. Đã chạy được trong bản 
 
 **Lỗi**
 1. Nguồn hoặc đích không có trong sheet Flows.
-2. `Var` không phải Start / Interlock / Skip.
+2. `Var` không phải Start / Interlock (v2: `Skip` cũng báo lỗi này).
 3. `OnOff` không phải ON / OFF.
 4. Trường hợp dùng ở Relations mà chưa khai ở sheet Cases.
 5. Tín hiệu chưa khai báo (không phải Done/Busy/mốc của flow và không có trong file).
@@ -75,11 +77,13 @@ Phần đáng tiền nhất của tính năng. Đã chạy được trong bản 
 **Cảnh báo**
 7. Dòng chưa đủ thông tin.
 8. Flow tự chờ chính nó.
-9. **Điều kiện mâu thuẫn**: Start và Interlock vừa cần `X` vừa cần `NOT X`; hoặc vừa cần `X.Done` vừa cần `X.Busy`.
+9. **Điều kiện mâu thuẫn**: Start và Interlock vừa cần `X` vừa cần `NOT X`; hoặc vừa cần `X.Done` vừa cần `X.Busy`. (v2: chỉ xét dòng đứng một mình trong nhóm OR của nó.)
 10. Trường hợp đã khai mà chưa có quan hệ nào.
+14. (v2) OrGroup chỉ có một dòng: nhóm đó chỉ là AND, có thể gõ nhầm.
+15. (v2) OrGroup luôn đúng: cùng nhóm có `X.S` và `NOT X.S`.
 
 **Lưu ý**
-11. Flow có Skip: nhắc bật các mốc mà flow khác đang chờ — Skip mà không bật mốc thì flow kia bị kẹt.
+11. ~~Flow có Skip: nhắc bật các mốc mà flow khác đang chờ.~~ Bỏ ở v2 (bỏ Skip).
 12. Flow không có điều kiện Start.
 13. ~~Tín hiệu khai báo mà chưa dùng.~~ Đổi 2026-12-06: flow không nằm trong quan hệ nào (sheet Tín hiệu đã bỏ).
 
@@ -115,7 +119,7 @@ Nếu sau này làm đồ thị toàn máy, luật bắt buộc: **1 cặp flow 
 
 ## Skip
 
-Skip trong Relations là ý định thiết kế: "trường hợp này flow bỏ qua, báo Done ngay và bật các mốc". Quy ước code cũ là `Start` / `Interlock` / `Busy` / `Done`, chưa có `Skip`; nếu muốn template flow có sẵn Skip thì đó là việc riêng, không thuộc tính năng này.
+Bỏ ở v2 (2026-12-08): người dùng không dùng. `Var = Skip` báo lỗi check 2; struct Flow mặc định không còn member `Skip` (file cũ có thì giữ, chỉ là signal thường).
 
 ## Giai đoạn
 

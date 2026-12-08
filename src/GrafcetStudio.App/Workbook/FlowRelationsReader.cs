@@ -64,7 +64,7 @@ public static class FlowRelationsReader
     {
         var issues = new List<FlowIssue>();
         var flowRows = Load(workbook, FlowRelationsFormat.FlowsSheet, FlowRelationsFormat.FlowsHeaders, FlowRelationsFormat.FlowsRequiredHeaders, issues);
-        var relationRows = Load(workbook, FlowRelationsFormat.RelationsSheet, FlowRelationsFormat.RelationsHeaders, FlowRelationsFormat.RelationsHeaders.Count, issues);
+        var relationRows = Load(workbook, FlowRelationsFormat.RelationsSheet, FlowRelationsFormat.RelationsHeaders, FlowRelationsFormat.RelationsRequiredHeaders, issues);
         var caseRows = Load(workbook, FlowRelationsFormat.CasesSheet, FlowRelationsFormat.CasesHeaders, FlowRelationsFormat.CasesHeaders.Count, issues);
         var hasSheets = FlowRelationsFormat.SheetNames.Any(name => workbook.TryGetWorksheet(name, out _));
         if (flowRows is null || relationRows is null || caseRows is null)
@@ -350,7 +350,7 @@ public static class FlowRelationsReader
                 var varName = FlowRelationsFormat.Vars.FirstOrDefault(v => string.Equals(v, varText, StringComparison.OrdinalIgnoreCase));
                 if (varName is null)
                 {
-                    Add(R, row.Number, Err, 2, $"Var \"{varText}\" must be Start, Interlock or Skip.", validTargets.ToArray());
+                    Add(R, row.Number, Err, 2, $"Var \"{varText}\" must be {string.Join(" or ", FlowRelationsFormat.Vars)}.", validTargets.ToArray());
                     ok = false;
                 }
 
@@ -386,7 +386,7 @@ public static class FlowRelationsReader
                         Add(R, row.Number, Warn, 8, $"Flow {sourceCode} waits for its own signal {signal}.", sourceCode);
                 }
 
-                relations.Add(new FlowRelation(caseName, sourceCode, isExternal, signal, on, validTargets, varName!, row[6], row.Number));
+                relations.Add(new FlowRelation(caseName, sourceCode, isExternal, signal, on, validTargets, varName!, row[6], row.Number, row[7]));
             }
         }
 
@@ -433,6 +433,22 @@ public static class FlowRelationsReader
         /// <summary>A condition that only holds once its flow has run (X.Done / X.Busy / X.Mn is ON).</summary>
         private static bool Waits(FlowRelation r) => !r.External && r.On;
 
+        /// <summary>
+        /// Rows of one (Target, Var, Case) split into their OR sets: the rows of a set OR together, the sets AND
+        /// together. A row with a blank OrGroup is a set of its own.
+        /// </summary>
+        private static IEnumerable<List<FlowRelation>> OrSets(IEnumerable<FlowRelation> rows) =>
+            rows.GroupBy(FlowRelationsFormat.OrSetKey, StringComparer.Ordinal).Select(g => g.ToList());
+
+        /// <summary>Rows that must hold whatever else holds: each one alone in its OR set.</summary>
+        private static IEnumerable<FlowRelation> Alone(IEnumerable<FlowRelation> rows) =>
+            OrSets(rows).Where(set => set.Count == 1).Select(set => set[0]);
+
+        /// <summary>The same signal: X.Done of flow X, or an external signal by name.</summary>
+        private static string SignalKey(FlowRelation r) => r.External ? "\u0001" + r.Signal : r.Source + "." + r.Signal;
+
+        private static string SignalName(FlowRelation r) => r.External ? r.Signal : r.Source + "." + r.Signal;
+
         private void CheckUnusedCases(List<FlowCase> cases)
         {
             foreach (var flowCase in cases)
@@ -446,27 +462,29 @@ public static class FlowRelationsReader
             var code = flow.Code;
             var starts = Into(code, "Start").ToList();
             var interlocks = Into(code, "Interlock").ToList();
-            var skips = Into(code, "Skip").ToList();
             var asSource = relations.Where(r => !r.External && string.Equals(r.Source, code, StringComparison.OrdinalIgnoreCase)).ToList();
 
-            if (starts.Count + interlocks.Count + skips.Count + asSource.Count == 0)
+            if (starts.Count + interlocks.Count + asSource.Count == 0)
                 Add(F, flow.Row, Note, 13, $"Flow {code} is in no relation: nothing waits for it and it waits for nothing.", code);
             else if (starts.Count == 0)
                 Add(F, flow.Row, Note, 12, $"Flow {code} has no Start condition: it starts as soon as it is allowed to.", code);
 
             // Check 9: within one case, Start and Interlock together must not need X and NOT X, or X.Done and X.Busy.
-            var groups = starts.GroupBy(r => r.Case, StringComparer.OrdinalIgnoreCase).Select(g => (Case: g.Key, Rows: g.Concat(interlocks).ToList())).ToList();
-            if (groups.Count == 0 && interlocks.Count > 0) groups.Add((Case: string.Empty, Rows: interlocks));
+            // Only rows alone in their OR group must hold; a row with alternatives in its group cannot clash.
+            var aloneInterlocks = Alone(interlocks).ToList();
+            var groups = starts.GroupBy(r => r.Case, StringComparer.OrdinalIgnoreCase)
+                .Select(g => (Case: g.Key, Rows: Alone(g).Concat(aloneInterlocks).ToList())).ToList();
+            if (groups.Count == 0 && interlocks.Count > 0) groups.Add((Case: string.Empty, Rows: aloneInterlocks));
             var reported = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var (caseName, rows) in groups)
             {
                 var where = caseName.Length > 0 ? $" in case {caseName}" : string.Empty;
-                foreach (var clash in rows.GroupBy(r => r.External ? "\u0001" + r.Signal : r.Source + "." + r.Signal, StringComparer.OrdinalIgnoreCase)
+                foreach (var clash in rows.GroupBy(SignalKey, StringComparer.OrdinalIgnoreCase)
                              .Where(g => g.Any(r => r.On) && g.Any(r => !r.On)))
                 {
                     var key = "x" + clash.Key;
                     if (!reported.Add(key)) continue;
-                    var name = clash.First().External ? clash.First().Signal : clash.Key;
+                    var name = SignalName(clash.First());
                     Add(R, clash.Min(r => r.Row), Warn, 9,
                         $"Flow {code} needs both {name} and NOT {name}{where} (Start and Interlock together): it can never run.",
                         code);
@@ -482,28 +500,43 @@ public static class FlowRelationsReader
                 }
             }
 
-            // Check 11: a flow that can be skipped must still turn on what other flows wait for.
-            if (skips.Count > 0)
+            // Checks 14 and 15: OR groups that do not OR anything, or always hold.
+            foreach (var g in starts.GroupBy(r => r.Case, StringComparer.OrdinalIgnoreCase)) CheckOrGroups(code, "Start", g.Key, g);
+            CheckOrGroups(code, "Interlock", null, interlocks);
+        }
+
+        /// <param name="caseName">Case of the Start rows; null for Interlock, which ignores cases.</param>
+        private void CheckOrGroups(string code, string var, string? caseName, IEnumerable<FlowRelation> rows)
+        {
+            foreach (var set in OrSets(rows).Where(set => set[0].OrGroup.Trim().Length > 0))
             {
-                var awaited = asSource.Where(r => r.On && !string.Equals(r.Signal, "Busy", StringComparison.OrdinalIgnoreCase)).ToList();
-                if (awaited.Count > 0)
+                var name = set[0].OrGroup.Trim();
+                if (set.Count == 1)
                 {
-                    var signals = awaited.Select(r => r.Signal).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-                    var waiting = awaited.SelectMany(r => r.Targets.Select(t => t + "." + r.Var)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-                    Add(F, flow.Row, Note, 11,
-                        $"Flow {code} can be skipped: when it skips it must still turn on {string.Join(", ", signals)}, or {string.Join(", ", waiting)} will wait forever.",
-                        awaited.SelectMany(r => r.Targets).Prepend(code).ToArray());
+                    Add(R, set[0].Row, Warn, 14,
+                        $"OrGroup \"{name}\" has only one row ({code}.{var}{(caseName is null ? string.Empty : ", case " + caseName)}): it acts as a plain AND. Typo?",
+                        code);
+                    continue;
                 }
+                var clash = set.GroupBy(SignalKey, StringComparer.OrdinalIgnoreCase).FirstOrDefault(g => g.Any(r => r.On) && g.Any(r => !r.On));
+                if (clash is null) continue;
+                var signal = SignalName(clash.First());
+                Add(R, clash.Min(r => r.Row), Warn, 15,
+                    $"OrGroup \"{name}\" of {code}.{var}{(caseName is null ? string.Empty : " (case " + caseName + ")")} is always true: it holds {signal} OR NOT {signal}.",
+                    code);
             }
         }
 
         /// <summary>
-        /// Check 6. A flow can start once one Start case has every flow it waits for able to run, and every
-        /// Interlock it waits on is able to run. Flows never able to start that wait for each other form a wait cycle.
+        /// Check 6. A flow can start once one Start case has, in each of its OR groups, a row that can hold (external,
+        /// OFF, or from a flow able to run), and every Interlock group has one too. Flows never able to start that
+        /// wait for each other form a wait cycle.
         /// </summary>
         private void CheckWaitCycles()
         {
             var runnable = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            bool Ready(FlowRelation r) => !Waits(r) || runnable.Contains(r.Source);
+            bool AllSetsReady(IEnumerable<FlowRelation> rows) => OrSets(rows).All(set => set.Any(Ready));
             bool changed;
             do
             {
@@ -511,9 +544,9 @@ public static class FlowRelationsReader
                 foreach (var flow in flowOrder)
                 {
                     if (runnable.Contains(flow.Code)) continue;
-                    var interlockReady = Into(flow.Code, "Interlock").Where(Waits).All(r => runnable.Contains(r.Source));
+                    var interlockReady = AllSetsReady(Into(flow.Code, "Interlock"));
                     var startGroups = Into(flow.Code, "Start").GroupBy(r => r.Case, StringComparer.OrdinalIgnoreCase).ToList();
-                    var startReady = startGroups.Count == 0 || startGroups.Any(g => g.Where(Waits).All(r => runnable.Contains(r.Source)));
+                    var startReady = startGroups.Count == 0 || startGroups.Any(AllSetsReady);
                     if (interlockReady && startReady)
                     {
                         runnable.Add(flow.Code);
@@ -525,11 +558,15 @@ public static class FlowRelationsReader
             var stuck = flowOrder.Where(f => !runnable.Contains(f.Code)).Select(f => f.Code).ToList();
             if (stuck.Count == 0) return;
 
-            // waitsFor[a] = stuck flows that some Start or Interlock condition of a waits for.
-            var waitsFor = stuck.ToDictionary(code => code, code => relations
-                .Where(r => (r.Var == "Start" || r.Var == "Interlock") && Waits(r) && r.Targets.Contains(code, StringComparer.OrdinalIgnoreCase)
-                            && stuck.Contains(r.Source, StringComparer.OrdinalIgnoreCase))
-                .Select(r => r.Source).Distinct(StringComparer.OrdinalIgnoreCase).ToList(), StringComparer.OrdinalIgnoreCase);
+            // waitsFor[a] = stuck flows that a Start or Interlock group of a waits for with no way out: every row of
+            // the group waits for a stuck flow (a group with one row that can hold makes no cycle).
+            IEnumerable<string> Blocking(IEnumerable<FlowRelation> rows) => OrSets(rows)
+                .Where(set => set.All(r => Waits(r) && stuck.Contains(r.Source, StringComparer.OrdinalIgnoreCase)))
+                .SelectMany(set => set.Select(r => r.Source));
+            var waitsFor = stuck.ToDictionary(code => code, code =>
+                Into(code, "Start").GroupBy(r => r.Case, StringComparer.OrdinalIgnoreCase).SelectMany(Blocking)
+                    .Concat(Blocking(Into(code, "Interlock")))
+                    .Distinct(StringComparer.OrdinalIgnoreCase).ToList(), StringComparer.OrdinalIgnoreCase);
 
             var inCycle = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var component in StronglyConnected(stuck, waitsFor))
