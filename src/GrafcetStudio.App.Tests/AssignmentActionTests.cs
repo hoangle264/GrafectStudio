@@ -329,6 +329,107 @@ public class AssignmentActionTests
     }
 
     [Fact]
+    public void DevicePartial_SeesSourceFlowVariable()
+    {
+        var path = WriteServoLibrary();
+        try
+        {
+            var payload = BuildServoPayload(path);
+            payload.Flows[0].FlowVariable = new DeviceVariable
+            {
+                Label = "Auto_Flow", Format = "Flow",
+                SignalAddresses = new Dictionary<string, string> { ["Skip"] = "MR2105" }
+            };
+
+            var templates = new TemplateManager(Handlebars.Create());
+            templates.RegisterPartial("device_servo",
+                "{{#each Commands}}{{#each FlowCommands}}{{CommandId}} skip={{flowVariable.signalAddresses.Skip}}\n{{/each}}{{/each}}");
+            templates.LoadTemplate("uc.unitAuto", "{{#each deviceOutputGroups}}{{renderDevice this}}{{/each}}");
+            templates.LoadTemplate("uc.unitOrigin", "");
+            templates.LoadTemplate("uc.unitMainOutput", "");
+
+            var output = new KeyenceGenerator(templates, new SequenceResolver()).GenerateUnitContent(payload).Replace("\r\n", "\n");
+
+            Assert.Contains("Cmd.Point skip=MR2105", output);
+            Assert.Contains("Cmd.ServoOn skip=MR2105", output);
+        }
+        finally { File.Delete(path); }
+    }
+
+    // Bit-mode flow whose two steps both switch SV1.Cmd.ServoOn on; skipAddress null = no struct Flow variable.
+    private static FlowInfo BitFlowCallingServoOn(string name, int baseMr, string? skipAddress) => new()
+    {
+        Id = "flow-" + name,
+        Name = name,
+        Type = "auto",
+        Mode = "auto",
+        DiagramType = "Macro",
+        Diagram = new DiagramInfo { Id = "diag-" + name, UnitId = "unit-1", Unit = "MainUnit" },
+        FlowVariable = skipAddress is null ? null : new DeviceVariable
+        {
+            Label = name + "_Flow", Format = "Flow",
+            SignalAddresses = new Dictionary<string, string> { ["Skip"] = skipAddress }
+        },
+        Steps = new List<Step>
+        {
+            new()
+            {
+                Id = name + "1", Number = 1, Label = name + "1", IsInitial = true,
+                ExecAddress = $"MR{baseMr}", DoneAddress = $"MR{baseMr + 1}",
+                Actions = new List<StepAction> { new() { Variable = "SV1.Cmd.ServoOn", Qualifier = ActionQualifier.N } }
+            },
+            new()
+            {
+                Id = name + "2", Number = 2, Label = name + "2",
+                ExecAddress = $"MR{baseMr + 2}", DoneAddress = $"MR{baseMr + 3}",
+                Actions = new List<StepAction> { new() { Variable = "SV1.Cmd.ServoOn", Qualifier = ActionQualifier.N } }
+            }
+        },
+        Transitions = new List<Transition>
+        {
+            new() { Id = name + "t1", Condition = "MR900", FromStepIds = new List<string> { name + "1" }, ToStepIds = new List<string> { name + "2" } },
+            new() { Id = name + "t2", Condition = "MR901", FromStepIds = new List<string> { name + "2" }, ToStepIds = new List<string> { name + "1" } }
+        }
+    };
+
+    [Fact]
+    public void FlowGroups_BuildPerFlowExpressionWithSkip()
+    {
+        var path = WriteServoLibrary();
+        try
+        {
+            var payload = BuildServoPayload(path);
+            payload.Flows.Add(BitFlowCallingServoOn("T", 100, "MR2105"));
+            payload.Flows.Add(BitFlowCallingServoOn("Q", 200, "MR2205"));
+            payload.Flows.Add(BitFlowCallingServoOn("C", 300, null));
+
+            var context = GeneratorContextBuilder.Build(payload, new SequenceResolver());
+            var servoOn = Assert.Single(Assert.Single(context.deviceOutputGroups).Commands, command => command.CommandId == "Cmd.ServoOn");
+
+            // The numeric (CASE) AutoFlow also calls ServoOn but is left out of the groups.
+            Assert.Equal(new[] { "C", "Q", "T" }, servoOn.FlowGroups.Select(group => group.Name));
+            Assert.Equal("(MR100 | MR102)", servoOn.FlowGroups.Single(group => group.Name == "T").StepCondition);
+            Assert.Null(servoOn.FlowGroups.Single(group => group.Name == "C").flowVariable);
+
+            var templates = new TemplateManager(Handlebars.Create());
+            templates.RegisterPartial("device_servo",
+                "{{#each Commands}}{{#if (eq CommandId \"Cmd.ServoOn\")}}" +
+                "{{#each FlowGroups}}{{#unless @first}} | {{/unless}}{{StepCondition}}{{#if flowVariable.signalAddresses.Skip}} & !{{flowVariable.signalAddresses.Skip}}{{/if}}{{/each}}" +
+                " -> OUT {{PhysicalOutputRef}}\n{{/if}}{{/each}}");
+            templates.LoadTemplate("uc.unitAuto", "{{#each deviceOutputGroups}}{{renderDevice this}}{{/each}}");
+            templates.LoadTemplate("uc.unitOrigin", "");
+            templates.LoadTemplate("uc.unitMainOutput", "");
+
+            var output = new KeyenceGenerator(templates, new SequenceResolver()).GenerateUnitContent(payload).Replace("\r\n", "\n");
+
+            Assert.Equal(
+                "LD MR300\nOR MR302\nLD MR200\nOR MR202\nANB MR2205\nORL\nLD MR100\nOR MR102\nANB MR2105\nORL\nOUT MR501",
+                string.Join("\n", output.Split('\n').Select(line => System.Text.RegularExpressions.Regex.Replace(line.Trim(), @"\s+", " ")).Where(line => line.Length > 0)));
+        }
+        finally { File.Delete(path); }
+    }
+
+    [Fact]
     public void DevicePartialSuggestions_ComeFromDeviceOutputGroups()
     {
         var path = WriteServoLibrary();

@@ -16,8 +16,10 @@ internal static class DeviceOutputGroupBuilder
         IList<AggregatedOutputBinding> mergedBindings,
         IList<DeviceVariable> variables,
         IList<DeviceType> deviceTypes,
-        IDictionary<string, string> unitAddresses)
+        IDictionary<string, string> unitAddresses,
+        IDictionary<string, DeviceVariable>? flowVariablesById = null)
     {
+        flowVariablesById ??= new Dictionary<string, DeviceVariable>(StringComparer.OrdinalIgnoreCase);
         var variablesByLabel = variables.ToDictionaryIgnoreCase(variable => variable.Label);
         var deviceTypesByName = deviceTypes.ToDictionaryIgnoreCase(deviceType => deviceType.Name);
         var flattenedSources = mergedBindings
@@ -27,7 +29,7 @@ internal static class DeviceOutputGroupBuilder
 
         return flattenedSources
             .GroupBy(item => item.Source.DeviceLabel, StringComparer.OrdinalIgnoreCase)
-            .Select(deviceGroup => BuildDeviceOutputGroup(deviceGroup, variablesByLabel, deviceTypesByName, unitAddresses, variables))
+            .Select(deviceGroup => BuildDeviceOutputGroup(deviceGroup, variablesByLabel, deviceTypesByName, unitAddresses, flowVariablesById))
             .OrderBy(group => group.DeviceLabel, StringComparer.OrdinalIgnoreCase)
             .ToList();
     }
@@ -37,7 +39,7 @@ internal static class DeviceOutputGroupBuilder
         IDictionary<string, DeviceVariable> variablesByLabel,
         IDictionary<string, DeviceType> deviceTypesByName,
         IDictionary<string, string> unitAddresses,
-        IList<DeviceVariable> variables)
+        IDictionary<string, DeviceVariable> flowVariablesById)
     {
         var firstSource = deviceGroup.First().Source;
         variablesByLabel.TryGetValue(deviceGroup.Key, out var variable);
@@ -59,7 +61,7 @@ internal static class DeviceOutputGroupBuilder
             .Where(item => !string.IsNullOrWhiteSpace(item.Source.CommandId))
             .GroupBy(item => item.Source.CommandId, StringComparer.OrdinalIgnoreCase)
             .OrderBy(commandGroup => commandGroup.Key, StringComparer.OrdinalIgnoreCase)
-            .Select((commandGroup, commandIndex) => BuildDeviceCommandOutput(commandGroup, unitAddresses))
+            .Select((commandGroup, commandIndex) => BuildDeviceCommandOutput(commandGroup, unitAddresses, flowVariablesById))
             .ToList();
 
         return new DeviceOutputGroup
@@ -77,7 +79,8 @@ internal static class DeviceOutputGroupBuilder
 
     private static DeviceCommandOutput BuildDeviceCommandOutput(
         IGrouping<string, FlattenedSourceItem> commandGroup,
-        IDictionary<string, string> unitAddresses)
+        IDictionary<string, string> unitAddresses,
+        IDictionary<string, DeviceVariable> flowVariablesById)
     {
         var commandSource = commandGroup.First().Source;
         var commandBindings = commandGroup.Select(item => item.Binding).ToList();
@@ -100,7 +103,7 @@ internal static class DeviceOutputGroupBuilder
             .Select(item => item.Source.InterlockRequiredState)
             .FirstOrDefault(value => !string.IsNullOrWhiteSpace(value)) ?? string.Empty;
 
-        var flowCommands = BuildCommandFlowOutputs(commandGroup.Select(item => item.Source), unitAddresses);
+        var flowCommands = BuildCommandFlowOutputs(commandGroup.Select(item => item.Source), unitAddresses, flowVariablesById);
         var originCommandCount = flowCommands.Count(command => command.IsOrigin);
         var autoCommandCount = flowCommands.Count(command => command.IsAuto);
         var interlockExpression = BuildInterlockExpression(interlockAddress, interlockRequiredState);
@@ -142,6 +145,7 @@ internal static class DeviceOutputGroupBuilder
                 .DistinctIgnoreCase()
                 .ToList(),
             FlowCommands = flowCommands,
+            FlowGroups = BuildFlowGroups(flowCommands),
             FlowCommandCount = flowCommands.Count,
             OriginCommandCount = originCommandCount,
             AutoCommandCount = autoCommandCount,
@@ -165,7 +169,8 @@ internal static class DeviceOutputGroupBuilder
 
     private static IList<DeviceCommandFlowOutput> BuildCommandFlowOutputs(
         IEnumerable<OutputBindingSource> sources,
-        IDictionary<string, string> unitAddresses)
+        IDictionary<string, string> unitAddresses,
+        IDictionary<string, DeviceVariable> flowVariablesById)
     {
         var commands = sources
             .Where(source => !string.IsNullOrWhiteSpace(source.SourceExecuteBitRef) || !string.IsNullOrWhiteSpace(source.SourceDoneBitRef))
@@ -188,6 +193,7 @@ internal static class DeviceOutputGroupBuilder
                     SourceStep = source.SourceStep ?? string.Empty,
                     SourceExecuteBit = source.SourceExecuteBitRef ?? string.Empty,
                     SourceDoneBit = source.SourceDoneBitRef ?? string.Empty,
+                    flowVariable = !string.IsNullOrWhiteSpace(source.FlowId) && flowVariablesById.TryGetValue(source.FlowId, out var flowVariable) ? flowVariable : null,
                     actionSymbol = source.ActionSymbol ?? string.Empty,
                     qualifier = source.Qualifier ?? string.Empty,
                     modeFlagAddress = modeFlagAddress,
@@ -217,6 +223,7 @@ internal static class DeviceOutputGroupBuilder
                 SourceStep = command.SourceStep,
                 SourceExecuteBit = command.SourceExecuteBit,
                 SourceDoneBit = command.SourceDoneBit,
+                flowVariable = command.flowVariable,
                 actionSymbol = command.actionSymbol,
                 qualifier = command.qualifier,
                 modeFlagAddress = command.modeFlagAddress,
@@ -230,6 +237,41 @@ internal static class DeviceOutputGroupBuilder
                 IsFirst = index == 0,
                 IsLast = index == commands.Count - 1,
                 IsSingle = commands.Count == 1
+            })
+            .ToList();
+    }
+
+    /// <summary>
+    /// Groups the (already ordered) flow commands by source flow, keeping their order. Numeric-step entries are
+    /// skipped: their "StepNo=20" refs are compares, not tags an expression line can OR.
+    /// </summary>
+    private static IList<DeviceCommandFlowGroup> BuildFlowGroups(IList<DeviceCommandFlowOutput> flowCommands)
+    {
+        var groups = flowCommands
+            .Where(command => !command.IsNumericStep && !string.IsNullOrWhiteSpace(command.SourceExecuteBit))
+            .GroupBy(command => $"{command.FlowType}\u001F{command.Id}", StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        return groups
+            .Select((group, index) =>
+            {
+                var first = group.First();
+                var bits = group.Select(command => command.SourceExecuteBit.Trim()).DistinctIgnoreCase().ToList();
+                return new DeviceCommandFlowGroup
+                {
+                    Id = first.Id,
+                    Name = first.Name,
+                    FlowType = first.FlowType,
+                    IsOrigin = first.IsOrigin,
+                    IsAuto = first.IsAuto,
+                    modeFlagAddress = first.modeFlagAddress,
+                    flowVariable = first.flowVariable,
+                    Steps = group.ToList(),
+                    StepCondition = bits.Count == 1 ? bits[0] : $"({string.Join(" | ", bits)})",
+                    Index = index,
+                    IsFirst = index == 0,
+                    IsLast = index == groups.Count - 1
+                };
             })
             .ToList();
     }

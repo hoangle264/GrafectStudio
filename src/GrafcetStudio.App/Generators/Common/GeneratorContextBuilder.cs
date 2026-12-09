@@ -48,7 +48,7 @@ public static class GeneratorContextBuilder
         var outputBindings = DeviceOutputGroupBuilder.MergeOutputBindings(runtimePlans.SelectMany(plan => plan.OutputBindingPlan.Bindings));
         var unitVariable = DeviceOutputGroupBuilder.FindUnitVariable(payload.Variables, unitLabel);
         var unitAddresses = unitVariable?.SignalAddresses ?? new Dictionary<string, string>();
-        var deviceOutputGroups = DeviceOutputGroupBuilder.BuildDeviceOutputGroups(outputBindings, payload.Variables, payload.DeviceTypes, unitAddresses);
+        var deviceOutputGroups = DeviceOutputGroupBuilder.BuildDeviceOutputGroups(outputBindings, payload.Variables, payload.DeviceTypes, unitAddresses, BuildFlowVariablesById(resolvedFlows));
         var unitStepRange = StepAddressHelper.BuildUnitStepAddressRange(resolvedFlows);
         var macroFlows = resolvedFlows.Where(f => string.Equals(f.diagramType, "Macro", StringComparison.OrdinalIgnoreCase)).ToList();
         var macroStepFlows = resolvedFlows.Where(f => string.Equals(f.diagramType, "MacroStep", StringComparison.OrdinalIgnoreCase)).ToList();
@@ -104,6 +104,24 @@ public static class GeneratorContextBuilder
             deviceOutputGroups = deviceOutputGroups,
             warnings = Array.Empty<string>()
         };
+    }
+
+    /// <summary>
+    /// Flow id → struct Flow variable, so device templates can read it per FlowCommand. Output sources carry the
+    /// diagram id (falling back to the flow id), so both are keys.
+    /// </summary>
+    private static IDictionary<string, DeviceVariable> BuildFlowVariablesById(IEnumerable<ResolvedFlow> flows)
+    {
+        var map = new Dictionary<string, DeviceVariable>(StringComparer.OrdinalIgnoreCase);
+        foreach (var flow in flows)
+        {
+            if (flow.flowVariable is null) continue;
+            foreach (var key in new[] { flow.diagram?.Id, flow.id })
+            {
+                if (!string.IsNullOrWhiteSpace(key)) map.TryAdd(key, flow.flowVariable);
+            }
+        }
+        return map;
     }
 
     // -------------------------------------------------------------------------

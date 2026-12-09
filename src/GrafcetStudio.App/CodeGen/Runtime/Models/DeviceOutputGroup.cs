@@ -47,6 +47,13 @@ public class DeviceCommandOutput
 
     public IList<DeviceCommandFlowOutput> FlowCommands { get; init; } = new List<DeviceCommandFlowOutput>();
 
+    /// <summary>
+    /// <see cref="FlowCommands"/> grouped by source flow, for per-flow logic such as
+    /// <c>(T.1 | T.2) &amp; !T.Skip | (Q.1 | Q.2) &amp; !Q.Skip -&gt; OUT Y</c>. Bit-mode flows only:
+    /// numeric-step (CASE) flows are left out.
+    /// </summary>
+    public IList<DeviceCommandFlowGroup> FlowGroups { get; init; } = new List<DeviceCommandFlowGroup>();
+
     public int FlowCommandCount { get; init; }
 
     public int OriginCommandCount { get; init; }
@@ -81,6 +88,12 @@ public class DeviceCommandFlowOutput
     public string SourceExecuteBit { get; init; } = string.Empty;
 
     public string SourceDoneBit { get; init; } = string.Empty;
+
+    /// <summary>
+    /// The source flow's struct Flow variable, as in unitAuto.hbs. Device templates:
+    /// <c>{{#each FlowCommands}}{{flowVariable.signalAddresses.Skip}}{{/each}}</c>. Null when the flow has none.
+    /// </summary>
+    public GrafcetStudio.Domain.Models.DeviceVariable? flowVariable { get; init; }
 
     /// <summary>
     /// True when the source step belongs to a numeric-step flow. Its SourceExecuteBit is then
@@ -143,6 +156,40 @@ public class DeviceCommandFlowOutput
 
     /// <summary>True when this step assigns a value. Templates: <c>{{#if IsValueCommand}}</c>.</summary>
     public bool IsValueCommand => !string.IsNullOrWhiteSpace(ValueAddress);
+}
+
+/// <summary>One source flow of a device command: its steps that drive the command, and its struct Flow variable.</summary>
+public class DeviceCommandFlowGroup
+{
+    public string Id { get; init; } = string.Empty;
+
+    public string Name { get; init; } = string.Empty;
+
+    public string FlowType { get; init; } = string.Empty;
+
+    public bool IsOrigin { get; init; }
+
+    public bool IsAuto { get; init; }
+
+    public string modeFlagAddress { get; init; } = string.Empty;
+
+    /// <summary>The flow's struct Flow variable: <c>{{flowVariable.signalAddresses.Skip}}</c>. Null when the flow has none.</summary>
+    public GrafcetStudio.Domain.Models.DeviceVariable? flowVariable { get; init; }
+
+    /// <summary>This flow's entries of <see cref="DeviceCommandOutput.FlowCommands"/>.</summary>
+    public IList<DeviceCommandFlowOutput> Steps { get; init; } = new List<DeviceCommandFlowOutput>();
+
+    /// <summary>
+    /// The steps' execute bits ORed, ready for a "->" expression line: <c>MR100</c>, or <c>(MR100 | MR102)</c>
+    /// for more than one step.
+    /// </summary>
+    public string StepCondition { get; init; } = string.Empty;
+
+    public int Index { get; init; }
+
+    public bool IsFirst { get; init; }
+
+    public bool IsLast { get; init; }
 }
 
 public static class DeviceValueFormat
