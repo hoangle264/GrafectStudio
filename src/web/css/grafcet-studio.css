@@ -1129,6 +1129,7 @@ textarea.prop-input{resize:vertical;min-height:70px;height:auto;padding:6px 8px;
 .ws-flow-members b{font-family:var(--font-mono);font-weight:600;color:var(--amber);}
 .ws-flow-members .btn{height:auto;}
 .ws-flow-members-note{color:var(--text3);}
+.ws-struct-sheet{flex-basis:100%;display:flex;align-items:baseline;gap:6px;line-height:1.5;cursor:pointer;}
 .ws-issues{padding:8px 20px;font-size:var(--fs-xs);}
 .ws-issues-title{color:var(--red);margin-bottom:6px;}
 .ws-issues ul{margin:0;padding-left:18px;color:var(--text);font-family:var(--font-mono);line-height:1.6;}

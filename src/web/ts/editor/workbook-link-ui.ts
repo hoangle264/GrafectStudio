@@ -6,7 +6,7 @@
 // On load it compares the file and the project with the last sync (content hashes) and says which side moved.
 
 interface WbFileMessage {
-  action: 'status' | 'changed' | 'backup' | 'error' | 'flowStepMembers' | 'flowsAdded';
+  action: 'status' | 'changed' | 'backup' | 'error' | 'flowStepMembers' | 'flowsAdded' | 'structSheetsAdded';
   requestId: string;
   path: string;
   exists: boolean;
@@ -139,6 +139,9 @@ function receiveVariableWorkbookFile(message: WbFileMessage): void {
       return;
     case 'flowsAdded':
       wsOnFlowsAdded(message);
+      return;
+    case 'structSheetsAdded':
+      wsOnStructSheetsAdded(message);
       return;
     case 'error':
       if (wsState && wsState.adding && message.requestId === wsState.adding) {
