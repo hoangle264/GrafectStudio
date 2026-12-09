@@ -1,6 +1,7 @@
 # Flow Relations v2: nhóm OR, bỏ Skip, giao diện kiểu node
 
-Trạng thái: **đã chốt thiết kế (2026-12-08). Giai đoạn 1 (dữ liệu và kiểm tra) và giai đoạn 2 (UI dạng nút) đã code 2026-12-08**; giai đoạn 3 (Wait) chưa làm. Tài liệu này dùng để giao việc (Claude Code trên VS Code).
+Trạng thái: **đã chốt thiết kế (2026-12-08). Giai đoạn 1 (dữ liệu và kiểm tra) và giai đoạn 2 (UI dạng nút) đã code 2026-12-08**; giai đoạn 3 (Wait theo step) đã code 2026-12-09. Tài liệu này dùng để giao việc (Claude Code trên VS Code).
+Giai đoạn 3, chỗ cần biết: check 17/18 cần step của diagram nên chạy trong app (`stepFindings`), không chạy khi đọc Excel ở host; step lấy từ diagram đã lưu, chưa lưu thì chưa thấy; form thêm điều kiện ẩn Case khi Var = Wait.
 Giai đoạn 2, chỗ cần biết: UI cũ (`frSetsHtml`, khối và thẻ cũ) đã bỏ; sửa một điều kiện nằm trên dòng có nhiều Target thì tách dòng (`editCondition`), các flow khác giữ nguyên; panel phải chỉ là nơi sửa, Case chỉ chọn ở nút cạnh tiêu đề. Giai đoạn 1: form thêm điều kiện có ô OrGroup; example trong `FlowRelationsReaderTests` đổi 6 dòng Skip thành Interlock (giữ số dòng cho các test khác).
 Bổ sung cho [DESIGN_FLOW_RELATIONS.md](DESIGN_FLOW_RELATIONS.md). Chỗ nào hai file khác nhau thì theo file này.
 Demo: `docs/flow-relations-v2/demo.html` (tĩnh, 4 trạng thái) và các ảnh `docs/flow-relations-v2/*.png`. Bản bấm thử được: artifact "Demo Flow Relations: node và gọn", bảng vẽ "B v2 · after review".
@@ -12,7 +13,7 @@ Demo: `docs/flow-relations-v2/demo.html` (tĩnh, 4 trạng thái) và các ảnh
 | 1 | Thêm cột **`OrGroup`** (tuỳ chọn) ở cuối sheet Relations | Viết được `(a OR b) AND (c OR d) AND (e OR f)` mà không cần tạo Case giả |
 | 2 | **Bỏ `Skip`** khỏi thiết kế | Người dùng không dùng; giảm rối giao diện |
 | 3 | Giao diện 1 flow chuyển sang **kiểu node** (cổng OR, panel chi tiết bên phải, ô LOGIC ở đáy) | Bản 3 cột thẻ chiếm nhiều chỗ, khó thấy logic nhóm |
-| 4 | (Làm sau) **`Wait1`…`Wait5`**: điểm chờ giữa quy trình | Flow B chạy tới một bước thì chờ mốc của flow A (ví dụ A để hàng xong) |
+| 4 | (Giai đoạn 3) **Điểm chờ theo step** (`Var = Wait` + cột `Step`) | Flow B chạy tới một bước thì chờ flow A xong một bước (ví dụ A để hàng xong) |
 
 Không đổi: Relations **chỉ để thiết kế, không sinh code**; app đọc thẳng từ Excel; luật Case hiện có.
 
@@ -55,7 +56,7 @@ Ví dụ: `T3.Start = (VC.Done OR HMI_Bypass_VC) AND (T1.Done OR T2.Done) AND X_
 
 ### 2.2 Bỏ Skip
 
-- `Var` chỉ còn nhận `Start`, `Interlock` (sau này thêm `Wait1`…`Wait5`). Dòng có `Var = Skip` thì báo **lỗi** theo check 2 hiện có, với câu: `Var "Skip" must be Start or Interlock.` Không được lặng lẽ bỏ qua.
+- `Var` chỉ còn nhận `Start`, `Interlock` (giai đoạn 3 thêm `Wait`, xem mục 5). Dòng có `Var = Skip` thì báo **lỗi** theo check 2 hiện có, với câu: `Var "Skip" must be Start or Interlock.` Không được lặng lẽ bỏ qua.
 - Bỏ check 11 ("flow có Skip phải bật mốc").
 - Struct Flow mặc định (`FlowRelationsFormat.DefaultFlowSignals`, `FlowRelationsWriter.DefaultFlowStruct`) bỏ member `Skip`. File cũ đã có member `Skip` thì **không xoá, không báo lỗi**: member đó chỉ là một signal thường.
 - Cập nhật `docs/DESIGN_FLOW_STRUCT.md` (bảng có Skip) và phần Skip trong `DESIGN_FLOW_RELATIONS.md`.
@@ -89,7 +90,7 @@ Thêm test vào `FlowRelationsReaderTests.cs`: đọc cột OrGroup (có và kh�
 
 ## 4. Giao diện (xem ảnh trong `docs/flow-relations-v2/`)
 
-Giữ: chọn flow ở sidebar, màu theo Var (Start xanh lá, Interlock cam, Wait hồng sau này), dây cong, cột "Needs T3", trang Whole machine, nhóm khu vực, sửa/ghi Excel, giao diện **tiếng Anh**.
+Giữ: chọn flow ở sidebar, màu theo Var (Start xanh lá, Interlock cam, Wait tím ở giai đoạn 3), dây cong, cột "Needs T3", trang Whole machine, nhóm khu vực, sửa/ghi Excel, giao diện **tiếng Anh**.
 
 Bố cục 1 flow, từ trái sang phải:
 
@@ -117,13 +118,42 @@ Code liên quan: `src/web/ts/editor/flow-relations-ui.ts` (`frInputsHtml`, `frGr
 
 Lưu ý nhánh `claude/project-thread-408fv5`: có các sửa UI ngày 06/12 (findings lên đầu, nút thêm trong thẻ…) **chưa merge**. Bản v2 thay phần lớn bố cục đó, nên làm v2 **từ `main`** và chỉ lấy lại phần nào còn dùng được (ví dụ dọn CSS trùng, bỏ chữ 10px cứng).
 
-## 5. Wait trong quy trình (giai đoạn 3, chưa làm)
+## 5. Wait trong quy trình (giai đoạn 3, chốt và code 2026-12-09)
 
-- Struct Flow thêm `Wait1`…`Wait5` (Input), **thêm vào cuối struct** để địa chỉ các member cũ không dịch. Phải kiểm tra lại cách đánh địa chỉ ở chế độ word (DESIGN_FLOW_STRUCT.md) trước khi làm.
-- Relations: `Var = Wait1` nghĩa là `T3.Wait1 = T2.M2` (dùng được OrGroup).
-- Diagram T3 chỉ đọc `T3.Wait1` ở transition của bước chờ, không đọc thẳng `T2.M2`. Diagram T2 chỉ bật mốc của chính nó.
-- Kiểm tra: không bước nào bật mốc nguồn → lỗi; không bước nào đọc Wait → cảnh báo. Vòng chờ qua Wait (bắt tay A↔B) ban đầu chỉ cảnh báo, vì app chưa biết thứ tự bước trong diagram.
-- Giao diện: dải WAIT màu hồng dưới INTERLOCK, mỗi chân Wait có chú thích (xem bảng vẽ "B · Điểm chờ" trong artifact).
+Bảng vẽ: "C · Điểm chờ theo step" trong artifact demo. Ví dụ: T3 ở step 2 "Chờ hàng" chờ T2 xong step 2 "Để hàng lên bàn".
+
+Người dùng chốt:
+- **Không thêm `Wait1`…`Wait5` vào struct Flow**, nguồn không cần bật mốc (`M2`). Điểm chờ trỏ thẳng vào step của diagram, nên struct Flow và cách đánh địa chỉ chế độ Word không đổi.
+- **Cách ghi Excel A**: thêm cột I `Step` (tuỳ chọn) ở sheet Relations. `Var = Wait` (thêm vào danh sách Var), cột Step = số step **của flow chờ** (Target). Dòng ví dụ: `T2 | S2.Done | ON | T3 | Wait | (OrGroup) | 2`.
+- **Nguồn là "đã xong step"**: Signal `S<n>.Done` = flow nguồn đã xong step n. Excel luôn ghi theo số step, giống nhau ở mọi chế độ; app tự đổi ra địa chỉ để hiện:
+  - Word: `<Flow>.CompleteWord.(n−1)` (theo DESIGN_FLOW_STRUCT.md, có tính label đã gán).
+  - Numeric: `<Flow>.StepNo > <giá trị thanh ghi của step n>` (ví dụ `> 20`), kèm **cảnh báo**: sai khi flow quay vòng.
+- **Màu tím** (`#a78bfa`, màu cũ của Skip).
+- Diagram của một flow: cột Diagram ở sheet Flows, trống thì diagram trùng tên FlowCode. Mỗi diagram chỉ chứa một flow.
+
+Quy tắc dữ liệu:
+- `Var = Wait` mà Step trống hoặc không phải số nguyên dương → lỗi. Step có giá trị ở dòng Var khác Wait → lỗi.
+- Một điểm chờ = (Target, Step). Các dòng cùng điểm chờ AND với nhau, dùng được OrGroup như Start (nhóm tính trong từng điểm chờ).
+- Logic: `T3.Wait[S2] = T2.S2.Done`. In words: "T3 at step 2 (Chờ hàng) goes on only when T2 (Lắp ráp) has finished step 2 (Để hàng lên bàn)."
+
+Kiểm tra (mới). 16 và 19 chạy ở host (C#, đọc Excel); 17 và 18 cần diagram nên chạy trong app (`stepFindings` ở flow-relations.ts) và được gộp vào danh sách lỗi khi nhận kết quả từ host:
+- **16** (lỗi): `Var = Wait` mà Step trống / không phải số nguyên dương (dòng bị bỏ); Step có giá trị ở dòng không phải Wait; `S<n>.Done` ở dòng Start / Interlock.
+- **17**: diagram nguồn không có step n của `S<n>.Done`, hoặc diagram của Target không có step ghi ở cột Step → lỗi. Flow không có diagram (không kiểm được step) → cảnh báo, mỗi flow một lần, ở sheet Flows.
+- **18** (cảnh báo): `S<n>.Done` của flow chế độ Numeric (quay vòng thì sai).
+- **19** (cảnh báo): các flow chờ nhau qua Wait (T3 chờ T2, T2 chờ T3); chưa báo lỗi vì app chưa biết thứ tự thời gian của các step. Wait không ảnh hưởng check 6 (flow có chạy được không).
+- Check 14 / 15 (OrGroup) tính trong từng điểm chờ; thông báo ghi `T3.Wait[S2]`.
+
+Giao diện:
+- Cột "T3 NEEDS": mỗi điểm chờ một dải WAIT tím dưới INTERLOCK, nhãn `WAIT · S2 Chờ hàng`, có "+ condition".
+- Khối flow: thêm phần "ĐIỂM CHỜ" dưới Start / Interlock, mỗi điểm chờ một chân `S2 Chờ hàng`.
+- Panel phải: Var Wait thì form có ô Step (chọn từ các step của diagram Target); Signal của nguồn là flow thì có thêm các `S<n>.Done` lấy từ diagram nguồn; hiện địa chỉ đã đổi.
+- LOGIC: thêm dòng `T3.Wait[S2] = ...`.
+
+Tự quyết, cần xem lại khi code:
+- Wait **bỏ qua Case** như Interlock (điểm chờ giống nhau ở mọi Case).
+- `S<n>.Done` chỉ dùng cho Var Wait; Start / Interlock vẫn dùng signal của struct Flow.
+- ~~Flow chế độ Bool: cảnh báo.~~ Khi code thấy chế độ Bool có sẵn bit "đã xong" của từng step (cặp MR exec/done), nên `S<n>.Done` dùng bit đó, không cảnh báo.
+- Địa chỉ hiện trong app tính như phần sinh code (`resolveStepAddress`, platform để trống như canvas): Word `F.CompleteWord.1` (hoặc label đã gán cho member), Numeric `F.StepNo > 20`. Step lấy từ diagram đã lưu.
 
 ## 6. Thứ tự làm
 

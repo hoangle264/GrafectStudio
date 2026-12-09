@@ -15,6 +15,8 @@ namespace GrafcetStudioFlowRelations {
   export interface FlowRelation {
     case: string; source: string; external: boolean; signal: string; on: boolean;
     targets: string[]; var: string; comment: string; row: number; orGroup: string;
+    /** Var Wait: the step of each target that waits there (v2 doc, section 5); 0 on other rows. */
+    step?: number;
   }
   export interface FlowCase { name: string; when: string; required: string; row: number; }
   export interface FlowSignalInfo { name: string; varType: string; comment: string; }
@@ -52,8 +54,18 @@ namespace GrafcetStudioFlowRelations {
 
   // ---- View of one flow ------------------------------------------------------------------------------
 
-  export type Var = 'Start' | 'Interlock';
-  export const VARS: Var[] = ['Start', 'Interlock'];
+  export type Var = 'Start' | 'Interlock' | 'Wait';
+  export const VARS: Var[] = ['Start', 'Interlock', 'Wait'];
+
+  /** Step n of "S<n>.Done" (the source flow has finished step n of its diagram); 0 for any other signal. */
+  export function stepOfSignal(signal: string): number {
+    const match = /^\s*S(\d{1,4})\.Done\s*$/i.exec(String(signal || ''));
+    return match ? Number(match[1]) : 0;
+  }
+
+  export function stepDoneSignal(step: number): string {
+    return 'S' + step + '.Done';
+  }
 
   /** One condition on the flow, from one Relations row. */
   export interface Condition {
@@ -66,6 +78,8 @@ namespace GrafcetStudioFlowRelations {
     comment: string;
     /** OrGroup as written on the row ('' when it stands alone). */
     orGroup: string;
+    /** Var Wait: the step of the flow that waits there; 0 otherwise. */
+    step: number;
     /** "VC is done", "Auto_LanDau is ON"... */
     phrase: string;
     /** What the signal means: struct Flow signal comment or the external variable's comment. */
@@ -78,11 +92,15 @@ namespace GrafcetStudioFlowRelations {
   /** Conditions of one case: its sets AND together; the cases of the same Var OR together. */
   export interface CaseGroup { case: string; normal: boolean; sets: OrSet[]; }
 
+  /** A wait point: the flow stops at this step of its diagram until every set holds (Case is ignored). */
+  export interface WaitPoint { step: number; sets: OrSet[]; }
+
   /** A flow that waits on this one, with the signals of this flow it uses. */
   export interface Follower {
     code: string;
     name: string;
-    links: Array<{ signal: string; on: boolean; var: Var; case: string; normal: boolean; row: number; phrase: string }>;
+    /** step: the follower's wait point when var is Wait (0 otherwise). */
+    links: Array<{ signal: string; on: boolean; var: Var; case: string; normal: boolean; row: number; phrase: string; step: number }>;
   }
 
   export interface FlowView {
@@ -90,6 +108,8 @@ namespace GrafcetStudioFlowRelations {
     start: CaseGroup[];
     /** The sets AND together, whatever case the rows name. */
     interlock: OrSet[];
+    /** Wait points by step number. */
+    waits: WaitPoint[];
     followers: Follower[];
     /** Signals of this flow other flows use, in struct Flow order (drawn as output pins). */
     outputs: string[];
@@ -113,6 +133,8 @@ namespace GrafcetStudioFlowRelations {
   export function predicate(external: boolean, signal: string, on: boolean, count: number): string {
     if (external) return 'is ' + (on ? 'ON' : 'OFF');
     const many = count > 1;
+    const step = stepOfSignal(signal);
+    if (step) return many ? (on ? 'have all finished step ' : 'none has finished step ') + step : (on ? 'has finished step ' : 'has not finished step ') + step;
     if (same(signal, 'Done')) return many ? (on ? 'are all done' : 'none is done') : (on ? 'is done' : 'is not done');
     if (same(signal, 'Busy')) return many ? (on ? 'are all running' : 'none is running') : (on ? 'is running' : 'is not running');
     return many ? (on ? 'have all reached ' : 'none has reached ') + signal : (on ? 'has reached ' : 'has not reached ') + signal;
@@ -173,7 +195,7 @@ namespace GrafcetStudioFlowRelations {
   export function mergeFollowers(followers: Follower[]): FollowerGroup[] {
     const result: Array<FollowerGroup & { key: string }> = [];
     followers.forEach(function(f) {
-      const key = f.links.map(l => [l.var, l.signal.toLowerCase(), l.on, l.case.toLowerCase()].join('|')).join(';');
+      const key = f.links.map(l => [l.var, l.signal.toLowerCase(), l.on, l.case.toLowerCase(), l.step].join('|')).join(';');
       const group = result.find(g => g.key === key);
       if (group) {
         group.codes.push(f.code); group.names.push(f.name);
@@ -203,6 +225,7 @@ namespace GrafcetStudioFlowRelations {
       row: relation.row,
       comment: relation.comment,
       orGroup: String(relation.orGroup || '').trim(),
+      step: relation.var === 'Wait' ? Number(relation.step) || 0 : 0,
       phrase: phrase(model, relation.source, relation.external, relation.signal, relation.on),
       signalComment: signalComment(model, relation)
     };
@@ -231,6 +254,17 @@ namespace GrafcetStudioFlowRelations {
     return result.filter(g => g.normal).concat(result.filter(g => !g.normal));
   }
 
+  function waitPoints(model: Model, relations: FlowRelation[]): WaitPoint[] {
+    const result: Array<{ step: number; conditions: Condition[] }> = [];
+    relations.forEach(function(relation) {
+      const step = Number(relation.step) || 0;
+      let entry = result.find(w => w.step === step);
+      if (!entry) { entry = { step, conditions: [] }; result.push(entry); }
+      entry.conditions.push(condition(model, relation));
+    });
+    return result.sort((a, b) => a.step - b.step).map(w => ({ step: w.step, sets: orSets(w.conditions) }));
+  }
+
   export function flowView(model: Model, code: string): FlowView | null {
     const flow = findFlow(model, code);
     if (!flow) return null;
@@ -250,7 +284,8 @@ namespace GrafcetStudioFlowRelations {
           follower.links.push({
             signal: relation.signal, on: relation.on, var: relation.var as Var, case: relation.case,
             normal: same(relation.case, model.normalCase), row: relation.row,
-            phrase: phrase(model, flow.code, false, relation.signal, relation.on)
+            phrase: phrase(model, flow.code, false, relation.signal, relation.on),
+            step: relation.var === 'Wait' ? Number(relation.step) || 0 : 0
           });
         });
       });
@@ -265,6 +300,7 @@ namespace GrafcetStudioFlowRelations {
       flow,
       start: groups(model, into('Start')),
       interlock: orSets(into('Interlock').map(r => condition(model, r))),
+      waits: waitPoints(model, into('Wait')),
       followers,
       outputs
     };
@@ -317,8 +353,11 @@ namespace GrafcetStudioFlowRelations {
     if (view.interlock.length) {
       lines.push('It may only run while ' + setsWords(model, view.interlock) + '.');
     }
+    view.waits.forEach(function(w) {
+      lines.push('At step ' + w.step + ' it waits until ' + setsWords(model, w.sets) + '.');
+    });
     mergeFollowers(view.followers).forEach(function(group) {
-      const needs = group.links.map(l => l.var + (l.normal ? '' : ' (case ' + l.case + ')') + ': ' + l.phrase);
+      const needs = group.links.map(l => (l.var === 'Wait' ? 'Wait at step ' + l.step : l.var + (l.normal ? '' : ' (case ' + l.case + ')')) + ': ' + l.phrase);
       const who = group.codes.length === 1 ? flowLabel(model, group.codes[0]) + ' depends' : joinAnd(group.codes) + ' depend';
       lines.push(who + ' on it. ' + needs.join('; ') + '.');
     });
@@ -349,7 +388,13 @@ namespace GrafcetStudioFlowRelations {
     const lines: string[] = [];
     if (view.start.length) lines.push(code + '.Start = ' + orOfGroups(view.start));
     if (view.interlock.length) lines.push(code + '.Interlock = ' + andOfSets(view.interlock));
+    view.waits.forEach(w => lines.push(code + '.' + waitName(w.step) + ' = ' + andOfSets(w.sets)));
     return lines;
+  }
+
+  /** A wait point as the logic line names it: Wait[S2]. */
+  export function waitName(step: number): string {
+    return 'Wait[S' + step + ']';
   }
 
   // ---- Diagrams and findings -------------------------------------------------------------------------
@@ -363,6 +408,71 @@ namespace GrafcetStudioFlowRelations {
       const wanted = flow.diagram || flow.code;
       const matches = (diagrams || []).filter(d => d && same(d.name, wanted));
       result[flow.code] = matches.find(d => same(String(d.diagramType || ''), 'Macro')) || matches[0] || null;
+    });
+    return result;
+  }
+
+  /** One step of a flow's diagram: its number, label, register value (Numeric) and "has finished" address. */
+  export interface StepInfo { number: number; label: string; value: number; done: string; }
+
+  /** The steps of the diagram a flow is drawn in. mode: 'bool' | 'word' | 'numeric'; register: the step register (Numeric). */
+  export interface FlowSteps { diagram: string; mode: string; steps: StepInfo[]; register: string; }
+
+  /** Address that means "the flow has finished step n": the done bit, or in Numeric mode the register past the step's value. */
+  export function stepDoneAddress(info: FlowSteps | null | undefined, n: number): string {
+    const step = info ? info.steps.find(s => s.number === n) : undefined;
+    if (!info || !step) return '';
+    if (String(info.mode).toLowerCase() === 'numeric') return info.register ? info.register + ' > ' + step.value : '';
+    return step.done;
+  }
+
+  function issue(sheet: string, row: number, severity: Severity, check: number, message: string, flows: string[]): Issue {
+    const unique = flows.filter((f, i, all) => all.findIndex(o => same(o, f)) === i);
+    return { sheet, row, severity, check, message, flows: unique, blocking: false, text: (row > 0 ? sheet + ' row ' + row + ': ' : sheet + ': ') + message };
+  }
+
+  /**
+   * Checks 17 and 18 (v2 doc, section 5), which need the diagrams: the step of each wait point and of each
+   * S<n>.Done must be in the flow's diagram (17, error; a flow without a diagram: 17, warning, once per flow);
+   * S<n>.Done of a Numeric flow can only be read as "register past the step's value" (18, warning).
+   * steps: by flow code, null when the flow has no diagram.
+   */
+  export function stepFindings(model: Model, steps: Record<string, FlowSteps | null>): Issue[] {
+    const result: Issue[] = [];
+    const lookup = (code: string): FlowSteps | null => {
+      const key = Object.keys(steps || {}).find(k => same(k, code));
+      return key === undefined ? null : steps[key];
+    };
+    const noDiagram = new Set<string>();
+    const has = function(code: string, n: number, row: number, what: string, flows: string[]): FlowSteps | null {
+      const info = lookup(code);
+      const flow = findFlow(model, code);
+      if (!info) {
+        if (flow && !noDiagram.has(code.toLowerCase())) {
+          noDiagram.add(code.toLowerCase());
+          result.push(issue('Flows', flow.row, 'warning', 17,
+            'Flow ' + code + ' has no diagram named "' + (flow.diagram || flow.code) + '", so the steps its wait points use cannot be checked.', [code]));
+        }
+        return null;
+      }
+      if (!info.steps.some(s => s.number === n)) {
+        result.push(issue('Relations', row, 'error', 17, what + ': diagram "' + info.diagram + '" has no step ' + n + '.', flows));
+        return null;
+      }
+      return info;
+    };
+    model.relations.filter(r => r.var === 'Wait').forEach(function(r) {
+      const step = Number(r.step) || 0;
+      r.targets.forEach(t => { if (step) has(t, step, r.row, 'Wait of ' + t + ' at step ' + step, [t]); });
+      const n = r.external ? 0 : stepOfSignal(r.signal);
+      if (!n) return;
+      const info = has(r.source, n, r.row, r.source + '.' + stepDoneSignal(n), r.targets.concat([r.source]));
+      if (info && String(info.mode).toLowerCase() === 'numeric') {
+        const value = (info.steps.find(s => s.number === n) as StepInfo).value;
+        result.push(issue('Relations', r.row, 'warning', 18,
+          r.source + ' runs in Numeric step mode: "has finished step ' + n + '" is read as ' + (info.register || r.source + '.StepNo') + ' > ' + value
+          + ', which is wrong once ' + r.source + ' goes back to an earlier step.', r.targets.concat([r.source])));
+      }
     });
     return result;
   }
@@ -404,7 +514,7 @@ namespace GrafcetStudioFlowRelations {
         const v = r.var as Var;
         if (edge.vars.indexOf(v) < 0) edge.vars.push(v);
         edge.rows.push(r.row);
-        edge.lines.push(v + (same(r.case, model.normalCase) ? '' : ' (case ' + r.case + ')') + ': ' + phrase(model, codes[s], false, r.signal, r.on));
+        edge.lines.push((v === 'Wait' ? 'Wait at step ' + (Number(r.step) || 0) : v + (same(r.case, model.normalCase) ? '' : ' (case ' + r.case + ')')) + ': ' + phrase(model, codes[s], false, r.signal, r.on));
       });
     });
     edges.forEach(e => e.vars.sort((a, b) => VARS.indexOf(a) - VARS.indexOf(b)));
@@ -589,7 +699,7 @@ namespace GrafcetStudioFlowRelations {
   // ---- Editing the sheets in the app ------------------------------------------------------------------
   // Each edit returns new Sheets; the host checks them (CHECK_FLOW_RELATIONS) and writes them (SAVE_FLOW_RELATIONS).
   // Column order: Flows FlowCode, Name, Task, Comment, Diagram, Group; Relations Case, Source, Signal, OnOff, Targets,
-  // Var, Comment, OrGroup; Cases Case, When, Required.
+  // Var, Comment, OrGroup, Step; Cases Case, When, Required.
 
   export const EXTERNAL = 'External';
 
@@ -689,20 +799,20 @@ namespace GrafcetStudioFlowRelations {
     return result;
   }
 
-  /** orGroup: '' (or left out) = the row stands alone, ANDed with the rest. */
+  /** orGroup: '' (or left out) = the row stands alone, ANDed with the rest. step: Var Wait only. */
   export interface RelationFields {
-    case: string; source: string; signal: string; on: boolean; targets: string[]; var: Var; comment: string; orGroup?: string;
+    case: string; source: string; signal: string; on: boolean; targets: string[]; var: Var; comment: string; orGroup?: string; step?: number;
   }
 
   /** Adds a Relations row (a blank Case for the normal case) and the case to Cases when it is new. */
   export function addRelation(sheets: Sheets, fields: RelationFields, normalCase: string): Sheets {
     const caseName = String(fields.case || '').trim();
-    const result = same(caseName, normalCase) || !caseName ? copy(sheets) : addCase(sheets, caseName, '', '', normalCase);
+    const result = same(caseName, normalCase) || !caseName || fields.var === 'Wait' ? copy(sheets) : addCase(sheets, caseName, '', '', normalCase);
     const targets = fields.targets.filter((t, i, all) => t && all.findIndex(o => same(o, t)) === i);
     result.relations.push({
       row: nextRow(result.relations), orig: 0,
-      cells: [same(caseName, normalCase) ? '' : caseName, fields.source, fields.signal, fields.on ? 'ON' : 'OFF', targets.join(','), fields.var,
-        String(fields.comment || '').trim(), String(fields.orGroup || '').trim()]
+      cells: [same(caseName, normalCase) || fields.var === 'Wait' ? '' : caseName, fields.source, fields.signal, fields.on ? 'ON' : 'OFF', targets.join(','), fields.var,
+        String(fields.comment || '').trim(), String(fields.orGroup || '').trim(), fields.var === 'Wait' && fields.step ? String(fields.step) : '']
     });
     return result;
   }
@@ -713,7 +823,7 @@ namespace GrafcetStudioFlowRelations {
   }
 
   /** What can be changed on one condition; a field left out keeps its value. */
-  export interface ConditionFields { source?: string; signal?: string; on?: boolean; orGroup?: string; comment?: string; }
+  export interface ConditionFields { source?: string; signal?: string; on?: boolean; orGroup?: string; comment?: string; step?: number; }
 
   /**
    * Changes one condition of one flow: Relations row `row` as seen from `target`. A row that also applies to other
@@ -730,7 +840,7 @@ namespace GrafcetStudioFlowRelations {
       || (isExternal(fields.source) && isExternal(cell(old, 1))) ? cell(old, 1) : String(fields.source).trim();
     const pick = (value: string | undefined, index: number) => value === undefined ? cell(old, index) : String(value).trim();
     const cells = (targets: string) => [cell(old, 0), source, pick(fields.signal, 2), on === onNow ? cell(old, 3) : (on ? 'ON' : 'OFF'),
-      targets, cell(old, 5), pick(fields.comment, 6), pick(fields.orGroup, 7)];
+      targets, cell(old, 5), pick(fields.comment, 6), pick(fields.orGroup, 7), fields.step === undefined ? cell(old, 8) : String(fields.step || '')];
     const others = splitTargets(cell(old, 4)).filter(t => !same(t, target));
     if (!others.length) {
       old.cells = cells(cell(old, 4));
@@ -790,6 +900,11 @@ namespace GrafcetStudioFlowRelations {
     mergeFollowers(followers: Follower[]): FollowerGroup[];
     describe(model: Model, view: FlowView): string[];
     logic(view: FlowView): string[];
+    waitName(step: number): string;
+    stepOfSignal(signal: string): number;
+    stepDoneSignal(step: number): string;
+    stepDoneAddress(info: FlowSteps | null | undefined, n: number): string;
+    stepFindings(model: Model, steps: Record<string, FlowSteps | null>): Issue[];
     matchDiagrams(model: Model, diagrams: DiagramRef[]): Record<string, DiagramRef | null>;
     issuesFor(issues: Issue[], code: string): Issue[];
     counts(issues: Issue[]): Counts;
@@ -817,7 +932,8 @@ namespace GrafcetStudioFlowRelations {
   }
 
   export const api: FlowRelationsApi = {
-    findFlow, flowView, orSets, phrase, predicate, mergeConditions, clause, mergeFollowers, describe, logic, matchDiagrams, issuesFor, counts, caseUsage,
+    findFlow, flowView, orSets, phrase, predicate, mergeConditions, clause, mergeFollowers, describe, logic, waitName, stepOfSignal, stepDoneSignal,
+    stepDoneAddress, stepFindings, matchDiagrams, issuesFor, counts, caseUsage,
     emptySheets, codeFromName, addFlows, diagramsToAdd, updateFlow, removeFlow, addRelation, removeTargets, editCondition, setOrGroup, isExternal, addCase, removeCase,
     renameGroup, setGroups, groupOf, groupList, groupLinks, mergeGroupLinks, overview
   };

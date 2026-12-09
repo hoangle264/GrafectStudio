@@ -166,7 +166,7 @@ public class FlowRelationsReaderTests
         Assert.Equal("G4", relations[1].GetProperty("orGroup").GetString());
         Assert.True(root.GetProperty("issues").GetArrayLength() > 0);
         Assert.Equal("warning", root.GetProperty("issues")[0].GetProperty("severity").GetString());
-        Assert.Equal(8, root.GetProperty("sheets").GetProperty("relations")[0].GetProperty("cells").GetArrayLength());
+        Assert.Equal(9, root.GetProperty("sheets").GetProperty("relations")[0].GetProperty("cells").GetArrayLength());
     }
 
     [Fact]
@@ -301,10 +301,80 @@ public class FlowRelationsReaderTests
     public void Check2_SkipIsNoLongerAVar()
     {
         var result = Read(wb => SetRelation(wb, 13, 6, "Skip"));
-        var issue = AssertIssue(result, "error", 2, "Relations", 13, "Var \"Skip\" must be Start or Interlock.");
+        var issue = AssertIssue(result, "error", 2, "Relations", 13, "Var \"Skip\" must be Start, Interlock or Wait.");
         Assert.Equal(new[] { "T1" }, issue.Flows);
         Assert.DoesNotContain(result.Model!.Relations, r => r.Row == 13);
         Assert.DoesNotContain(result.Issues, i => i.Check == 11);
+    }
+
+    // ---- Wait points (docs/DESIGN_FLOW_RELATIONS_V2.md, section 5) --------------------------------------------
+
+    /// <summary>Adds the OrGroup and Step headers (columns H, I) and appends Relations rows from row 19 on.</summary>
+    private static void WaitRows(XLWorkbook workbook, params string[][] rows)
+    {
+        var sheet = workbook.Worksheet("Relations");
+        sheet.Cell(1, 8).Value = "OrGroup";
+        sheet.Cell(1, 9).Value = "Step";
+        foreach (var row in rows) Append(sheet, row);
+    }
+
+    [Fact]
+    public void Wait_IsReadWithItsStep()
+    {
+        var result = Read(wb => WaitRows(wb,
+            new[] { "", "T2", "s2.done", "ON", "T3", "wait", "T2 put the part down", "", "2" },   // 19
+            new[] { "Lần đầu", "External", "X_CoSP_T3", "ON", "T3", "Wait", "", "", " 2 " })); // 20
+
+        Assert.True(result.Ok, List(result));
+        Assert.DoesNotContain(result.Issues, i => i.Severity != "note" && i.Sheet == "Relations" && i.Row >= 19);
+        var wait = result.Model!.Relations.Single(r => r.Row == 19);
+        Assert.Equal(("Wait", "S2.Done", 2), (wait.Var, wait.Signal, wait.Step));
+        Assert.Equal(2, result.Model.Relations.Single(r => r.Row == 20).Step);
+        Assert.Equal(0, result.Model.Relations.Single(r => r.Row == 2).Step);
+        Assert.Contains("\"step\":2", FlowRelationsMessage.Read("r1", "C:/x.xlsx", result));
+    }
+
+    [Fact]
+    public void Check16_WaitNeedsAStep_AndStepsAreOnlyForWait()
+    {
+        var result = Read(wb => WaitRows(wb,
+            new[] { "", "T2", "S2.Done", "ON", "T3", "Wait", "", "", "" },    // 19: no step
+            new[] { "", "T2", "S2.Done", "ON", "T3", "Wait", "", "", "x" },   // 20: not a step number
+            new[] { "", "T2", "Done", "ON", "T3", "Start", "", "", "2" },     // 21: a step on a Start row
+            new[] { "", "T2", "S2.Done", "ON", "T4", "Start", "", "", "" },   // 22: a step signal on a Start row
+            new[] { "", "T2", "M9", "ON", "T3", "Wait", "", "", "2" }));      // 23: unknown signal
+
+        AssertIssue(result, "error", 16, "Relations", 19, "Var Wait needs column Step: the step of T3 that waits");
+        AssertIssue(result, "error", 16, "Relations", 20, "Step \"x\" must be a step number");
+        AssertIssue(result, "error", 16, "Relations", 21, "Step \"2\" is only for Var Wait");
+        AssertIssue(result, "error", 16, "Relations", 22, "Signal S2.Done (\"T2 has finished step 2\") is only for Var Wait");
+        AssertIssue(result, "error", 5, "Relations", 23, "a step it has finished is S<n>.Done");
+        Assert.DoesNotContain(result.Model!.Relations, r => r.Row is 19 or 20);
+    }
+
+    [Fact]
+    public void Check14_OrGroupsAreCountedPerWaitPoint()
+    {
+        var result = Read(wb => WaitRows(wb,
+            new[] { "", "T2", "S2.Done", "ON", "T3", "Wait", "", "G1", "2" },   // 19
+            new[] { "", "T4", "S1.Done", "ON", "T3", "Wait", "", "G1", "2" },   // 20: ORed with 19 (same step)
+            new[] { "", "T1", "S3.Done", "ON", "T3", "Wait", "", "G1", "3" })); // 21: alone at step 3
+
+        AssertIssue(result, "warning", 14, "Relations", 21, "OrGroup \"G1\" has only one row (T3.Wait[S3])");
+        Assert.DoesNotContain(result.Issues, i => i.Check == 14 && i.Row is 19 or 20);
+    }
+
+    [Fact]
+    public void Check19_WaitPointsWaitingForEachOther()
+    {
+        var result = Read(wb => WaitRows(wb,
+            new[] { "", "T2", "S2.Done", "ON", "T3", "Wait", "", "", "2" },   // 19
+            new[] { "", "T3", "S1.Done", "ON", "T2", "Wait", "", "", "3" })); // 20
+
+        var issue = AssertIssue(result, "warning", 19, "Relations", 19, "Wait points wait for each other: T2 waits for T3 waits for T2");
+        Assert.Equal(new[] { "T2", "T3" }, issue.Flows);
+        // Wait points never decide whether a flow can start (check 6).
+        Assert.DoesNotContain(result.Issues, i => i.Check == 6);
     }
 
     // ---- OrGroup (docs/DESIGN_FLOW_RELATIONS_V2.md) -------------------------------------------------------
@@ -520,7 +590,7 @@ public class FlowRelationsWriterTests
         var sheets = result.Sheets!;
         Assert.Equal(5, sheets.Flows.Count);
         Assert.Equal((2, 2), (sheets.Relations[0].Row, sheets.Relations[0].Orig));
-        Assert.Equal(new[] { "", "VC", "Done", "ON", "T1,T2,T3,T4", "Start", "VC moved one step", "" }, sheets.Relations[0].Cells);
+        Assert.Equal(new[] { "", "VC", "Done", "ON", "T1,T2,T3,T4", "Start", "VC moved one step", "", "" }, sheets.Relations[0].Cells);
         Assert.Contains(result.Signals, s => s.Name == "Auto_LanDau" && s.Comment == "signal 0");
         Assert.Contains(result.Signals, s => s.Name == "CY_Push.Valve.CoilA");
         Assert.DoesNotContain(result.Signals, s => s.Name.StartsWith("VC."));
@@ -681,6 +751,22 @@ public class FlowRelationsWriterTests
         SaveAndRead(other, grouped);
         Assert.Equal("keep me", other.Worksheet("Flows").Cell(2, 6).GetString());
         Assert.Equal("", other.Worksheet("Flows").Cell(3, 6).GetString());
+    }
+
+    [Fact]
+    public void Apply_WritesStep_AddingItsHeaderWhenNeeded()
+    {
+        using var workbook = Example();   // its Relations sheet has neither OrGroup nor Step
+        var read = FlowRelationsReader.Read(workbook).Sheets!;
+        var waiting = read with
+        {
+            Relations = read.Relations.Append(new FlowSheetRow(19, 0, new[] { "", "T2", "S2.Done", "ON", "T3", "Wait", "", "", "2" })).ToList()
+        };
+
+        var result = SaveAndRead(workbook, waiting);
+        Assert.Equal("Step", workbook.Worksheet("Relations").Cell(1, 9).GetString());
+        Assert.Equal("", workbook.Worksheet("Relations").Cell(1, 8).GetString());
+        Assert.Equal(2, result.Model!.Relations.Single(r => r.Var == "Wait").Step);
     }
 
     [Fact]

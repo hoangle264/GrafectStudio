@@ -29,10 +29,14 @@ public sealed record FlowDefinition(string Code, string Name, string Task, strin
 /// <param name="Case">Case name; a blank cell is read as <see cref="FlowRelations.NormalCase"/>.</param>
 /// <param name="Source">A flow code, or <see cref="FlowRelationsFormat.ExternalSource"/> when <paramref name="External"/>.</param>
 /// <param name="Targets">Flow codes the row applies to; codes that are not flows are left out (and reported).</param>
-/// <param name="Var">"Start" or "Interlock".</param>
+/// <param name="Var">"Start", "Interlock" or "Wait".</param>
 /// <param name="OrGroup">
 /// OR group (docs/DESIGN_FLOW_RELATIONS_V2.md): rows with the same Target, Var, Case and OrGroup OR together, and
 /// the groups AND together. Empty = the row stands alone (ANDed with the rest). Compared ignoring case.
+/// </param>
+/// <param name="Step">
+/// Var Wait only (docs/DESIGN_FLOW_RELATIONS_V2.md, section 5): the step of each target that waits there; the rows of
+/// one (Target, Step) AND together, OR groups work as for Start. 0 on other rows.
 /// </param>
 public sealed record FlowRelation(
     string Case,
@@ -44,7 +48,8 @@ public sealed record FlowRelation(
     string Var,
     string Comment,
     int Row,
-    string OrGroup = "");
+    string OrGroup = "",
+    int Step = 0);
 
 public sealed record FlowCase(string Name, string When, string Required, int Row);
 
@@ -101,8 +106,8 @@ public static class FlowRelationsFormat
     /// <summary>Diagram and Group are optional: each is read when its header is there.</summary>
     public static readonly IReadOnlyList<string> FlowsHeaders = new[] { "FlowCode", "Name", "Task", "Comment", "Diagram", "Group" };
     public const int FlowsRequiredHeaders = 4;
-    /// <summary>OrGroup is optional: read when its header is there (files made before it still read).</summary>
-    public static readonly IReadOnlyList<string> RelationsHeaders = new[] { "Case", "Source", "Signal", "OnOff", "Targets", "Var", "Comment", "OrGroup" };
+    /// <summary>OrGroup and Step are optional: each is read when its header is there (files made before them still read).</summary>
+    public static readonly IReadOnlyList<string> RelationsHeaders = new[] { "Case", "Source", "Signal", "OnOff", "Targets", "Var", "Comment", "OrGroup", "Step" };
     public const int RelationsRequiredHeaders = 7;
     public static readonly IReadOnlyList<string> CasesHeaders = new[] { "Case", "When", "Required" };
 
@@ -138,7 +143,26 @@ public static class FlowRelationsFormat
             ? Array.Empty<string>()
             : StepMembers.Select(m => m.Name).Where(name => !declaredSignals.Contains(name, StringComparer.OrdinalIgnoreCase)).ToList();
 
-    public static readonly IReadOnlyList<string> Vars = new[] { "Start", "Interlock" };
+    /// <summary>Var of a wait point inside a flow: the target waits at its step (column Step) until the condition holds.</summary>
+    public const string WaitVar = "Wait";
+
+    public static readonly IReadOnlyList<string> Vars = new[] { "Start", "Interlock", WaitVar };
+
+    /// <summary>"Start, Interlock or Wait".</summary>
+    public static string VarList => string.Join(", ", Vars.Take(Vars.Count - 1)) + " or " + Vars[^1];
+
+    /// <summary>
+    /// Signal "S&lt;n&gt;.Done" of a flow: it has finished step n of its diagram (Word: CompleteWord bit n-1; Numeric:
+    /// step register past the value of step n). Only for Var Wait. Returns 0 when the signal is not one.
+    /// </summary>
+    public static int StepDone(string signal)
+    {
+        var match = System.Text.RegularExpressions.Regex.Match(signal ?? string.Empty, @"^\s*S(\d{1,4})\.Done\s*$",
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        return match.Success && int.TryParse(match.Groups[1].Value, out var step) && step > 0 ? step : 0;
+    }
+
+    public static string StepDoneSignal(int step) => "S" + step + ".Done";
 
     /// <summary>Key rows of one (Target, Var, Case) share when they OR together; a blank OrGroup gives each row its own key.</summary>
     public static string OrSetKey(FlowRelation relation) =>

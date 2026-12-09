@@ -238,7 +238,7 @@ run('addRelation: normal case is blank; a new case is added to Cases after the n
     const two = F.addRelation(sheets(), { case: 'Manual', source: 'External', signal: 'HMI_Go', on: true, targets: ['VC'], var: 'Start', comment: '' }, 'Normal');
     return rowsText(one.relations.slice(3)) + ' # ' + rowsText(two.relations.slice(3)) + ' # ' + rowsText(two.cases);
   },
-  'OK 5:0:|VC|Busy|OFF|T1|Interlock|x| # 5:0:Manual|External|HMI_Go|ON|VC|Start|| # 2:0:Normal|| / 3:0:Manual||');
+  'OK 5:0:|VC|Busy|OFF|T1|Interlock|x|| # 5:0:Manual|External|HMI_Go|ON|VC|Start||| # 2:0:Normal|| / 3:0:Manual||');
 
 run('editCondition: a row of one flow changes in place, keeping cells whose meaning is the same',
   () => {
@@ -248,11 +248,11 @@ run('editCondition: a row of one flow changes in place, keeping cells whose mean
     const changed = F.editCondition(s, 2, 'VC', { on: false, orGroup: ' G1 ' });
     return rowsText(same.relations) + ' # ' + rowsText(changed.relations);
   },
-  'OK 2:2:|Ngoài|Auto||VC|Start|c| # 2:2:|Ngoài|Auto|OFF|VC|Start|c|G1');
+  'OK 2:2:|Ngoài|Auto||VC|Start|c|| # 2:2:|Ngoài|Auto|OFF|VC|Start|c|G1|');
 
 run('editCondition: a row shared with other flows is split, they keep it as it was',
   () => rowsText(F.editCondition(sheets(), 4, 'T1', { signal: 'Auto2', orGroup: 'G2' }).relations.slice(2)),
-  'OK 4:4:|External|Auto|ON|VC|Interlock| / 5:0:|External|Auto2|ON|T1|Interlock||G2');
+  'OK 4:4:|External|Auto|ON|VC|Interlock| / 5:0:|External|Auto2|ON|T1|Interlock||G2|');
 
 run('setOrGroup: every row of the group, then Split into AND clears it',
   () => {
@@ -260,12 +260,12 @@ run('setOrGroup: every row of the group, then Split into AND clears it',
     const split = F.setOrGroup(grouped, [2, 5], 'T1', '');
     return rowsText(grouped.relations) + ' # ' + rowsText(split.relations.filter(r => r.row === 2 || r.row === 5));
   },
-  'OK 2:2:|VC|Done|ON|T1|Start||G1 / 3:3:|T1|Done|ON|VC|Start| / 4:4:|External|Auto|ON|VC|Interlock| / 5:0:|External|Auto|ON|T1|Interlock||G1'
-  + ' # 2:2:|VC|Done|ON|T1|Start|| / 5:0:|External|Auto|ON|T1|Interlock||');
+  'OK 2:2:|VC|Done|ON|T1|Start||G1| / 3:3:|T1|Done|ON|VC|Start| / 4:4:|External|Auto|ON|VC|Interlock| / 5:0:|External|Auto|ON|T1|Interlock||G1|'
+  + ' # 2:2:|VC|Done|ON|T1|Start||| / 5:0:|External|Auto|ON|T1|Interlock|||');
 
 run('addRelation writes OrGroup in column H',
   () => rowsText(F.addRelation(sheets(), { case: '', source: 'T1', signal: 'Done', on: true, targets: ['VC'], var: 'Start', comment: '', orGroup: ' G1 ' }, 'Normal').relations.slice(3)),
-  'OK 5:0:|T1|Done|ON|VC|Start||G1');
+  'OK 5:0:|T1|Done|ON|VC|Start||G1|');
 
 run('addCase / removeCase / updateFlow',
   () => {
@@ -395,3 +395,59 @@ run('overview: a flow that waits on nothing sits just left of the flow that wait
     return F.overview(m).layers.map(l => l.join(',')).join(' > ');
   },
   'OK A > B > C,X > D');
+
+// ---- Wait points (docs/DESIGN_FLOW_RELATIONS_V2.md, section 5) -------------------------------------------
+
+function waitModel() {
+  const m = model();
+  m.flows.push({ code: 'T3', name: 'Place', task: '', diagram: '', comment: '', row: 5 });
+  m.relations.push(
+    Object.assign(rel(10, 'Normal', 'T2', 'S2.Done', true, ['T3'], 'Wait', 'part put down'), { step: 2 }),
+    Object.assign(rel(11, 'Normal', 'External', 'Ready', true, ['T3'], 'Wait', '', 'G1'), { step: 2 }),
+    Object.assign(rel(12, 'Normal', 'T1', 'S1.Done', true, ['T3'], 'Wait', '', 'G1'), { step: 2 }),
+    Object.assign(rel(13, 'Normal', 'T1', 'S4.Done', true, ['T3'], 'Wait'), { step: 1 }));
+  return m;
+}
+
+run('wait points: one per step, OR groups inside, logic and words',
+  () => {
+    const v = F.flowView(waitModel(), 'T3');
+    return v.waits.map(w => w.step + ':' + w.sets.map(s => s.conditions.map(c => c.row).join('+')).join(',')).join(' ')
+      + ' # ' + F.logic(v).join(' / ') + ' # ' + F.describe(waitModel(), v).slice(1, 3).join(' ');
+  },
+  'OK 1:13 2:10,11+12 # T3.Wait[S1] = T1.S4.Done / T3.Wait[S2] = T2.S2.Done AND (Ready OR T1.S1.Done)'
+  + ' # At step 1 it waits until T1 (Load) has finished step 4. At step 2 it waits until T2 (Assemble) has finished step 2 and (Ready is ON or T1 (Load) has finished step 1).');
+
+run('wait points: the source shows its step signal as an output, the follower waits at its step',
+  () => {
+    const v = F.flowView(waitModel(), 'T2');
+    return v.outputs.join(',') + ' # ' + F.describe(waitModel(), v).slice(-1)[0] + ' # ' + F.stepOfSignal(' s12.done ') + F.stepOfSignal('Done');
+  },
+  'OK Done,S2.Done # T3 (Place) depends on it. Wait at step 2: T2 has finished step 2. # 120');
+
+const waitSteps = () => ({
+  T1: { diagram: 'T1', mode: 'numeric', register: 'T1.StepNo', steps: [{ number: 1, label: 'Pick', value: 10, done: '' }] },
+  T2: { diagram: 'Station2', mode: 'word', register: '', steps: [1, 2].map(n => ({ number: n, label: '', value: n * 10, done: 'T2.CompleteWord.' + (n - 1) })) },
+  T3: { diagram: 'T3', mode: 'word', register: '', steps: [{ number: 2, label: 'Wait for the part', value: 20, done: 'T3.CompleteWord.1' }] },
+});
+
+run('stepFindings: a step missing from the diagram (17), S<n>.Done of a Numeric flow (18)',
+  () => F.stepFindings(waitModel(), waitSteps()).map(i => i.severity[0] + i.check + '@' + i.sheet + i.row + ' ' + i.message).join(' | '),
+  'OK w18@Relations12 T1 runs in Numeric step mode: "has finished step 1" is read as T1.StepNo > 10, which is wrong once T1 goes back to an earlier step.'
+  + ' | e17@Relations13 Wait of T3 at step 1: diagram "T3" has no step 1. | e17@Relations13 T1.S4.Done: diagram "T1" has no step 4.');
+
+run('stepFindings: a flow without a diagram is reported once, on the Flows sheet',
+  () => F.stepFindings(waitModel(), {}).map(i => i.severity[0] + i.check + '@' + i.sheet + i.row + ':' + i.flows.join(',')).join(' | '),
+  'OK w17@Flows5:T3 | w17@Flows4:T2 | w17@Flows3:T1');
+
+run('stepDoneAddress: the done bit, or the Numeric register past the step value',
+  () => [F.stepDoneAddress(waitSteps().T2, 2), F.stepDoneAddress(waitSteps().T1, 1), F.stepDoneAddress(waitSteps().T1, 3), F.stepDoneAddress(null, 1)].join(' | '),
+  'OK T2.CompleteWord.1 | T1.StepNo > 10 |  | ');
+
+run('addRelation / editCondition: Wait writes its step in column I and ignores the case',
+  () => {
+    const added = F.addRelation(sheets(), { case: 'Manual', source: 'T1', signal: 'S2.Done', on: true, targets: ['VC'], var: 'Wait', comment: '', step: 3 }, 'Normal');
+    const moved = F.editCondition(added, 5, 'VC', { step: 4 });
+    return rowsText(added.relations.slice(3)) + ' # ' + added.cases.length + ' # ' + rowsText(moved.relations.slice(3));
+  },
+  'OK 5:0:|T1|S2.Done|ON|VC|Wait|||3 # 0 # 5:0:|T1|S2.Done|ON|VC|Wait|||4');

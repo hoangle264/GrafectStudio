@@ -232,6 +232,7 @@ public static class FlowRelationsReader
             CheckUnusedCases(cases);
             foreach (var flow in flowOrder) CheckFlow(flow);
             CheckWaitCycles();
+            CheckWaitPointCycles();
 
             return new FlowRelations(flowOrder.ToList(), relations.ToList(), cases, normalCase, flowSignals, external.Values.ToList());
         }
@@ -350,9 +351,31 @@ public static class FlowRelationsReader
                 var varName = FlowRelationsFormat.Vars.FirstOrDefault(v => string.Equals(v, varText, StringComparison.OrdinalIgnoreCase));
                 if (varName is null)
                 {
-                    Add(R, row.Number, Err, 2, $"Var \"{varText}\" must be {string.Join(" or ", FlowRelationsFormat.Vars)}.", validTargets.ToArray());
+                    Add(R, row.Number, Err, 2, $"Var \"{varText}\" must be {FlowRelationsFormat.VarList}.", validTargets.ToArray());
                     ok = false;
                 }
+                var isWait = varName == FlowRelationsFormat.WaitVar;
+
+                // Check 16: a wait point names the step of the target it waits at; other rows have no step.
+                var stepText = row[8];
+                var step = 0;
+                if (isWait)
+                {
+                    if (stepText.Length == 0)
+                    {
+                        Add(R, row.Number, Err, 16,
+                            $"Var Wait needs column Step: the step of {string.Join(", ", validTargets.DefaultIfEmpty("the target"))} that waits (a step number such as 2).",
+                            validTargets.ToArray());
+                        ok = false;
+                    }
+                    else if (!int.TryParse(stepText, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out step) || step < 1)
+                    {
+                        Add(R, row.Number, Err, 16, $"Step \"{stepText}\" must be a step number (1, 2, 3...).", validTargets.ToArray());
+                        ok = false;
+                    }
+                }
+                else if (stepText.Length > 0 && varName is not null)
+                    Add(R, row.Number, Err, 16, $"Step \"{stepText}\" is only for Var Wait: clear it, or set Var to Wait.", validTargets.ToArray());
 
                 var on = true;
                 if (onOff.Length > 0)
@@ -377,16 +400,25 @@ public static class FlowRelationsReader
                 else
                 {
                     var known = flowSignals.FirstOrDefault(s => string.Equals(s.Name, signal, StringComparison.OrdinalIgnoreCase));
+                    var stepDone = FlowRelationsFormat.StepDone(signal);
                     if (known is not null) signal = known.Name;
+                    else if (stepDone > 0)
+                    {
+                        signal = FlowRelationsFormat.StepDoneSignal(stepDone);
+                        if (!isWait)
+                            Add(R, row.Number, Err, 16,
+                                $"Signal {signal} (\"{sourceCode} has finished step {stepDone}\") is only for Var Wait; Start and Interlock use the signals of struct {FlowRelationsFormat.FlowStructName}.",
+                                validTargets.ToArray());
+                    }
                     else
                         Add(R, row.Number, Err, 5,
-                            $"Flow {sourceCode} has no signal \"{signal}\" (struct {FlowRelationsFormat.FlowStructName} has {string.Join(", ", flowSignals.Select(s => s.Name))}).",
+                            $"Flow {sourceCode} has no signal \"{signal}\" (struct {FlowRelationsFormat.FlowStructName} has {string.Join(", ", flowSignals.Select(s => s.Name))}{(isWait ? "; a step it has finished is S<n>.Done" : string.Empty)}).",
                             validTargets.Append(sourceCode).ToArray());
                     if (validTargets.Contains(sourceCode, StringComparer.OrdinalIgnoreCase))
                         Add(R, row.Number, Warn, 8, $"Flow {sourceCode} waits for its own signal {signal}.", sourceCode);
                 }
 
-                relations.Add(new FlowRelation(caseName, sourceCode, isExternal, signal, on, validTargets, varName!, row[6], row.Number, row[7]));
+                relations.Add(new FlowRelation(caseName, sourceCode, isExternal, signal, on, validTargets, varName!, row[6], row.Number, row[7], step));
             }
         }
 
@@ -462,9 +494,10 @@ public static class FlowRelationsReader
             var code = flow.Code;
             var starts = Into(code, "Start").ToList();
             var interlocks = Into(code, "Interlock").ToList();
+            var waits = Into(code, FlowRelationsFormat.WaitVar).ToList();
             var asSource = relations.Where(r => !r.External && string.Equals(r.Source, code, StringComparison.OrdinalIgnoreCase)).ToList();
 
-            if (starts.Count + interlocks.Count + asSource.Count == 0)
+            if (starts.Count + interlocks.Count + waits.Count + asSource.Count == 0)
                 Add(F, flow.Row, Note, 13, $"Flow {code} is in no relation: nothing waits for it and it waits for nothing.", code);
             else if (starts.Count == 0)
                 Add(F, flow.Row, Note, 12, $"Flow {code} has no Start condition: it starts as soon as it is allowed to.", code);
@@ -503,9 +536,14 @@ public static class FlowRelationsReader
             // Checks 14 and 15: OR groups that do not OR anything, or always hold.
             foreach (var g in starts.GroupBy(r => r.Case, StringComparer.OrdinalIgnoreCase)) CheckOrGroups(code, "Start", g.Key, g);
             CheckOrGroups(code, "Interlock", null, interlocks);
+            foreach (var g in waits.GroupBy(r => r.Step)) CheckOrGroups(code, WaitLabel(g.Key), null, g);
         }
 
-        /// <param name="caseName">Case of the Start rows; null for Interlock, which ignores cases.</param>
+        /// <summary>A wait point as the logic line names it: Wait[S2].</summary>
+        private static string WaitLabel(int step) => FlowRelationsFormat.WaitVar + "[S" + step + "]";
+
+        /// <param name="var">Start, Interlock, or a wait point (Wait[S2]).</param>
+        /// <param name="caseName">Case of the Start rows; null for Interlock and Wait, which ignore cases.</param>
         private void CheckOrGroups(string code, string var, string? caseName, IEnumerable<FlowRelation> rows)
         {
             foreach (var set in OrSets(rows).Where(set => set[0].OrGroup.Trim().Length > 0))
@@ -587,6 +625,28 @@ public static class FlowRelationsReader
                 Add(F, flows[code].Row, Err, 6,
                     $"Flow {code} can never start: in every case it waits for {string.Join(", ", waitsFor[code])}, which can never start either.",
                     waitsFor[code].Prepend(code).ToArray());
+        }
+
+        /// <summary>
+        /// Check 19. Flows whose wait points wait for each other (T3 waits at a step for T2, T2 waits at a step for T3)
+        /// may hang, each at its wait point. Only a warning: the app does not know when each step runs.
+        /// </summary>
+        private void CheckWaitPointCycles()
+        {
+            var codes = flowOrder.Select(f => f.Code).ToList();
+            var waitsFor = codes.ToDictionary(code => code, code =>
+                Into(code, FlowRelationsFormat.WaitVar).Where(r => Waits(r) && !string.Equals(r.Source, code, StringComparison.OrdinalIgnoreCase))
+                    .Select(r => r.Source).Distinct(StringComparer.OrdinalIgnoreCase).ToList(), StringComparer.OrdinalIgnoreCase);
+            foreach (var component in StronglyConnected(codes, waitsFor).Where(c => c.Count > 1))
+            {
+                var path = CyclePath(component, waitsFor);
+                var row = relations.Where(r => r.Var == FlowRelationsFormat.WaitVar && Waits(r) && component.Contains(r.Source, StringComparer.OrdinalIgnoreCase)
+                                               && r.Targets.Any(t => component.Contains(t, StringComparer.OrdinalIgnoreCase)))
+                    .Select(r => r.Row).DefaultIfEmpty(0).Min();
+                Add(R, row, Warn, 19,
+                    $"Wait points wait for each other: {string.Join(" waits for ", path)}. Make sure they never wait at the same time, or both flows hang.",
+                    component.ToArray());
+            }
         }
 
         /// <summary>Tarjan's algorithm; components come out in flow order of their first member.</summary>

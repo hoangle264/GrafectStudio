@@ -57,11 +57,13 @@ public static class VariableWorkbookWriter
         "   Flows: mỗi flow 1 dòng; FlowCode là biến kiểu struct Flow; Diagram = tên diagram Macro (trống = trùng FlowCode); Group = cụm máy (tuỳ chọn, chỉ để chia nhỏ khi xem).",
         "   FlowCode + Diagram được Sync vào app: diagram chạy chế độ Word / Numeric lấy địa chỉ bước từ biến này",
         "   (Word: bit n-1 của FlowCode.ActiveWord / FlowCode.CompleteWord, tối đa 32 bước; Numeric: FlowCode.StepNo).",
-        "   Relations: KHI Source.Signal = ON/OFF THÌ mỗi flow ở Targets (cách nhau dấu phẩy) có điều kiện Var (Start / Interlock).",
+        "   Relations: KHI Source.Signal = ON/OFF THÌ mỗi flow ở Targets (cách nhau dấu phẩy) có điều kiện Var (Start / Interlock / Wait).",
         "   Source = mã flow, hoặc External (hay Ngoài) cho tín hiệu ngoài; tín hiệu ngoài là tên biến trong file này.",
         "   Case trống = trường hợp đầu tiên ở sheet Cases. Cùng Case ghép AND, khác Case ghép OR; Interlock luôn ghép AND (bỏ qua Case).",
         "   OrGroup (tuỳ chọn): các dòng cùng Target, Var, Case và cùng OrGroup (vd G1) ghép OR với nhau, rồi AND với phần còn lại.",
         "   Case dùng cho tình huống của máy (Lần đầu, Ngừng nạp...); OrGroup dùng cho các phương án tương đương trong cùng tình huống (T1 xong HOẶC T2 xong).",
+        "   Wait = điểm chờ trong flow: Step (cột I) = số step của flow ở Targets đứng chờ; Signal S<n>.Done = flow nguồn đã xong step n (vd T2 | S2.Done | ON | T3 | Wait | | 2).",
+        "   Các dòng cùng Target và cùng Step ghép AND (OrGroup dùng được); Wait bỏ qua Case.",
         "   Cases: các trường hợp cần xử lý (khi nào xảy ra, máy phải làm gì).",
         "   Trong app: Tools > Flow Relations để xem lưu đồ từng flow và danh sách lỗi thiết kế.",
         "   Xuất lại từ app thì 3 sheet này được chép nguyên từ file cũ.",
@@ -471,7 +473,7 @@ public static class VariableWorkbookWriter
         else if (name == FlowRelationsFormat.RelationsSheet)
         {
             Header(sheet, FlowRelationsFormat.RelationsHeaders, keyColumns: 0);
-            Widths(sheet, 16, 12, 18, 8, 22, 11, 36, 10);
+            Widths(sheet, 16, 12, 18, 8, 22, 11, 36, 10, 7);
             Frame(sheet, FlowRelationsFormat.RelationsHeaders.Count);
         }
         else

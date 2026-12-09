@@ -1278,6 +1278,7 @@ select.pg-input{background:var(--bg);}
 /* One colour per Var, used by cards, pins, links and wires. */
 .fr-v-Start{--fr-c:var(--green);}
 .fr-v-Interlock{--fr-c:var(--amber);}
+.fr-v-Wait{--fr-c:#a78bfa;}
 .fr-chart{position:relative;flex:0 0 auto;display:grid;grid-template-columns:minmax(0,1fr) minmax(clamp(200px,17vw,250px),max-content) minmax(0,1fr);column-gap:clamp(44px,6vw,96px);align-items:start;padding:14px 0 22px;}
 .fr-wires{position:absolute;left:0;top:0;pointer-events:none;overflow:visible;}
 .fr-wire{fill:none;stroke:var(--fr-c);stroke-width:2;opacity:.85;}
@@ -1404,6 +1405,7 @@ select.pg-input{background:var(--bg);}
 .fr-ov-hit{fill:none;stroke:transparent;stroke-width:12;pointer-events:stroke;}
 .fr-ov-wire{stroke-width:2.2;transition:opacity .1s;}
 .fr-ov-wire.fr-v-Interlock{stroke-dasharray:7 4;}
+.fr-ov-wire.fr-v-Wait{stroke-dasharray:2 4;}
 .fr-ov-wire.multi{stroke-width:3.2;}
 .fr-ov-wire.cycle{stroke:var(--red);}
 .fr-ov-arrow path{fill:var(--fr-c);}
@@ -1542,3 +1544,9 @@ button.fr-finding:hover{border-color:var(--text3);}
 .fr-add.fr-add-wide{width:100%;padding:6px 10px;}
 .fr-detail-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:auto;padding-top:8px;}
 .fr-danger{color:var(--red);}
+/* Flow relations v2 phase 3: wait points (violet) */
+.fr-node-step{font-family:var(--font-ui);font-size:var(--fs-xs);color:var(--text2);}
+.fr-bhead{margin:6px 0 2px;padding:5px 14px 0;border-top:1px solid var(--border);font-size:var(--fs-xs);font-weight:600;letter-spacing:.6px;color:var(--text2);}
+.fr-bpin-label{font-weight:400;color:var(--text);}
+.fr-ncol-in > .fr-add-wait{align-self:flex-start;margin-bottom:10px;border-radius:11px;}
+.fr-form .fr-row.is-hidden{display:none;}

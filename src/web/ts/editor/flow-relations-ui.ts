@@ -18,8 +18,8 @@ type FrVar = GrafcetStudioFlowRelations.Var;
 /** A form open over the view: add flows, a condition (side in) or a flow waiting on this one (side out), a case, a flow's details. */
 type FrForm =
   | { kind: 'flows' }
-  /** case / orGroup: what the form starts with ("+ condition" in a case, "+ OR condition" of a group). */
-  | { kind: 'relation'; flow: string; side: 'in' | 'out'; var: FrVar; case?: string; orGroup?: string }
+  /** case / orGroup / step: what the form starts with ("+ condition" in a case or wait point, "+ OR condition" of a group). */
+  | { kind: 'relation'; flow: string; side: 'in' | 'out'; var: FrVar; case?: string; orGroup?: string; step?: number }
   | { kind: 'case' }
   | { kind: 'flow'; flow: string }
   | { kind: 'group'; group: string }
@@ -52,12 +52,15 @@ interface FrState {
   pick: FrPick | null;
 }
 
-/** A condition (a Relations row under one Var of the flow on screen) or an OR gate. */
+/** A condition (a Relations row under one Var of the flow on screen) or an OR gate; for Wait, case holds the step number. */
 type FrPick =
   | { kind: 'cond'; row: number; var: FrVar }
   | { kind: 'gate'; var: FrVar; case: string; group: string };
 
 let frState: FrState | null = null;
+type FrFlowSteps = GrafcetStudioFlowRelations.FlowSteps;
+/** Steps of each flow's diagram (by flow code, null without a diagram), read when the relations arrive. */
+let frSteps: Record<string, FrFlowSteps | null> = {};
 let frResizeObserver: ResizeObserver | null = null;
 const FR_MODAL_ID = 'modal-flow-relations';
 const FR = GrafcetStudioFlowRelations.api;
@@ -141,6 +144,15 @@ function receiveFlowRelations(message: FrMessage): void {
   }
   state.path = message.path || state.path;
   state.message = message;
+  if (message.model) {
+    // Checks 17 / 18 need the diagrams, which only the app has: they join the host's findings here.
+    frSteps = frCollectSteps(message.model);
+    const order = ['error', 'warning', 'note'];
+    message.issues = (message.issues || []).concat(FR.stepFindings(message.model, frSteps))
+      .map((issue, i) => ({ issue, i }))
+      .sort((a, b) => order.indexOf(a.issue.severity) - order.indexOf(b.issue.severity) || a.i - b.i)
+      .map(x => x.issue);
+  }
   if (message.mode !== 'check') {
     // A read, or a save read back: the file is now what is shown.
     state.sheets = message.sheets || null;
@@ -164,6 +176,64 @@ function receiveFlowRelations(message: FrMessage): void {
 
 function frSame(a: string, b: string): boolean {
   return String(a || '').toLowerCase() === String(b || '').toLowerCase();
+}
+
+/**
+ * The steps of each flow's diagram as last saved: number, label, Numeric register value and the address that
+ * means "has finished this step" (worked out as code generation does; see docs/DESIGN_FLOW_STRUCT.md).
+ */
+function frCollectSteps(model: FrModel): Record<string, FrFlowSteps | null> {
+  const result: Record<string, FrFlowSteps | null> = {};
+  const all = (project && project.diagrams) || [];
+  const matched = FR.matchDiagrams(model, all);
+  const payload = GrafcetStudioCodegenPayload.api;
+  model.flows.forEach(function(flow) {
+    const ref = matched[flow.code];
+    const diagram = ref ? all.find(d => d.id === ref.id) : undefined;
+    if (!diagram) { result[flow.code] = null; return; }
+    const data = loadDiagramData(diagram.id) as { state?: { steps?: GrafcetStudioProject.Step[] } } | null;
+    const steps = ((data && data.state && data.state.steps) || []).filter(step => Number(step.number) > 0);
+    const variable = payload.flowVariable(project, diagram) || flow.code;
+    const mode = String(diagram.addressMode || 'bool').toLowerCase();
+    result[flow.code] = {
+      diagram: diagram.name,
+      mode,
+      register: mode === 'numeric' ? payload.flowMemberTag(variable, 'StepNo') : '',
+      steps: steps.map(function(step) {
+        let done = '';
+        try { done = payload.resolveStepAddress(step, diagram, undefined, variable).doneAddress; } catch (e) { done = ''; }
+        return { number: Number(step.number), label: String(step.label || ''), value: payload.resolveStepValue(step), done };
+      }).sort((a, b) => a.number - b.number)
+    };
+  });
+  return result;
+}
+
+function frStepsOf(code: string): FrFlowSteps | null {
+  const key = Object.keys(frSteps).find(k => frSame(k, code));
+  return key === undefined ? null : frSteps[key];
+}
+
+/** Label of step n in the flow's diagram ('' when unknown). */
+function frStepLabel(code: string, n: number): string {
+  const info = frStepsOf(code);
+  const step = info ? info.steps.find(s => s.number === n) : undefined;
+  return step ? step.label : '';
+}
+
+/** "S2.Done" options for the steps of a flow's diagram. */
+function frStepSignalOptions(code: string, selected: string): string {
+  const info = frStepsOf(code);
+  return (info ? info.steps : []).map(function(step) {
+    const signal = GrafcetStudioFlowRelations.stepDoneSignal(step.number);
+    return `<option value="${frAttr(signal)}"${frSame(signal, selected) ? ' selected' : ''}>${esc(signal + ' — has finished ' + (step.label || 'step ' + step.number))}</option>`;
+  }).join('');
+}
+
+/** Var named by an element's data-var. */
+function frVarOf(el: HTMLElement): FrVar {
+  const v = el.dataset.var || '';
+  return (v === 'Interlock' || v === 'Wait' ? v : 'Start') as FrVar;
 }
 
 async function frConfirmDiscard(): Promise<boolean> {
@@ -302,7 +372,7 @@ function frOnPick(action: string, el: HTMLElement): void {
   const state = frState;
   const model = frModel();
   if (!state || !model) return;
-  const v = (el.dataset.var === 'Interlock' ? 'Interlock' : 'Start') as FrVar;
+  const v = frVarOf(el);
   if (action === 'unpick') state.pick = null;
   else if (action === 'show-case') { state.caseView = el.dataset.case || ''; state.pick = null; }
   else if (action === 'pick-gate') state.pick = { kind: 'gate', var: v, case: el.dataset.case || '', group: el.dataset.group || '' };
@@ -335,13 +405,15 @@ function frEmptyHtml(message: FrMessage): string {
       or add them by hand with these headers in row 1:</p>
       <table class="fr-headers">
         <tr><th>Flows</th><td>FlowCode</td><td>Name</td><td>Task</td><td>Comment</td><td>Diagram <i>(optional)</i></td><td>Group <i>(optional)</i></td></tr>
-        <tr><th>Relations</th><td>Case</td><td>Source</td><td>Signal</td><td>OnOff</td><td>Targets</td><td>Var</td><td>Comment</td><td>OrGroup <i>(optional)</i></td></tr>
+        <tr><th>Relations</th><td>Case</td><td>Source</td><td>Signal</td><td>OnOff</td><td>Targets</td><td>Var</td><td>Comment</td><td>OrGroup <i>(optional)</i></td><td>Step <i>(optional)</i></td></tr>
         <tr><th>Cases</th><td>Case</td><td>When</td><td>Required</td></tr>
       </table>
       <p>Each flow is a variable of struct <code>Flow</code> (signals Start, Interlock, Busy, Done, M1…M5).
       A Relations row reads: <i>when</i> Source.Signal is ON/OFF, <i>then</i> each flow in Targets gets that Var condition
-      (Start / Interlock). Source is a flow code, or <code>External</code> for a signal from outside the flows.
-      Rows with the same OrGroup (same target, Var and case) OR together; the rest AND together.</p>
+      (Start / Interlock / Wait). Source is a flow code, or <code>External</code> for a signal from outside the flows.
+      Rows with the same OrGroup (same target, Var and case) OR together; the rest AND together.
+      Var <code>Wait</code> stops each target at its step written in Step until the condition holds, for example
+      until another flow has finished a step (<code>S2.Done</code>).</p>
     </div>`;
   }
   const blocking = (message.issues || []).filter(i => i.blocking);
@@ -354,10 +426,11 @@ function frEmptyHtml(message: FrMessage): string {
 
 const FR_HELP = 'Design only: read from the workbook, not used to generate code.\n'
   + 'Pick a flow on the left. Left: what it needs (START: any case is enough, the toggle by the title picks the case shown; '
-  + 'INTERLOCK: every case). Rows of one OR group meet at an OR gate; everything else is ANDed at the flow\'s pin. '
+  + 'INTERLOCK: every case; WAIT: the flow stops at that step of its diagram until it holds, S2.Done = has finished step 2). '
+  + 'Rows of one OR group meet at an OR gate; everything else is ANDed at the flow\'s pin. '
   + 'Right: the flows that need it (click one to follow it).\n'
   + 'Click a condition or an OR gate to see and edit it in the right panel; Esc or a click on the background clears it. '
-  + 'LOGIC at the bottom shows every case.\nGreen = Start, orange = Interlock, blue = selected.';
+  + 'LOGIC at the bottom shows every case.\nGreen = Start, orange = Interlock, violet = Wait, blue = selected.';
 
 function frBodyHtml(model: FrModel, issues: FrIssue[]): string {
   const state = frState as FrState;
@@ -493,23 +566,36 @@ function frShownCase(model: FrModel, view: FrView): string {
 
 /** Where a Relations row sits in this flow's view: its condition, its OR set and the case it is drawn under. */
 function frFindCond(view: FrView, row: number, v?: FrVar): { cond: FrCondition; set: FrOrSet; var: FrVar; case: string } | null {
-  if (v !== 'Interlock') {
+  if (!v || v === 'Start') {
     for (const g of view.start) for (const set of g.sets) {
       const cond = set.conditions.find(c => c.row === row);
       if (cond) return { cond, set, var: 'Start', case: g.case };
     }
   }
-  if (v !== 'Start') {
+  if (!v || v === 'Interlock') {
     for (const set of view.interlock) {
       const cond = set.conditions.find(c => c.row === row);
       if (cond) return { cond, set, var: 'Interlock', case: '' };
     }
   }
+  if (!v || v === 'Wait') {
+    for (const w of view.waits) for (const set of w.sets) {
+      const cond = set.conditions.find(c => c.row === row);
+      if (cond) return { cond, set, var: 'Wait', case: String(w.step) };
+    }
+  }
   return null;
 }
 
+/** The sets of one Var: the Start case, every Interlock, or the wait point (kase = its step). */
+function frSetsOf(view: FrView, v: FrVar, kase: string): FrOrSet[] {
+  if (v === 'Start') return (view.start.find(g => frSame(g.case, kase)) || { sets: [] as FrOrSet[] }).sets;
+  if (v === 'Wait') return (view.waits.find(w => String(w.step) === String(kase)) || { sets: [] as FrOrSet[] }).sets;
+  return view.interlock;
+}
+
 function frFindGate(view: FrView, v: FrVar, kase: string, group: string): FrOrSet | null {
-  const sets = v === 'Start' ? (view.start.find(g => frSame(g.case, kase)) || { sets: [] as FrOrSet[] }).sets : view.interlock;
+  const sets = frSetsOf(view, v, kase);
   return sets.find(s => s.conditions.length > 1 && frSame(s.group, group)) || null;
 }
 
@@ -521,18 +607,22 @@ function frCondName(c: FrCondition): string {
 function frNodeHtml(c: FrCondition, v: FrVar): string {
   const issue = frRowsIssue([c.row]);
   const chip = c.external ? '<span class="fr-chip fr-chip-ext">EXT</span>' : `<span class="fr-chip">${esc(c.source)}</span>`;
-  const tip = [c.phrase, c.signalComment, c.comment, (c.orGroup ? 'OrGroup ' + c.orGroup + ' · ' : '') + 'Relations row ' + c.row, issue ? issue.message : '']
+  const n = c.external ? 0 : FR.stepOfSignal(c.signal);
+  const stepLabel = n ? frStepLabel(c.source, n) : '';
+  const address = n ? FR.stepDoneAddress(frStepsOf(c.source), n) : '';
+  const tip = [c.phrase + (stepLabel ? ' (' + stepLabel + ')' : ''), address && 'Address: ' + address, c.signalComment, c.comment, (c.orGroup ? 'OrGroup ' + c.orGroup + ' · ' : '') + 'Relations row ' + c.row, issue ? issue.message : '']
     .filter(Boolean).join('\n');
   return `<button class="fr-node${frPickIsCond(c.row, v) ? ' sel' : ''}${issue ? ' fr-node-' + issue.severity : ''}" data-action="pick-cond" data-row="${c.row}" data-var="${v}" title="${frAttr(tip)}">
-      ${chip}${c.on ? '' : '<span class="fr-not">NOT</span>'}<span class="fr-node-sig">${esc(c.signal)}</span>${issue ? `<span class="fr-node-mark">${issue.severity === 'error' ? '⛔' : '⚠'}</span>` : ''}
+      ${chip}${c.on ? '' : '<span class="fr-not">NOT</span>'}<span class="fr-node-sig">${esc(c.signal)}${stepLabel ? ` <span class="fr-node-step">${esc(stepLabel)}</span>` : ''}</span>${issue ? `<span class="fr-node-mark">${issue.severity === 'error' ? '⛔' : '⚠'}</span>` : ''}
       <i class="fr-port"></i></button>`;
 }
 
-/** An OR set: a row standing alone, or the rows of one OR group with their gate. */
-function frSetHtml(set: FrOrSet, v: FrVar, kase: string): string {
+/** An OR set: a row standing alone, or the rows of one OR group with their gate. pin: the block pin its wire goes to. */
+function frSetHtml(set: FrOrSet, v: FrVar, kase: string, pin?: string): string {
   const nodes = `<div class="fr-nset-nodes">${set.conditions.map(c => frNodeHtml(c, v)).join('')}</div>`;
-  if (set.conditions.length < 2) return `<div class="fr-nset" data-var="${v}">${nodes}</div>`;
-  return `<div class="fr-nset fr-nset-or" data-var="${v}">${nodes}
+  const where = `data-var="${v}" data-pin="${frAttr(pin || v)}"`;
+  if (set.conditions.length < 2) return `<div class="fr-nset" ${where}>${nodes}</div>`;
+  return `<div class="fr-nset fr-nset-or" ${where}>${nodes}
       <button class="fr-gate${frPickIsGate(v, kase, set.group) ? ' sel' : ''}" data-action="pick-gate" data-var="${v}" data-case="${frAttr(kase)}" data-group="${frAttr(set.group)}"
         title="${frAttr('OR group ' + set.group + ': any one of these is enough')}">OR</button></div>`;
 }
@@ -558,6 +648,25 @@ function frBandHtml(model: FrModel, view: FrView, v: FrVar, kase: string): strin
     </section>`;
 }
 
+/** One WAIT band per wait point (the flow stops at that step of its diagram), then "+ wait point". */
+function frWaitBandsHtml(view: FrView): string {
+  const editable = !!(frState && frState.sheets);
+  const code = view.flow.code;
+  const bands = view.waits.map(function(w) {
+    const label = frStepLabel(code, w.step);
+    const add = editable
+      ? `<button class="fr-add" data-action="add-cond" data-var="Wait" data-step="${w.step}" title="${frAttr('Add a condition ' + code + ' waits for at step ' + w.step)}">+ condition</button>` : '';
+    return `<section class="fr-band fr-v-Wait">
+        <div class="fr-band-title">WAIT · S${w.step}${label ? ' ' + esc(label) : ''} <span>stops at step ${w.step} until</span></div>
+        ${w.sets.map(set => frSetHtml(set, 'Wait', String(w.step), 'Wait-' + w.step)).join('')}${add}
+      </section>`;
+  }).join('');
+  const add = editable
+    ? `<button class="fr-add fr-add-wait fr-v-Wait" data-action="add-cond" data-var="Wait"
+        title="${frAttr('Make ' + code + ' wait at one of its steps, e.g. until another flow has finished a step')}">+ wait point</button>` : '';
+  return bands + add;
+}
+
 /** Long flow codes get a smaller font so they fit the block (and still break, at worst, rather than overflow). */
 function frCodeSize(code: string): string {
   const length = String(code || '').length;
@@ -566,14 +675,24 @@ function frCodeSize(code: string): string {
 
 /** The flow: only as tall as its pins. Start / Interlock in on the left, the signals other flows use out on the right. */
 function frBlockHtml(view: FrView): string {
-  const ins: FrVar[] = ['Start', 'Interlock'];
-  const used = (v: FrVar) => (v === 'Start' ? view.start.length : view.interlock.length) > 0;
+  const code = view.flow.code;
+  // Pins in: Start, Interlock, then one per wait point ("S2 Wait for the part") under a WAIT POINTS heading.
+  interface FrPinIn { pin: string; v: FrVar; html: string; used: boolean; }
+  const ins: FrPinIn[] = [
+    { pin: 'Start', v: 'Start', html: 'Start', used: view.start.length > 0 },
+    { pin: 'Interlock', v: 'Interlock', html: 'Interlock', used: view.interlock.length > 0 }
+  ];
+  view.waits.forEach(function(w) {
+    const label = frStepLabel(code, w.step);
+    ins.push({ pin: 'Wait-' + w.step, v: 'Wait', used: true, html: 'S' + w.step + (label ? ` <span class="fr-bpin-label">${esc(label)}</span>` : '') });
+  });
   const rows: string[] = [];
   for (let i = 0; i < Math.max(ins.length, view.outputs.length); i++) {
-    const v = ins[i];
+    const pin = ins[i];
     const out = view.outputs[i];
+    if (i === 2 && view.waits.length) rows.push('<div class="fr-bhead">WAIT POINTS</div>');
     rows.push(`<div class="fr-brow">
-        ${v ? `<span class="fr-bpin fr-v-${v}${used(v) ? '' : ' unused'}"><i class="fr-bdot" data-pin-in="${v}"></i>${v}</span>` : '<span></span>'}
+        ${pin ? `<span class="fr-bpin fr-v-${pin.v}${pin.used ? '' : ' unused'}"><i class="fr-bdot" data-pin-in="${frAttr(pin.pin)}"></i>${pin.html}</span>` : '<span></span>'}
         ${out ? `<span class="fr-bpin-out">${esc(out)}<i class="fr-bdot fr-bdot-out" data-pin-out="${frAttr(out.toLowerCase())}"></i></span>` : ''}
       </div>`);
   }
@@ -598,7 +717,7 @@ function frNeedsHtml(model: FrModel, view: FrView): string {
     const issue = frRowsIssue(f.linkRows[i]);
     return `<div class="fr-need fr-v-${l.var}${issue ? ' fr-node-' + issue.severity : ''}" data-wire-out="${frAttr(l.signal)}" data-var="${l.var}"
         title="${frAttr('Relations row ' + f.linkRows[i].join(', ') + (issue ? '\n' + issue.message : ''))}">
-        ${f.codes.map(chip).join('')}<span class="fr-need-var">${l.var}</span><span class="fr-muted">needs</span>
+        ${f.codes.map(chip).join('')}<span class="fr-need-var">${l.var === 'Wait' ? 'Wait S' + l.step : l.var}</span><span class="fr-muted">needs</span>
         ${l.on ? '' : '<span class="fr-not">NOT</span>'}<code>${esc(l.signal)}</code>
         ${l.normal ? '' : `<span class="fr-case-tag">${esc(l.case)}</span>`}
         ${issue ? `<span class="fr-node-mark">${issue.severity === 'error' ? '⛔' : '⚠'}</span>` : ''}
@@ -628,6 +747,7 @@ function frLogicHtml(view: FrView): string {
       (i ? '\n' + pad + '<b class="fr-lop">OR</b> ' : '') + (many ? `<span class="fr-lcase">[${esc(g.case)}]</span> ` : '') + sets(g.sets, 'Start', g.case)).join(''));
   }
   if (view.interlock.length) lines.push(`<span class="fr-lvar fr-v-Interlock">${esc(code)}.Interlock</span> = ` + sets(view.interlock, 'Interlock', ''));
+  view.waits.forEach(w => lines.push(`<span class="fr-lvar fr-v-Wait">${esc(code)}.${esc(FR.waitName(w.step))}</span> = ` + sets(w.sets, 'Wait', String(w.step))));
   return lines.join('\n') || '<span class="fr-muted">(no conditions)</span>';
 }
 
@@ -688,23 +808,40 @@ function frCondDetailHtml(model: FrModel, view: FrView, row: number, v: FrVar): 
   const option = (value: string, label: string, selected: boolean) => `<option value="${frAttr(value)}"${selected ? ' selected' : ''}>${esc(label)}</option>`;
   const relation = model.relations.find(r => r.row === row);
   const shared = relation ? relation.targets.filter(t => !frSame(t, code)) : [];
-  const where = `Into <span class="fr-v-${v} fr-vtext">${esc(code)}.${v}</span>${v === 'Start' ? ' · case ' + esc(found.case) : ''}`
+  const step = v === 'Wait' ? Number(found.case) || 0 : 0;
+  const waitLabel = step ? frStepLabel(code, step) : '';
+  const where = (v === 'Wait'
+    ? `Into <span class="fr-v-Wait fr-vtext">${esc(code)}.${esc(FR.waitName(step))}</span>${waitLabel ? ' · ' + esc(waitLabel) : ''}`
+    : `Into <span class="fr-v-${v} fr-vtext">${esc(code)}.${v}</span>${v === 'Start' ? ' · case ' + esc(found.case) : ''}`)
     + (inGroup ? ` · <button class="fr-linkbtn" data-action="pick-gate" data-var="${v}" data-case="${frAttr(found.case)}" data-group="${frAttr(found.set.group)}">OR group ${esc(found.set.group)}</button>` : '');
-  const meaning = [c.signalComment, c.comment].filter(Boolean).map(t => `<div class="fr-muted">${esc(t)}</div>`).join('');
+  const n = c.external ? 0 : FR.stepOfSignal(c.signal);
+  const address = n ? FR.stepDoneAddress(frStepsOf(c.source), n) : '';
+  const meaning = [n ? c.source + ' has finished step ' + n + (frStepLabel(c.source, n) ? ' (' + frStepLabel(c.source, n) + ')' : '') : '', c.signalComment, c.comment]
+    .filter(Boolean).map(t => `<div class="fr-muted">${esc(t)}</div>`).join('')
+    + (n ? `<div class="fr-muted">Address: <code>${esc(address || 'unknown (step not in the diagram)')}</code></div>` : '');
   let fields = '';
   if (editable) {
     const outputs = model.flowSignals.filter(s => s.varType.toLowerCase() !== 'input');
     const signals = (outputs.length ? outputs : model.flowSignals);
-    const known = signals.some(s => frSame(s.name, c.signal));
-    const groups = (v === 'Start' ? (view.start.find(g => frSame(g.case, found.case)) || { sets: [] as FrOrSet[] }).sets : view.interlock)
+    const stepSignals = v === 'Wait' && !c.external ? frStepSignalOptions(c.source, c.signal) : '';
+    const known = signals.some(s => frSame(s.name, c.signal)) || / selected>/.test(stepSignals);
+    const groups = frSetsOf(view, v, found.case)
       .map(s => s.group).filter((g, i, all) => g && all.findIndex(o => frSame(o, g)) === i);
+    const info = frStepsOf(code);
+    const stepField = v !== 'Wait' ? ''
+      : info && info.steps.length
+        ? `<label><span>Step</span><select id="fr-p-step">${info.steps.map(s => option(String(s.number), 'S' + s.number + (s.label ? ' — ' + s.label : ''), s.number === step)).join('')}
+            ${info.steps.some(s => s.number === step) ? '' : option(String(step), 'S' + step + ' (not in the diagram)', true)}</select></label>`
+        : `<label><span>Step</span><input id="fr-p-step" type="number" min="1" value="${step}"></label>`;
     fields = `<div class="fr-pform">
         <label><span>Source</span><select id="fr-p-source">${model.flows.filter(f => !frSame(f.code, code)).map(f => option(f.code, f.code + (f.name ? ' — ' + f.name : ''), !c.external && frSame(f.code, c.source))).join('')}
           ${option(GrafcetStudioFlowRelations.EXTERNAL, 'External signal', c.external)}</select></label>
         <label><span>Signal</span><select id="fr-p-signal-flow"${c.external ? ' class="is-hidden"' : ''}>${signals.map(s => option(s.name, s.name + (s.comment ? ' — ' + s.comment : ''), frSame(s.name, c.signal))).join('')}
+            ${v === 'Wait' ? `<optgroup id="fr-p-signal-steps" label="Steps it has finished">${stepSignals}</optgroup>` : ''}
             ${!c.external && !known ? option(c.signal, c.signal, true) : ''}</select>
           <input id="fr-p-signal-ext"${c.external ? '' : ' class="is-hidden"'} list="fr-p-signal-names" value="${frAttr(c.external ? c.signal : '')}" placeholder="variable name">
           <datalist id="fr-p-signal-names">${(frState ? frState.signals : []).map(s => `<option value="${frAttr(s.name)}">${esc(s.comment)}</option>`).join('')}</datalist></label>
+        ${stepField}
         <label><span>On / Off</span><select id="fr-p-on">${option('ON', 'ON', c.on)}${option('OFF', 'OFF (NOT)', !c.on)}</select></label>
         <label><span>OrGroup</span><input id="fr-p-orgroup" value="${frAttr(c.orGroup)}" list="fr-p-groups" placeholder="blank: AND with the rest">
           <datalist id="fr-p-groups">${groups.map(g => `<option value="${frAttr(g)}">`).join('')}</datalist></label>
@@ -733,11 +870,11 @@ function frGateDetailHtml(view: FrView, v: FrVar, kase: string, group: string): 
   const rows = set.conditions.map(c => c.row);
   return `${frDetailHead()}
     <div class="fr-detail-name">OR group ${esc(set.group)}</div>
-    <div class="fr-detail-sub">Into <span class="fr-v-${v} fr-vtext">${esc(code)}.${v}</span>${v === 'Start' ? ' · case ' + esc(kase) : ''}</div>
+    <div class="fr-detail-sub">Into <span class="fr-v-${v} fr-vtext">${esc(code)}.${v === 'Wait' ? esc(FR.waitName(Number(kase) || 0)) : v}</span>${v === 'Start' ? ' · case ' + esc(kase) : ''}</div>
     <div class="fr-muted">One of these is enough:</div>
     <div class="fr-members">${set.conditions.map(c => `<button class="fr-member" data-action="pick-cond" data-row="${c.row}" data-var="${v}">
         <code>${esc(frCondName(c))}</code><span class="fr-muted">${esc(c.signalComment || c.comment)}</span></button>`).join('')}</div>
-    ${editable ? `<button class="fr-add fr-v-${v} fr-add-wide" data-action="add-or" data-var="${v}" data-case="${frAttr(v === 'Start' ? kase : '')}" data-group="${frAttr(set.group)}">+ OR condition</button>` : ''}
+    ${editable ? `<button class="fr-add fr-v-${v} fr-add-wide" data-action="add-or" data-var="${v}" data-case="${frAttr(v === 'Start' ? kase : '')}" data-step="${v === 'Wait' ? frAttr(kase) : ''}" data-group="${frAttr(set.group)}">+ OR condition</button>` : ''}
     ${frExcelRowsHtml(rows)}
     ${editable ? `<div class="fr-detail-actions">
       <button class="btn" data-action="gate-split" data-var="${v}" data-case="${frAttr(kase)}" data-group="${frAttr(set.group)}" title="Clear the OrGroup of these rows: each must then hold (AND)">Split into AND</button>
@@ -784,7 +921,7 @@ function frFlowHtml(model: FrModel, code: string): string {
       <div class="fr-nchart" id="fr-chart">
         <svg class="fr-wires" id="fr-wires"></svg>
         <div class="fr-ncol fr-ncol-in"><div class="fr-col-title">${esc(flow.code)} NEEDS</div>
-          ${frBandHtml(model, view, 'Start', kase)}${frBandHtml(model, view, 'Interlock', kase)}</div>
+          ${frBandHtml(model, view, 'Start', kase)}${frBandHtml(model, view, 'Interlock', kase)}${frWaitBandsHtml(view)}</div>
         <div class="fr-ncol fr-ncol-mid">${frBlockHtml(view)}</div>
         <div class="fr-ncol fr-ncol-out"><div class="fr-col-title">NEEDS ${esc(flow.code)}</div>${frNeedsHtml(model, view)}</div>
       </div>
@@ -916,7 +1053,7 @@ function frOverviewHtml(model: FrModel, issues: FrIssue[]): string {
     <div class="fr-task">Left to right in the order flows start: a flow sits right of the flows its Start waits for. One wire per pair of flows;
       point at a wire for its rows, at a flow to see only its wires, click a flow to open it.</div>
     <div class="fr-legend">${toggles}<span class="fr-key fr-ov-key-cycle">Wait cycle</span>
-      <span class="fr-legend-hint">Click Start / Interlock to show or hide those wires.</span></div>
+      <span class="fr-legend-hint">Click Start / Interlock / Wait to show or hide those wires.</span></div>
     ${groupToggles}
     <div class="fr-ov" id="fr-ov">
       <svg class="fr-wires fr-ov-wires" id="fr-ov-wires"></svg>
@@ -1092,7 +1229,7 @@ function frDrawWires(): void {
   };
   chart.querySelectorAll<HTMLElement>('.fr-nset').forEach(function(set) {
     const v = set.dataset.var || '';
-    const pin = chart.querySelector(`[data-pin-in="${v}"]`);
+    const pin = chart.querySelector(`[data-pin-in="${CSS.escape(set.dataset.pin || v)}"]`);
     if (!pin) return;
     const cls = 'fr-v-' + v;
     const gate = set.querySelector('.fr-gate');
@@ -1154,9 +1291,12 @@ function frOnEditAction(action: string, el: HTMLElement): void {
   else if (!sheets) return;
   else if (action === 'add-flows') { state.form = { kind: 'flows' }; frRender(); }
   else if (action === 'add-case') { state.form = { kind: 'case' }; frRender(); }
-  else if (action === 'add-cond' && code) { state.form = { kind: 'relation', flow: code, side: 'in', var: (el.dataset.var || 'Start') as FrVar, case: el.dataset.case || '' }; frRender(); }
+  else if (action === 'add-cond' && code) {
+    state.form = { kind: 'relation', flow: code, side: 'in', var: frVarOf(el), case: el.dataset.case || '', step: Number(el.dataset.step) || undefined };
+    frRender();
+  }
   else if (action === 'add-or' && code) {
-    state.form = { kind: 'relation', flow: code, side: 'in', var: (el.dataset.var || 'Start') as FrVar, case: el.dataset.case || '', orGroup: el.dataset.group || '' };
+    state.form = { kind: 'relation', flow: code, side: 'in', var: frVarOf(el), case: el.dataset.case || '', orGroup: el.dataset.group || '', step: Number(el.dataset.step) || undefined };
     frRender();
   }
   else if (action === 'cond-apply') frApplyCondition();
@@ -1164,7 +1304,7 @@ function frOnEditAction(action: string, el: HTMLElement): void {
   else if ((action === 'gate-split' || action === 'gate-delete') && code) {
     const model = frModel();
     const view = model ? FR.flowView(model, code) : null;
-    const set = view ? frFindGate(view, (el.dataset.var === 'Interlock' ? 'Interlock' : 'Start'), el.dataset.case || '', el.dataset.group || '') : null;
+    const set = view ? frFindGate(view, frVarOf(el), el.dataset.case || '', el.dataset.group || '') : null;
     if (!set) return;
     const rows = set.conditions.map(c => c.row);
     if (action === 'gate-split') { state.pick = null; frEdit(FR.setOrGroup(sheets, rows, code, '')); }
@@ -1226,8 +1366,14 @@ function frApplyCondition(): void {
     if (error) error.textContent = external ? 'Name the external signal (a variable of the workbook).' : 'Choose a source and a signal.';
     return;
   }
+  const step = pick.var === 'Wait' ? Number(frField('fr-p-step')) : undefined;
+  if (step !== undefined && !(Number.isInteger(step) && step > 0)) {
+    const error = document.getElementById('fr-p-error');
+    if (error) error.textContent = 'Give the step that waits (a step number such as 2).';
+    return;
+  }
   frEditPicked(FR.editCondition(state.sheets, pick.row, state.selected, {
-    source, signal, on: frField('fr-p-on') !== 'OFF', orGroup: frField('fr-p-orgroup'), comment: frField('fr-p-comment')
+    source, signal, on: frField('fr-p-on') !== 'OFF', orGroup: frField('fr-p-orgroup'), comment: frField('fr-p-comment'), step
   }), pick.row);
 }
 
@@ -1318,15 +1464,24 @@ function frRelationFormHtml(state: FrState, model: FrModel, form: Extract<FrForm
   const normal = model.normalCase;
   const cases = FR.caseUsage(model).filter(c => c.name.toLowerCase() !== normal.toLowerCase());
   const preset = String(form.case || '');
-  const caseSelect = `<label class="fr-row"><span>Case</span><select id="fr-f-case">${option('', normal + ' (normal)', !cases.some(c => frSame(c.name, preset)))}
+  const caseSelect = `<label class="fr-row${form.var === 'Wait' ? ' is-hidden' : ''}" id="fr-f-caserow"><span>Case</span><select id="fr-f-case">${option('', normal + ' (normal)', !cases.some(c => frSame(c.name, preset)))}
       ${cases.map(c => option(c.name, c.name, frSame(c.name, preset))).join('')}${option('*new', 'New case…')}</select>
       <input id="fr-f-newcase" class="is-hidden" placeholder="case name"></label>`;
   const outputs = model.flowSignals.filter(s => s.varType.toLowerCase() !== 'input');
   const flowSignals = (outputs.length ? outputs : model.flowSignals).map(s => option(s.name, s.name + (s.comment ? ' — ' + s.comment : ''), s.name === 'Done')).join('');
-  const signalFields = `<select id="fr-f-signal-flow">${flowSignals}</select>
+  // Steps a flow has finished (S2.Done) are offered for Wait: of the source picked (side in) or of this flow (side out).
+  const stepSource = form.side === 'out' ? code : (others.length ? others[0].code : '');
+  const stepSignals = `<optgroup id="fr-f-signal-steps" label="Steps it has finished">${form.var === 'Wait' && stepSource ? frStepSignalOptions(stepSource, '') : ''}</optgroup>`;
+  const signalFields = `<select id="fr-f-signal-flow">${flowSignals}${stepSignals}</select>
       <input id="fr-f-signal-ext" class="is-hidden" list="fr-signal-names" placeholder="variable name, e.g. Auto_Mode">
       <datalist id="fr-signal-names">${state.signals.map(s => `<option value="${frAttr(s.name)}">${esc(s.comment)}</option>`).join('')}</datalist>`;
   const onOff = `<select id="fr-f-on">${option('ON', 'ON', true)}${option('OFF', 'OFF')}</select>`;
+  const ownSteps = form.side === 'in' ? frStepsOf(code) : null;
+  const stepRow = `<label class="fr-row${form.var === 'Wait' ? '' : ' is-hidden'}" id="fr-f-steprow"><span>Step</span>
+      <input id="fr-f-step" type="number" min="1" value="${form.step || ''}" list="fr-f-step-list"
+        placeholder="${frAttr(form.side === 'in' ? 'step of ' + code + ' that waits' : 'step of the waiting flow(s)')}">
+      <datalist id="fr-f-step-list">${(ownSteps ? ownSteps.steps : []).map(s => `<option value="${s.number}">${esc('S' + s.number + (s.label ? ' — ' + s.label : ''))}</option>`).join('')}</datalist>
+      <span class="fr-muted">${form.side === 'in' ? 'waits here' : 'they wait here'}</span></label>`;
   const vars = `<select id="fr-f-var">${GrafcetStudioFlowRelations.VARS.map(v => option(v, v, v === form.var)).join('')}</select>`;
   const checks = (name: string, list: typeof others, checked: string[]) => list.length
     ? `<div class="fr-checks">${list.map(f => `<label title="${frAttr(f.name)}"><input type="checkbox" name="${name}" value="${frAttr(f.code)}"${checked.indexOf(f.code) >= 0 ? ' checked' : ''}>${esc(f.code)}</label>`).join('')}</div>`
@@ -1334,7 +1489,8 @@ function frRelationFormHtml(state: FrState, model: FrModel, form: Extract<FrForm
   const comment = `<label class="fr-row"><span>Comment</span><input id="fr-f-comment" placeholder="why (optional)"></label>`
     + `<label class="fr-row"><span>OrGroup</span><input id="fr-f-orgroup" value="${frAttr(form.orGroup || '')}" placeholder="blank: AND with the rest; e.g. G1: OR with the other G1 rows"></label>`;
   const help = '<p class="fr-muted">Start: may begin (any one case is enough). Interlock: may run only while it holds (every case). '
-    + 'Rows with the same OrGroup, for the same flow, Var and case, OR together.</p>';
+    + 'Wait: stops at the step until it holds, e.g. another flow has finished a step (S2.Done). '
+    + 'Rows with the same OrGroup, for the same flow, Var and case (or step), OR together.</p>';
   if (form.side === 'in') {
     return {
       title: `${form.var} condition of ${code}`,
@@ -1342,7 +1498,7 @@ function frRelationFormHtml(state: FrState, model: FrModel, form: Extract<FrForm
         <label class="fr-row"><span>Source</span><select id="fr-f-source" data-focus>${others.map(f => option(f.code, f.code + (f.name ? ' — ' + f.name : ''))).join('')}
           ${option(GrafcetStudioFlowRelations.EXTERNAL, 'External signal (sensor, HMI, mode…)', !others.length)}</select></label>
         <label class="fr-row"><span>Signal</span>${signalFields}<span>is</span>${onOff}</label>
-        ${caseSelect}
+        ${stepRow}${caseSelect}
         <div class="fr-row"><span>Also for</span>${checks('fr-target', others, [])}</div>
         ${comment}${help}`
     };
@@ -1350,8 +1506,8 @@ function frRelationFormHtml(state: FrState, model: FrModel, form: Extract<FrForm
   return {
     title: `A flow that waits on ${code}`,
     body: `<div class="fr-row"><span>Flows</span>${checks('fr-target', others, [])}</div>
-      <label class="fr-row"><span>get</span>${vars}<span>when ${esc(code)}.</span><select id="fr-f-signal-flow" data-focus>${flowSignals}</select><span>is</span>${onOff}</label>
-      ${caseSelect}${comment}${help}`
+      <label class="fr-row"><span>get</span>${vars}<span>when ${esc(code)}.</span><select id="fr-f-signal-flow" data-focus>${flowSignals}${stepSignals}</select><span>is</span>${onOff}</label>
+      ${stepRow}${caseSelect}${comment}${help}`
   };
 }
 
@@ -1363,11 +1519,28 @@ function frOnFormChange(event: Event): void {
     const external = frField(prefix + 'source') === GrafcetStudioFlowRelations.EXTERNAL;
     document.getElementById(prefix + 'signal-flow')?.classList.toggle('is-hidden', external);
     document.getElementById(prefix + 'signal-ext')?.classList.toggle('is-hidden', !external);
+    frRefreshStepFields(prefix);
+  } else if (target.id === 'fr-f-var') {
+    frRefreshStepFields('fr-f-');
   } else if (target.id === 'fr-f-case') {
     const input = document.getElementById('fr-f-newcase');
     input?.classList.toggle('is-hidden', frField('fr-f-case') !== '*new');
     if (input && frField('fr-f-case') === '*new') input.focus();
   }
+}
+
+/** Wait shows Step and the S<n>.Done signals of the source, and hides Case (a wait point ignores cases). */
+function frRefreshStepFields(prefix: string): void {
+  const form = frState ? frState.form : null;
+  const panel = prefix === 'fr-p-';
+  const isWait = panel || frField('fr-f-var') === 'Wait';
+  const source = panel || (form && form.kind === 'relation' && form.side === 'in') ? frField(prefix + 'source')
+    : form && form.kind === 'relation' ? form.flow : '';
+  const group = document.getElementById(prefix + 'signal-steps');
+  if (group) group.innerHTML = isWait && source && source !== GrafcetStudioFlowRelations.EXTERNAL ? frStepSignalOptions(source, '') : '';
+  if (panel) return;
+  document.getElementById('fr-f-steprow')?.classList.toggle('is-hidden', !isWait);
+  document.getElementById('fr-f-caserow')?.classList.toggle('is-hidden', isWait);
 }
 
 function frFormError(text: string): void {
@@ -1411,9 +1584,15 @@ function frSubmitForm(): void {
     const caseName = caseChoice === '*new' ? frField('fr-f-newcase') : caseChoice;
     if (caseChoice === '*new' && !caseName) { frFormError('Give the new case a name.'); return; }
     const varName = frField('fr-f-var') as FrVar;
+    const step = Number(frField('fr-f-step'));
+    if (varName === 'Wait' && !(Number.isInteger(step) && step > 0)) {
+      frFormError('Give the step that waits (a step number such as 2).');
+      return;
+    }
     const fields: GrafcetStudioFlowRelations.RelationFields = {
       case: caseName, source: form.flow, signal: frField('fr-f-signal-flow'), on: frField('fr-f-on') !== 'OFF',
-      targets: frChecked('fr-target'), var: varName, comment: frField('fr-f-comment'), orGroup: frField('fr-f-orgroup')
+      targets: frChecked('fr-target'), var: varName, comment: frField('fr-f-comment'), orGroup: frField('fr-f-orgroup'),
+      step: varName === 'Wait' ? step : undefined
     };
     if (form.side === 'in') {
       fields.source = frField('fr-f-source');
