@@ -14,7 +14,7 @@ namespace GrafcetStudio.App.Workbook;
 /// and the hidden _Lists sheet, with drop-downs and the red marks for duplicates and unknown types.
 /// What the reader warns about is still written, so nothing in the project is lost on the way out.
 /// </summary>
-public static class VariableWorkbookWriter
+public static partial class VariableWorkbookWriter
 {
     private const int LastRow = 3000;
     private static readonly XLColor HeaderFill = XLColor.FromHtml("#1F4E78");
@@ -49,8 +49,9 @@ public static class VariableWorkbookWriter
         "   Mỗi biến 1 dòng: Label, Comment, rồi mỗi signal 1 cột, ô là địa chỉ của signal đó.",
         "   Tiêu đề cột là đường dẫn signal, struct lồng thì có dấu chấm (vd Valve.CoilA). Rê chuột vào tiêu đề để xem kiểu.",
         "   Cột signal đổi thứ tự được; app nhận theo tên tiêu đề. Ô trống = chưa có địa chỉ.",
-        "   Thêm signal vào StructData thì thêm cột cùng tên ở đây (hoặc xuất lại từ app).",
-        "   Struct mới dùng làm kiểu biến: thêm sheet đặt đúng tên struct, cột A = Label, B = Comment.",
+        "   Thêm signal vào StructData, hoặc thêm struct mới dùng làm kiểu biến: lưu file, đóng Excel, rồi trong app chọn Sync from Excel",
+        "   và bấm Add to Excel ở mục \"Struct sheets\": app thêm cột còn thiếu / sheet mới (đúng tên struct, đủ cột signal).",
+        "   Tự thêm tay cũng được: sheet đặt đúng tên struct, cột A = Label, B = Comment, rồi mỗi signal lá 1 cột.",
         "IOMapping - IO thật, như file import Physical IO: DeviceTag, PLCAddress, Direction, Description.",
         "   Việc nối IO với biến (mapping) làm trong app; file này chỉ cung cấp danh sách IO thật.",
         "Flows, Relations, Cases - Quan hệ giữa các flow. Relations và Cases chỉ để THIẾT KẾ (app không sinh code).",
@@ -83,7 +84,7 @@ public static class VariableWorkbookWriter
     /// <summary>A struct sheet: the struct, its sheet name, its signal columns and the variables of that type.</summary>
     private sealed record StructSheet(string TypeName, string SheetName, IReadOnlyList<StructColumn> Columns, IReadOnlyList<WorkbookVariable> Variables)
     {
-        public string AddressRange => Columns.Count == 0 ? string.Empty : "$C$2:$" + XLHelper.GetColumnLetterFromNumber(Columns.Count + 2) + "$" + LastRow;
+        public string AddressRange => Columns.Count == 0 ? string.Empty : StructAddressRange(Columns.Count + 2);
     }
 
     /// <param name="Signal">Null for a path the struct does not have (kept so its addresses are not lost).</param>
@@ -204,11 +205,17 @@ public static class VariableWorkbookWriter
         public IReadOnlyList<string> AddressRanges { get; }
 
         public CrossChecks(IReadOnlyList<StructSheet> structSheets)
+            : this(structSheets.Select(s => (s.SheetName, s.Columns.Count + 2)).ToList())
+        {
+        }
+
+        /// <param name="structSheets">Each struct sheet with its last signal column (2 when it has none).</param>
+        public CrossChecks(IReadOnlyList<(string SheetName, int LastColumn)> structSheets)
         {
             LabelRanges = new[] { SheetRef(WorkbookFormat.VariablesSheet, $"$A$2:$A${LastRow}") }
                 .Concat(structSheets.Select(s => SheetRef(s.SheetName, $"$A$2:$A${LastRow}"))).ToList();
             AddressRanges = new[] { SheetRef(WorkbookFormat.VariablesSheet, $"$C$2:$C${LastRow}"), SheetRef(WorkbookFormat.IOMappingSheet, $"$B$2:$B${LastRow}") }
-                .Concat(structSheets.Where(s => s.Columns.Count > 0).Select(s => SheetRef(s.SheetName, s.AddressRange))).ToList();
+                .Concat(structSheets.Where(s => s.LastColumn > 2).Select(s => SheetRef(s.SheetName, StructAddressRange(s.LastColumn)))).ToList();
         }
 
         /// <summary>"COUNTIF(r1,cell)+COUNTIF(r2,cell)...&gt;1", or just <paramref name="own"/> when that would be too long.</summary>
@@ -218,6 +225,9 @@ public static class VariableWorkbookWriter
             return all.Length <= MaxFormulaLength ? all : $"COUNTIF({own},{cell})>1";
         }
     }
+
+    /// <summary>"$C$2:$F$3000": the address cells of a struct sheet whose last signal column is <paramref name="lastColumn"/>.</summary>
+    private static string StructAddressRange(int lastColumn) => "$C$2:$" + XLHelper.GetColumnLetterFromNumber(lastColumn) + "$" + LastRow;
 
     private static string SheetRef(string sheet, string range) => "'" + sheet.Replace("'", "''") + "'!" + range;
 
@@ -365,7 +375,11 @@ public static class VariableWorkbookWriter
         }
         Widths(sheet, 30, 14, 14, 36);
         Frame(sheet, 4);
+        MarkVariables(sheet, checks);
+    }
 
+    private static void MarkVariables(IXLWorksheet sheet, CrossChecks checks)
+    {
         var lists = "_Lists!$A$2:$A$" + (WorkbookFormat.PrimitiveTypes.Count + 1);
         Mark(sheet, "A2:A" + LastRow, $"AND($A2<>\"\",{CrossChecks.Duplicate(checks.LabelRanges, $"$A$2:$A${LastRow}", "$A2")})");
         Mark(sheet, "A2:A" + LastRow, $"AND($A2<>\"\",COUNTIF(StructData!$A$2:$A${LastRow},$A2)>0)");
@@ -378,23 +392,7 @@ public static class VariableWorkbookWriter
         sheet.SetTabColor(StructTabColor);
         HeaderCell(sheet.Cell(1, 1), WorkbookFormat.StructSheetHeaders[0], key: true);
         HeaderCell(sheet.Cell(1, 2), WorkbookFormat.StructSheetHeaders[1], key: false);
-        for (var i = 0; i < plan.Columns.Count; i++)
-        {
-            var column = plan.Columns[i];
-            var cell = sheet.Cell(1, i + 3);
-            HeaderCell(cell, column.Path, key: false);
-            if (column.Signal is null)
-            {
-                cell.Style.Fill.BackgroundColor = ErrorFill;
-                cell.Style.Font.FontColor = XLColor.Black;
-                cell.CreateComment().AddText($"\"{column.Path}\" không phải signal của struct {plan.TypeName}.");
-            }
-            else
-            {
-                cell.CreateComment().AddText(column.Signal.DataType + (column.Signal.Comment.Length > 0 ? " - " + column.Signal.Comment : string.Empty));
-            }
-            sheet.Column(i + 3).Width = Math.Max(11, Math.Min(column.Path.Length + 3, 24));
-        }
+        for (var i = 0; i < plan.Columns.Count; i++) WriteStructColumnHeader(sheet, i + 3, plan.Columns[i], plan.TypeName);
 
         var lastColumn = plan.Columns.Count + 2;
         var row = 2;
@@ -411,13 +409,36 @@ public static class VariableWorkbookWriter
         sheet.Column(2).Width = 28;
         sheet.SheetView.Freeze(1, 1);
         sheet.Range(1, 1, 1, lastColumn).SetAutoFilter();
+        MarkStructSheet(sheet, lastColumn, checks);
+    }
 
+    /// <summary>Header of a signal column: the leaf path, with its type and comment in a note (red when the struct lacks it).</summary>
+    private static void WriteStructColumnHeader(IXLWorksheet sheet, int columnNumber, StructColumn column, string typeName)
+    {
+        var cell = sheet.Cell(1, columnNumber);
+        HeaderCell(cell, column.Path, key: false);
+        if (column.Signal is null)
+        {
+            cell.Style.Fill.BackgroundColor = ErrorFill;
+            cell.Style.Font.FontColor = XLColor.Black;
+            cell.CreateComment().AddText($"\"{column.Path}\" không phải signal của struct {typeName}.");
+        }
+        else
+        {
+            cell.CreateComment().AddText(column.Signal.DataType + (column.Signal.Comment.Length > 0 ? " - " + column.Signal.Comment : string.Empty));
+        }
+        sheet.Column(columnNumber).Width = Math.Max(11, Math.Min(column.Path.Length + 3, 24));
+    }
+
+    /// <param name="lastColumn">Last signal column (2 when the sheet has none).</param>
+    private static void MarkStructSheet(IXLWorksheet sheet, int lastColumn, CrossChecks checks)
+    {
         Mark(sheet, "A2:A" + LastRow, $"AND($A2<>\"\",{CrossChecks.Duplicate(checks.LabelRanges, $"$A$2:$A${LastRow}", "$A2")})");
         Mark(sheet, "A2:A" + LastRow, $"AND($A2<>\"\",COUNTIF(StructData!$A$2:$A${LastRow},$A2)>0)");
-        if (plan.Columns.Count > 0)
+        if (lastColumn > 2)
         {
             var range = "C2:" + XLHelper.GetColumnLetterFromNumber(lastColumn) + LastRow;
-            Mark(sheet, range, $"AND(C2<>\"\",{CrossChecks.Duplicate(checks.AddressRanges, plan.AddressRange, "C2")})");
+            Mark(sheet, range, $"AND(C2<>\"\",{CrossChecks.Duplicate(checks.AddressRanges, StructAddressRange(lastColumn), "C2")})");
         }
     }
 
@@ -436,6 +457,11 @@ public static class VariableWorkbookWriter
         }
         Widths(sheet, 16, 14, 11, 34);
         Frame(sheet, 4);
+        MarkIOMapping(sheet, checks);
+    }
+
+    private static void MarkIOMapping(IXLWorksheet sheet, CrossChecks checks)
+    {
         Mark(sheet, "A2:A" + LastRow, $"AND($A2<>\"\",COUNTIF($A$2:$A${LastRow},$A2)>1)");
         Mark(sheet, "B2:B" + LastRow, $"AND($B2<>\"\",{CrossChecks.Duplicate(checks.AddressRanges, $"$B$2:$B${LastRow}", "$B2")})");
     }

@@ -70,7 +70,7 @@ public static class FlowRelationsWriter
     }
 
     /// <summary>Applies <paramref name="edit"/> to the workbook in <paramref name="bytes"/>, then backs the file up and replaces it.</summary>
-    private static string Rewrite(string path, byte[] bytes, DateTime now, Action<XLWorkbook> edit, string lockedMessage)
+    internal static string Rewrite(string path, byte[] bytes, DateTime now, Action<XLWorkbook> edit, string lockedMessage)
     {
         byte[] output;
         using (var input = new MemoryStream(bytes))

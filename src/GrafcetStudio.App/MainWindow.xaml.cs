@@ -380,7 +380,10 @@ public partial class MainWindow : Window
                         RequestId = GetOptionalString(payload, "requestId"),
                         Path = GetOptionalString(payload, "path"),
                         Hash = GetOptionalString(payload, "hash"),
-                        FlowsJson = payload.TryGetProperty("flows", out var flowsElement) && flowsElement.ValueKind == JsonValueKind.Array ? flowsElement.GetRawText() : string.Empty
+                        FlowsJson = payload.TryGetProperty("flows", out var flowsElement) && flowsElement.ValueKind == JsonValueKind.Array ? flowsElement.GetRawText() : string.Empty,
+                        Structs = payload.TryGetProperty("structs", out var structsElement) && structsElement.ValueKind == JsonValueKind.Array
+                            ? structsElement.EnumerateArray().Where(e => e.ValueKind == JsonValueKind.String).Select(e => e.GetString() ?? string.Empty).Where(s => s.Length > 0).ToList()
+                            : new List<string>()
                     };
                     _eventAggregator.GetEvent<VariableWorkbookFileRequestedEvent>().Publish(message);
                     break;

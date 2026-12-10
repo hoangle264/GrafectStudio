@@ -87,14 +87,16 @@ public class ExportVariableWorkbookPayload
 
 public class VariableWorkbookFilePayload
 {
-    /// <summary>"check", "open", "watch" (empty Path stops watching), "backup", "addFlowStepMembers" or "addFlows".</summary>
+    /// <summary>"check", "open", "watch" (empty Path stops watching), "backup", "addFlowStepMembers", "addFlows" or "addStructSheets".</summary>
     public string Action { get; set; } = string.Empty;
     public string RequestId { get; set; } = string.Empty;
     public string Path { get; set; } = string.Empty;
-    /// <summary>addFlowStepMembers / addFlows: hash of the file as Sync read it; a different file on disk is refused.</summary>
+    /// <summary>addFlowStepMembers / addFlows / addStructSheets: hash of the file as Sync read it; a different file on disk is refused.</summary>
     public string Hash { get; set; } = string.Empty;
     /// <summary>addFlows: the Flows rows to append, as a JSON array of { row, orig, cells }.</summary>
     public string FlowsJson { get; set; } = string.Empty;
+    /// <summary>addStructSheets: structs whose missing sheet or signal columns are added.</summary>
+    public List<string> Structs { get; set; } = new();
 }
 
 public class ReadTemplateFilePayload

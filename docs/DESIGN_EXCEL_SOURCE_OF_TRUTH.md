@@ -65,10 +65,15 @@ Một file .xlsx là bản gốc cho Struct Data, bảng biến và IO Mapping. 
 ### Sheet struct (định dạng 2.0, 2026-12-03)
 - Tên sheet = tên struct. Tên mà Excel không cho (quá 31 ký tự, có `: \ / ? * [ ]`, trùng sheet cố định như `Variables`) thì đổi theo `WorkbookFormat.StructSheetNames`: thay ký tự cấm bằng `_`, cắt còn 31, trùng thì thêm `~2`, `~3`. Writer và reader cùng gọi hàm này theo thứ tự StructData nên luôn khớp. Reader khớp tên sheet với struct trước theo đúng tên (không phân biệt hoa thường), rồi mới theo tên đã đổi.
 - Writer chỉ tạo sheet cho struct có biến dùng; struct chỉ nằm lồng (vd Valve) không có sheet. Thêm struct mới làm kiểu biến: tự thêm sheet đặt đúng tên struct, A1 = Label, B1 = Comment.
+- Thêm 2026-12-09 (người dùng: thêm sheet bằng tay khó): Sync from Excel có khung "Struct sheets" + nút Add to Excel (giống thêm step members / flows: file không đổi từ lúc đọc, Excel phải đóng file, sao lưu trước).
+  - Reader báo `StructsWithoutSheet`: struct trong StructData chưa có sheet, không bị struct khác lồng (hoặc bị lồng nhưng có dòng Variables dùng làm kiểu). Struct hệ thống cũng được liệt kê; người dùng bỏ tick nếu không cần.
+  - Reader báo `StructSheets[].MissingColumns`: signal lá chưa có cột (kể cả qua struct lồng: thêm signal vào CylUnit thì sheet Gripper chứa CylUnit cũng thiếu cột).
+  - Mỗi mục 1 ô tick (mặc định tick). Add to Excel: sheet mới đặt ngay trước IOMapping, có Label, Comment, đủ cột lá, ghi chú kiểu + comment, tab tím; cột thiếu thêm sau cột cuối cùng, không chèn giữa nên dữ liệu không xê dịch.
+  - Sau khi thêm, app viết lại công thức tô đỏ (các định dạng điều kiện có COUNTIF) ở Variables, IOMapping và mọi sheet struct để công thức trùng tính cả sheet/cột mới, và sinh lại StructView. Các sheet khác (sheet ghi chú của người dùng...) để nguyên.
 - Sheet không phải sheet cố định, không khớp struct nào: nếu A1 = `Label` thì coi là sheet của một kiểu không có trong StructData (cảnh báo, giữ biến với kiểu = tên sheet, các cột lấy đúng như ghi); nếu không thì bỏ qua (sheet ghi chú của người dùng).
 - Cảnh báo ở sheet struct: cột không phải signal (giữ như ghi, tiêu đề tô đỏ khi xuất), cột là struct lồng (bỏ cột), cột lặp (giữ cột đầu), cột không tiêu đề mà có dữ liệu (bỏ cột), Label trống / trùng (bỏ dòng), 2 sheet cùng 1 struct (bỏ sheet sau).
 - Dòng ở Variables có DataType là struct: nếu sheet struct đã khai biến đó thì bỏ dòng; nếu chưa thì giữ biến với địa chỉ trống, cảnh báo nên chuyển sang sheet struct. Label có dấu chấm ở Variables (kiểu dòng con của định dạng 1) thì bỏ dòng.
-- Đánh dấu đỏ trong Excel: trùng Label và trùng địa chỉ so trên mọi sheet có lúc xuất (công thức COUNTIF qua từng sheet). Sheet struct thêm tay sau khi xuất không nằm trong công thức; app vẫn cảnh báo khi Sync.
+- Đánh dấu đỏ trong Excel: trùng Label và trùng địa chỉ so trên mọi sheet có lúc xuất (công thức COUNTIF qua từng sheet). Sheet struct thêm tay sau khi xuất không nằm trong công thức (thêm qua Sync › Add to Excel thì có); app vẫn cảnh báo khi Sync.
 - Không đọc định dạng 1.0 (chỉ có file thử, xuất lại là xong). File mẫu đã sinh lại bằng writer, thêm biến `CY_Lift` để sheet CylUnit có 2 dòng.
 
 ## Luồng làm việc

@@ -211,6 +211,14 @@ public class FileIOOrchestrator
                         await _bridge.SendVariableWorkbookFileAsync(VariableWorkbookMessage.File("flowsAdded", payload.RequestId, path, status, backupPath));
                         break;
                     }
+                case "addStructSheets":
+                    {
+                        var structs = payload.Structs;
+                        var backupPath = await System.Threading.Tasks.Task.Run(() => VariableWorkbookWriter.AddStructSheets(path, structs, payload.Hash ?? string.Empty, DateTime.Now));
+                        var status = await System.Threading.Tasks.Task.Run(() => VariableWorkbookFile.Status(path));
+                        await _bridge.SendVariableWorkbookFileAsync(VariableWorkbookMessage.File("structSheetsAdded", payload.RequestId, path, status, backupPath));
+                        break;
+                    }
                 default:
                     throw new InvalidOperationException($"Unknown workbook file action \"{payload.Action}\".");
             }

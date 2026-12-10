@@ -17,8 +17,10 @@ interface WsState {
   hash: string;
   /** Opened by the app itself (file saved, startup check): no dialog when there is nothing to apply. */
   quiet: boolean;
-  /** Request id of a pending "Add to Excel" (struct Flow step members, or flows); one write at a time. */
+  /** Request id of a pending "Add to Excel" (struct Flow step members, flows, struct sheets); one write at a time. */
   adding?: string;
+  /** Structs the user unticked in "Struct sheets" (kept across re-renders of the dialog). */
+  structSheetsSkipped?: string[];
 }
 
 let wsState: WsState | null = null;
@@ -87,9 +89,11 @@ function receiveVariableWorkbook(message: WsMessage): void {
       wbRefreshUi();
       if (quiet && !warnings.length && !wsMissingStepMembers().length) {
         const flows = wsFlowsToAdd().length;
+        const structSheets = wsStructSheetGaps().length;
         wsState = null;
         toast('✓ ' + wsFileName(path) + ' matches the project.'
-          + (flows ? ' ' + flows + ' Macro diagram(s) have no row on the Flows sheet: open Sync from Excel to add them.' : ''));
+          + (flows ? ' ' + flows + ' Macro diagram(s) have no row on the Flows sheet: open Sync from Excel to add them.' : '')
+          + (structSheets ? ' ' + structSheets + ' struct(s) have no sheet or lack signal columns: open Sync from Excel to add them.' : ''));
         return;
       }
     } else {
@@ -141,7 +145,7 @@ function wsAddButtonHtml(onclick: string): string {
   return '<button class="btn a" onclick="' + onclick + '"' + (busy ? ' disabled' : '') + '>' + (busy ? 'Adding…' : 'Add to Excel') + '</button>';
 }
 
-/** Posts one "Add to Excel" write; the host answers with flowStepMembers / flowsAdded (or error). */
+/** Posts one "Add to Excel" write; the host answers with flowStepMembers / flowsAdded / structSheetsAdded (or error). */
 function wsPostAdd(action: string, extra?: Record<string, unknown>): void {
   const host = wsHost();
   if (!host || !wsState || !wsState.path || wsState.adding) return;
@@ -202,6 +206,70 @@ function wsOnFlowsAdded(message: { requestId: string; path: string; backupPath: 
   showWorkbookSync(message.path);
 }
 
+/** What a struct lacks in the file: its own sheet, or some signal columns on the sheet it has. */
+interface WsStructSheetGap { struct: string; sheet: string; missingColumns: string[]; }
+
+/**
+ * Structs to offer in "Struct sheets": every struct that can be a variable type and has no sheet yet (a new device
+ * struct declared in StructData), then every struct sheet that lacks columns for some of its signals (signals added
+ * to StructData after the sheet was made). Each is ticked unless the user unticked it.
+ */
+function wsStructSheetGaps(): WsStructSheetGap[] {
+  const workbook = wsState && wsState.workbook;
+  if (!workbook) return [];
+  const missing = (workbook.structsWithoutSheet || []).map(name => ({ struct: name, sheet: '', missingColumns: [] as string[] }));
+  const columns = (workbook.structSheets || []).filter(sheet => sheet.missingColumns && sheet.missingColumns.length);
+  return missing.concat(columns);
+}
+
+function wsStructSheetPicked(name: string): boolean {
+  return !(wsState && wsState.structSheetsSkipped && wsState.structSheetsSkipped.indexOf(name) >= 0);
+}
+
+function wsStructSheetsHtml(): string {
+  const gaps = wsStructSheetGaps();
+  if (!gaps.length) return '';
+  const items = gaps.map(function(gap) {
+    const what = gap.sheet
+      ? 'sheet <b>' + esc(gap.sheet) + '</b> lacks ' + gap.missingColumns.length + ' column(s): <b>' + gap.missingColumns.slice(0, 8).map(esc).join(', ') + '</b>'
+        + (gap.missingColumns.length > 8 ? ' and ' + (gap.missingColumns.length - 8) + ' more' : '')
+      : 'has no sheet';
+    return '<label class="ws-struct-sheet"><input type="checkbox" data-struct="' + esc(gap.struct) + '"'
+      + (wsStructSheetPicked(gap.struct) ? ' checked' : '') + ' onchange="wsToggleStructSheet(this)"> Struct <b>' + esc(gap.struct) + '</b> ' + what + '</label>';
+  }).join('');
+  const picked = gaps.filter(gap => wsStructSheetPicked(gap.struct)).length;
+  const busy = !!(wsState && wsState.adding);
+  return '<div class="ws-flow-members">'
+    + '<div>⚠ Struct sheets: struct variables are declared on the sheet named after their struct, one column per signal. '
+    + 'Add to Excel writes the sheets and columns ticked below, so you only fill in the variables.</div>'
+    + items
+    + '<button class="btn a" onclick="wsAddStructSheets()"' + (busy || !picked ? ' disabled' : '') + '>' + (busy ? 'Adding…' : 'Add to Excel') + '</button>'
+    + '<span class="ws-flow-members-note">New sheets go before IOMapping; missing columns go after the last column (backup first). Close the file in Excel before.</span>'
+    + '</div>';
+}
+
+function wsToggleStructSheet(box: HTMLInputElement): void {
+  if (!wsState) return;
+  const name = box.dataset.struct || '';
+  const skipped = (wsState.structSheetsSkipped || []).filter(item => item !== name);
+  if (!box.checked) skipped.push(name);
+  wsState.structSheetsSkipped = skipped;
+  wsRenderDiff();
+}
+
+function wsAddStructSheets(): void {
+  const structs = wsStructSheetGaps().map(gap => gap.struct).filter(wsStructSheetPicked);
+  if (structs.length) wsPostAdd('addStructSheets', { structs });
+}
+
+/** Host answer to wsAddStructSheets: read the file again (the new sheets have no variables, so nothing else changes). */
+function wsOnStructSheetsAdded(message: { requestId: string; path: string; backupPath: string }): void {
+  if (!wsState || message.requestId !== wsState.adding) return;
+  toast('✓ Struct sheets added to ' + wsFileName(message.path) + (message.backupPath ? ' (backup: ' + wsFileName(message.backupPath) + ')' : '')
+    + '. Open the file in Excel to fill in the variables.');
+  showWorkbookSync(message.path);
+}
+
 /** Broken rules the sync works around; listed so they can be fixed in Excel, but they do not stop Apply. */
 function wsWarningsHtml(warnings: GrafcetStudioWorkbookSync.WorkbookIssue[], open: boolean): string {
   return '<details class="ws-warnings"' + (open ? ' open' : '') + '>'
@@ -257,7 +325,7 @@ function wsRowHtml(row: WsDiffRow): string {
 function wsRenderDiff(): void {
   const state = wsState;
   if (!state) return;
-  const warnings = wsStepMembersHtml() + wsFlowsHtml() + (state.warnings.length ? wsWarningsHtml(state.warnings, state.warnings.length <= 10) : '');
+  const warnings = wsStepMembersHtml() + wsFlowsHtml() + wsStructSheetsHtml() + (state.warnings.length ? wsWarningsHtml(state.warnings, state.warnings.length <= 10) : '');
   if (!state.rows.length) {
     wsRenderModal(warnings + '<div class="ws-empty">✓ The project already matches this workbook.</div>', '', false);
     return;

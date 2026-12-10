@@ -86,7 +86,9 @@ public static class VariableWorkbookReader
                 FlowLinks = ReadFlowLinks(workbook),
                 MissingFlowStepMembers = FlowRelationsFormat.MissingStepMembers(structs
                     .FirstOrDefault(s => string.Equals(s.Name, FlowRelationsFormat.FlowStructName, StringComparison.OrdinalIgnoreCase))
-                    ?.Signals.Select(signal => signal.Name))
+                    ?.Signals.Select(signal => signal.Name)),
+                StructSheets = builder.StructSheets.ToList(),
+                StructsWithoutSheet = builder.StructsWithoutSheet(structs)
             };
         // Struct sheets are reported between Variables and IOMapping, in workbook order.
         var order = SheetOrder.Take(4).Concat(structSheets).Concat(SheetOrder.Skip(4)).ToList();
@@ -406,6 +408,24 @@ public static class VariableWorkbookReader
 
         public IReadOnlyList<WorkbookVariable> Variables => variables;
 
+        private readonly List<WorkbookStructSheet> structSheets = new();
+        public IReadOnlyList<WorkbookStructSheet> StructSheets => structSheets;
+
+        /// <summary>
+        /// Structs without a sheet that can be a variable type: not nested in another struct, or nested but used by a
+        /// Variables row. Call after the struct sheets and Variables were read.
+        /// </summary>
+        public IReadOnlyList<string> StructsWithoutSheet(IReadOnlyList<WorkbookStruct> structs)
+        {
+            var nested = new HashSet<string>(structs.SelectMany(s => s.Signals).Select(signal => signal.DataType), StringComparer.OrdinalIgnoreCase);
+            var usedInVariables = new HashSet<string>(structRowsInVariables.Select(entry => entry.Type.Name), StringComparer.OrdinalIgnoreCase);
+            return structs
+                .Where(s => !claimedStructs.Contains(s.Name) && (!nested.Contains(s.Name) || usedInVariables.Contains(s.Name)))
+                .Select(s => s.Name)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+        }
+
         public void UseStructs(IReadOnlyList<WorkbookStruct> structs)
         {
             types = WorkbookStructTypes.ToDeviceTypes(structs);
@@ -544,6 +564,7 @@ public static class VariableWorkbookReader
                 }
                 columns.Add((column, path, leaf));
             }
+            structSheets.Add(new WorkbookStructSheet(typeName, name, leaves.Where(leaf => !columns.Any(c => c.Leaf && c.Path == leaf)).ToList()));
 
             for (var row = 2; row <= lastRow; row++)
             {

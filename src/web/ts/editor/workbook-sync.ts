@@ -29,7 +29,13 @@ namespace GrafcetStudioWorkbookSync {
     flowLinks?: WorkbookFlowLink[];
     /** Step members (ActiveWord, CompleteWord, StepNo) the declared struct Flow lacks; Sync offers to add them to the file. */
     missingFlowStepMembers?: string[];
+    /** Every sheet read as a struct sheet, with the leaf columns it lacks. Read only. */
+    structSheets?: WorkbookStructSheet[];
+    /** Structs that can be a variable type but have no sheet yet; Sync offers to add them to the file. Read only. */
+    structsWithoutSheet?: string[];
   }
+  /** A struct sheet as read: `struct` is the StructData struct (the sheet name for a type StructData lacks). */
+  export interface WorkbookStructSheet { struct: string; sheet: string; missingColumns: string[]; }
   /** blocking: the file could not be read. Otherwise a warning: the row was read as the message says. */
   export interface WorkbookIssue { sheet: string; row: number; message: string; text: string; blocking?: boolean; }
   export interface WorkbookMessage {

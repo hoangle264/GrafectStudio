@@ -27,7 +27,21 @@ public sealed record VariableWorkbook(
     /// them to the file. Empty when struct Flow has them all or is not declared.
     /// </summary>
     public IReadOnlyList<string> MissingFlowStepMembers { get; init; } = System.Array.Empty<string>();
+
+    /// <summary>Every sheet read as a struct sheet, in workbook order.</summary>
+    public IReadOnlyList<WorkbookStructSheet> StructSheets { get; init; } = System.Array.Empty<WorkbookStructSheet>();
+
+    /// <summary>
+    /// StructData structs that can be a variable type but have no sheet yet, in StructData order: structs no other
+    /// struct nests, plus nested ones that a Variables row uses as its type. The Sync dialog offers to add their sheets.
+    /// </summary>
+    public IReadOnlyList<string> StructsWithoutSheet { get; init; } = System.Array.Empty<string>();
 }
+
+/// <summary>A struct sheet as read.</summary>
+/// <param name="Struct">The StructData struct, or the sheet name for a type StructData lacks.</param>
+/// <param name="MissingColumns">Leaf paths of the struct that have no column on the sheet (the Sync dialog offers to add them).</param>
+public sealed record WorkbookStructSheet(string Struct, string Sheet, IReadOnlyList<string> MissingColumns);
 
 /// <summary>A Flows row: the flow variable <paramref name="Code"/> drives the diagram named <paramref name="Diagram"/>.</summary>
 /// <param name="Diagram">The Diagram cell, or the code itself when that cell is blank or the column is missing.</param>
