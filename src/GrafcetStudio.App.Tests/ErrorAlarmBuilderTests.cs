@@ -291,7 +291,7 @@ public class ErrorAlarmBuilderTests
         var result = ErrorAlarmBuilder.Build(payload, Library());
 
         var error = Assert.Single(result.Errors);
-        Assert.Contains("Struct Data \"Alarm\": set VarType App for Error", error);
+        Assert.Contains("Struct Data \"Alarm\": Error must be App only (VarType App in the StructData sheet, then Sync from Excel)", error);
     }
 
     [Fact]

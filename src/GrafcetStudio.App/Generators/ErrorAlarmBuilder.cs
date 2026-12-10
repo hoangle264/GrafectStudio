@@ -83,7 +83,7 @@ public static class ErrorAlarmBuilder
                 .ToList();
             if (notAppOnly.Count > 0)
             {
-                result.Errors.Add($"Struct Data \"{type.Name}\": set VarType App for {string.Join(" and ", notAppOnly)}.");
+                result.Errors.Add($"Struct Data \"{type.Name}\": {string.Join(" and ", notAppOnly)} must be App only (VarType App in the StructData sheet, then Sync from Excel).");
             }
             var active = FindSignal(type, ActiveField);
             if (active is null)
