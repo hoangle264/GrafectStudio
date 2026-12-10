@@ -53,14 +53,15 @@ public sealed class ErrorGenerator : IErrorGenerator
         {
             index,
             name = alarm.Name,
-            functionName = alarm.FunctionName,
             device = alarm.Device,
             deviceType = alarm.DeviceType,
-            error = alarm.Error,
-            errorId = alarm.ErrorId,
+            errorName = alarm.ErrorName,
             errorCode = alarm.ErrorCode,
             compare = alarm.CompareOp,
             message = alarm.Message,
+            errorSignal = alarm.ErrorSignal,
+            errorIdSignal = alarm.ErrorIdSignal,
+            active = alarm.Active,
             signalAddresses = alarm.SignalAddresses
         }).ToList();
 

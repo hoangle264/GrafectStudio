@@ -20,7 +20,7 @@ public class DeviceSignal
     public string? NestedTypeId { get; init; }
 
     /// <summary>
-    /// True for a member that exists only in the app (e.g. Alarm.FunctionName, Alarm.Device). Each instance
+    /// True for a member that exists only in the app (e.g. Alarm.Device, Alarm.Error). Each instance
     /// keeps its value in <see cref="DeviceVariable.SignalAddresses"/>; the member is never declared on the PLC
     /// (struct type, UDT, global declarations) and gets no label fallback.
     /// </summary>

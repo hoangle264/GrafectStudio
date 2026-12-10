@@ -9,12 +9,13 @@ using Xunit;
 namespace GrafcetStudio.App.Tests;
 
 /// <summary>
-/// Error.mnm alarms: each Alarm (app-only FunctionName + Device) is wired to the Error / ErrorID signals that
-/// its device's type names in Devices.json, resolved to the device's real addresses.
+/// Error.mnm alarms: each Alarm row (app-only Device + Error, optional Compare) is wired to the Error / ErrorID
+/// signals that its device's type names in Devices.json, resolved to the device's real addresses; the named
+/// error gives the ErrorID value.
 /// </summary>
 public class ErrorAlarmBuilderTests
 {
-    private static List<DeviceType> Types(bool appOnly = true) => new()
+    private static List<DeviceType> Types(bool appOnly = true, bool withCompare = true) => new()
     {
         new() { Id = "t-status", Name = "CylStatus", Signals = new List<DeviceSignal>
         {
@@ -32,21 +33,30 @@ public class ErrorAlarmBuilderTests
         } },
         new() { Id = "t-alarm", Name = "Alarm", Signals = new List<DeviceSignal>
         {
-            new() { Id = "Trigger", Name = "Trigger", DataType = "Bool" },
-            new() { Id = "FunctionName", Name = "FunctionName", DataType = "String", AppOnly = appOnly },
+            new() { Id = "Active", Name = "Active", DataType = "Bool" },
+            new() { Id = "Code", Name = "Code", DataType = "Int" },
             new() { Id = "Device", Name = "Device", DataType = "String", AppOnly = true },
-            new() { Id = "ErrorCode", Name = "ErrorCode", DataType = "UInt", AppOnly = true }
-        } }
+            new() { Id = "Error", Name = "Error", DataType = "String", AppOnly = appOnly }
+        }.Concat(withCompare
+            ? new[] { new DeviceSignal { Id = "Compare", Name = "Compare", DataType = "String", AppOnly = true } }
+            : Array.Empty<DeviceSignal>()).ToList() }
     };
 
-    private static DeviceLibraryRoot Library(string errorSignal = "Status.Error", string errorIdSignal = "Status.ErrorID")
+    private static List<DeviceErrorCode> CylinderCodes() => new()
+    {
+        new() { Id = "ExtendNG", Code = 1, Message = "Extend timeout" },
+        new() { Id = "RetractNG", Code = 2, Message = "Retract timeout" }
+    };
+
+    private static DeviceLibraryRoot Library(
+        string errorSignal = "Status.Error", string errorIdSignal = "Status.ErrorID", List<DeviceErrorCode>? codes = null)
         => new(new List<DeviceLibraryEntry>
         {
             new() { DeviceId = "cylinder", Name = "Cylinder", Error = new DeviceErrorSignals
             {
                 ErrorSignal = errorSignal,
                 ErrorIdSignal = errorIdSignal,
-                Codes = new List<DeviceErrorCode> { new() { Id = 1, Message = "Extend timeout" }, new() { Id = 2, Message = "Retract timeout" } }
+                Codes = codes ?? CylinderCodes()
             } },
             new() { DeviceId = "motor", Name = "Motor" }
         });
@@ -58,13 +68,13 @@ public class ErrorAlarmBuilderTests
         SignalAddresses = new Dictionary<string, string> { ["CoilA"] = "", ["Status.Error"] = error ?? "", ["Status.ErrorID"] = errorId ?? "" }
     };
 
-    private static DeviceVariable Alarm(string label, string functionName, string device, string errorCode = "1") => new()
+    private static DeviceVariable Alarm(string label, string device, string error = "ExtendNG", string compare = "", string active = "") => new()
     {
         Label = label,
         Format = "Alarm",
         SignalAddresses = new Dictionary<string, string>
         {
-            ["Trigger"] = "", ["FunctionName"] = functionName, ["Device"] = device, ["ErrorCode"] = errorCode
+            ["Active"] = active, ["Code"] = "", ["Device"] = device, ["Error"] = error, ["Compare"] = compare
         }
     };
 
@@ -76,12 +86,12 @@ public class ErrorAlarmBuilderTests
     }
 
     [Fact]
-    public void Build_WiresEachAlarmToItsDeviceErrorAddressesAndCode()
+    public void Build_WiresEachAlarmToItsDeviceErrorAddressesAndNamedCode()
     {
         var payload = Payload(null,
             Cylinder("CY01", "MR1000", "DM2000"),
-            Alarm("AL_CY01_1", "FB_AL01", "CY01", "1"),
-            Alarm("AL_CY01_2", "FB_AL02", "cy01", "2"));
+            Alarm("Err1", "CY01", "ExtendNG", active: "MR3000"),
+            Alarm("Err2", "cy01", "retractng"));
 
         var result = ErrorAlarmBuilder.Build(payload, Library());
 
@@ -90,135 +100,148 @@ public class ErrorAlarmBuilderTests
         Assert.Collection(result.Alarms,
             alarm =>
             {
-                Assert.Equal(("AL_CY01_1", "FB_AL01", "CY01", "Cylinder"), (alarm.Name, alarm.FunctionName, alarm.Device, alarm.DeviceType));
-                Assert.Equal(("MR1000", "DM2000", 1, "Extend timeout"), (alarm.Error, alarm.ErrorId, alarm.ErrorCode, alarm.Message));
+                Assert.Equal(("Err1", "CY01", "Cylinder", "ExtendNG"), (alarm.Name, alarm.Device, alarm.DeviceType, alarm.ErrorName));
+                Assert.Equal(("MR1000", "DM2000", 1, "=", "Extend timeout"), (alarm.ErrorSignal, alarm.ErrorIdSignal, alarm.ErrorCode, alarm.CompareOp, alarm.Message));
+                Assert.Equal("MR3000", alarm.Active);
             },
-            alarm => Assert.Equal(("FB_AL02", "CY01", 2, "Retract timeout"), (alarm.FunctionName, alarm.Device, alarm.ErrorCode, alarm.Message)));
+            alarm =>
+            {
+                Assert.Equal(("CY01", "RetractNG", 2, "Retract timeout"), (alarm.Device, alarm.ErrorName, alarm.ErrorCode, alarm.Message));
+                // No address: the label path of the Alarm's own member.
+                Assert.Equal("Err2.Active", alarm.Active);
+            });
     }
 
     [Fact]
     public void Build_UsesVariableNameAndWarnsWhenErrorSignalHasNoAddress()
     {
-        var payload = Payload(null, Cylinder("CY01", "MR1000", ""), Alarm("AL_CY01", "FB_AL01", "CY01"));
+        var payload = Payload(null, Cylinder("CY01", "MR1000", ""), Alarm("Err1", "CY01"));
 
         var result = ErrorAlarmBuilder.Build(payload, Library());
 
         Assert.Empty(result.Errors);
-        Assert.Equal("CY01.Status.ErrorID", result.Alarms.Single().ErrorId);
+        Assert.Equal("CY01.Status.ErrorID", result.Alarms.Single().ErrorIdSignal);
         Assert.Contains(result.Warnings, warning => warning.Contains("CY01.Status.ErrorID") && warning.Contains("no address"));
     }
 
     [Fact]
-    public void Build_WarnsAboutErrorCodesWithoutAlarm()
+    public void Build_WarnsAboutDeviceErrorsWithoutAlarm()
     {
         var payload = Payload(null,
             Cylinder("CY01", "MR1000", "DM2000"),
             Cylinder("CY02", "MR1001", "DM2002"),
             new DeviceVariable { Label = "M01", Format = "Motor" },
-            Alarm("AL_CY01_1", "FB_AL01", "CY01", "1"));
+            Alarm("Err1", "CY01", "ExtendNG"));
 
         var result = ErrorAlarmBuilder.Build(payload, Library());
 
         Assert.Empty(result.Errors);
         var warning = Assert.Single(result.Warnings);
-        Assert.Contains("3 device error code(s)", warning);
-        Assert.Contains("CY01 #2, CY02 #1, CY02 #2", warning);
-        Assert.DoesNotContain("CY01 #1", warning);
+        Assert.Contains("3 device error(s)", warning);
+        Assert.Contains("CY01.RetractNG, CY02.ExtendNG, CY02.RetractNG", warning);
+        Assert.DoesNotContain("CY01.ExtendNG", warning);
         Assert.DoesNotContain("M01", warning);
     }
 
     [Theory]
-    [InlineData("", "ErrorCode is empty")]
-    [InlineData("1a", "ErrorCode \"1a\" is not a whole number")]
-    [InlineData("-1", "ErrorCode \"-1\" is not a whole number")]
-    [InlineData("3", "ErrorCode 3 is not in the error codes of \"Cylinder\" in Devices.json (1, 2)")]
-    public void Build_RejectsBadErrorCode(string errorCode, string expected)
+    [InlineData("CY01", "", "", "Error is empty")]
+    [InlineData("CY01", "Jammed", "", "Error \"Jammed\" is not an error of \"Cylinder\" in Devices.json (ExtendNG, RetractNG)")]
+    [InlineData("", "ExtendNG", "", "Device is empty")]
+    [InlineData("CY99", "ExtendNG", "", "Device \"CY99\" does not exist")]
+    [InlineData("CY01", "ExtendNG", "<>", "Compare \"<>\" is not one of = < > <= >=")]
+    [InlineData("CY01", "ExtendNG", "==", "Compare \"==\" is not one of = < > <= >=")]
+    public void Build_RejectsAlarmWithBadFields(string device, string error, string compare, string expected)
     {
-        var payload = Payload(null, Cylinder("CY01", "MR1000", "DM2000"), Alarm("AL_X", "FB_AL01", "CY01", errorCode));
+        var payload = Payload(null, Cylinder("CY01", "MR1000", "DM2000"), Alarm("Err_X", device, error, compare));
 
         var result = ErrorAlarmBuilder.Build(payload, Library());
 
-        Assert.Contains(result.Errors, error => error.Contains("Alarm \"AL_X\"") && error.Contains(expected));
+        Assert.Contains(result.Errors, message => message.Contains("Alarm \"Err_X\"") && message.Contains(expected));
         Assert.Empty(result.Alarms);
     }
 
+    [Theory]
+    [InlineData("", "=")]
+    [InlineData(">=", ">=")]
+    [InlineData(" < ", "<")]
+    public void Build_TakesCompareOperatorFromTheAlarmRow(string compare, string expected)
+    {
+        var payload = Payload(null, Cylinder("CY01", "MR1000", "DM2000"), Alarm("Err1", "CY01", "ExtendNG", compare));
+
+        var result = ErrorAlarmBuilder.Build(payload, Library());
+
+        Assert.Empty(result.Errors);
+        Assert.Equal(expected, result.Alarms.Single().CompareOp);
+    }
+
     [Fact]
-    public void Build_RejectsTwoAlarmsWatchingTheSameDeviceCode()
+    public void Build_CompareMemberIsOptional()
+    {
+        var alarm = Alarm("Err1", "CY01");
+        alarm.SignalAddresses.Remove("Compare");
+        var payload = Payload(Types(withCompare: false), Cylinder("CY01", "MR1000", "DM2000"), alarm);
+
+        var result = ErrorAlarmBuilder.Build(payload, Library());
+
+        Assert.Empty(result.Errors);
+        Assert.Equal("=", result.Alarms.Single().CompareOp);
+    }
+
+    [Fact]
+    public void Build_RejectsTwoAlarmsWatchingTheSameDeviceErrorWithTheSameCompare()
     {
         var payload = Payload(null,
             Cylinder("CY01", "MR1000", "DM2000"),
-            Alarm("AL_A", "FB_AL01", "CY01", "1"),
-            Alarm("AL_B", "FB_AL02", "cy01", "1"));
+            Alarm("Err_A", "CY01", "ExtendNG"),
+            Alarm("Err_B", "cy01", "extendng", "="),
+            Alarm("Err_C", "CY01", "ExtendNG", ">"));
 
         var result = ErrorAlarmBuilder.Build(payload, Library());
 
         var error = Assert.Single(result.Errors);
-        Assert.Contains("Alarm \"AL_B\"", error);
-        Assert.Contains("already watched by \"AL_A\"", error);
+        Assert.Contains("Alarm \"Err_B\"", error);
+        Assert.Contains("already watched by \"Err_A\"", error);
     }
 
     [Fact]
     public void Build_RejectsDeviceTypeWithoutCodes()
     {
-        var library = new DeviceLibraryRoot(new List<DeviceLibraryEntry>
-        {
-            new() { DeviceId = "cylinder", Error = new DeviceErrorSignals { ErrorSignal = "Status.Error", ErrorIdSignal = "Status.ErrorID" } }
-        });
-        var payload = Payload(null, Cylinder("CY01", "MR1000", "DM2000"), Alarm("AL_CY01", "FB_AL01", "CY01"));
+        var payload = Payload(null, Cylinder("CY01", "MR1000", "DM2000"), Alarm("Err1", "CY01"));
 
-        var result = ErrorAlarmBuilder.Build(payload, library);
+        var result = ErrorAlarmBuilder.Build(payload, Library(codes: new List<DeviceErrorCode>()));
 
         var error = Assert.Single(result.Errors);
         Assert.Contains("\"Cylinder\" has no error \"codes\"", error);
     }
 
     [Fact]
-    public void Build_RequiresErrorCodeMemberInAlarmStruct()
+    public void Build_RejectsCodesThatCannotBeMatched_OncePerType()
     {
-        var types = Types();
-        var alarmType = types.Single(type => type.Name == "Alarm");
-        alarmType.Signals.Remove(alarmType.Signals.Single(signal => signal.Name == "ErrorCode"));
-        var payload = Payload(types, Cylinder("CY01", "MR1000", "DM2000"), Alarm("AL_CY01", "FB_AL01", "CY01"));
-
-        var result = ErrorAlarmBuilder.Build(payload, Library());
-
-        var error = Assert.Single(result.Errors);
-        Assert.Contains("Struct Data \"Alarm\": add the App only member(s) ErrorCode", error);
-    }
-
-    [Theory]
-    [InlineData("FB_AL01", "", "Device is empty")]
-    [InlineData("FB_AL01", "CY99", "Device \"CY99\" does not exist")]
-    [InlineData("", "CY01", "FunctionName is empty")]
-    public void Build_RejectsAlarmWithBadFields(string functionName, string device, string expected)
-    {
-        var payload = Payload(null, Cylinder("CY01", "MR1000", "DM2000"), Alarm("AL_X", functionName, device));
-
-        var result = ErrorAlarmBuilder.Build(payload, Library());
-
-        Assert.Contains(result.Errors, error => error.Contains("Alarm \"AL_X\"") && error.Contains(expected));
-    }
-
-    [Fact]
-    public void Build_RejectsDuplicateFunctionName()
-    {
+        var codes = new List<DeviceErrorCode>
+        {
+            new() { Id = "ExtendNG", Code = 1 },
+            new() { Id = "extendng", Code = 3 },
+            new() { Id = "RetractNG" },
+            new() { Id = " ", Code = 4 }
+        };
         var payload = Payload(null,
             Cylinder("CY01", "MR1000", "DM2000"),
-            Cylinder("CY02", "MR1001", "DM2002"),
-            Alarm("AL_CY01", "FB_AL01", "CY01"),
-            Alarm("AL_CY02", "fb_al01", "CY02"));
+            Alarm("Err1", "CY01"),
+            Alarm("Err2", "CY01", "RetractNG"));
 
-        var result = ErrorAlarmBuilder.Build(payload, Library());
+        var result = ErrorAlarmBuilder.Build(payload, Library(codes: codes));
 
-        var error = Assert.Single(result.Errors);
-        Assert.Contains("\"AL_CY02\"", error);
-        Assert.Contains("already used by \"AL_CY01\"", error);
+        Assert.Equal(3, result.Errors.Count);
+        Assert.Contains(result.Errors, error => error.Contains("error \"extendng\" is listed twice"));
+        Assert.Contains(result.Errors, error => error.Contains("error \"RetractNG\" has no \"code\""));
+        Assert.Contains(result.Errors, error => error.Contains("an error code has no \"id\""));
+        Assert.Empty(result.Alarms);
     }
 
     [Fact]
     public void Build_RejectsDeviceTypeWithoutErrorSection()
     {
-        var payload = Payload(null, new DeviceVariable { Label = "M01", Format = "Motor" }, Alarm("AL_M01", "FB_AL01", "M01"));
+        var payload = Payload(null, new DeviceVariable { Label = "M01", Format = "Motor" }, Alarm("Err1", "M01"));
 
         var result = ErrorAlarmBuilder.Build(payload, Library());
 
@@ -234,8 +257,8 @@ public class ErrorAlarmBuilderTests
         var payload = Payload(null,
             Cylinder("CY01", "MR1000", "DM2000"),
             Cylinder("CY02", "MR1001", "DM2002"),
-            Alarm("AL_CY01", "FB_AL01", "CY01"),
-            Alarm("AL_CY02", "FB_AL02", "CY02"));
+            Alarm("Err1", "CY01"),
+            Alarm("Err2", "CY02"));
 
         var result = ErrorAlarmBuilder.Build(payload, Library(errorIdSignal: "Sts.ErrorID"));
 
@@ -245,33 +268,47 @@ public class ErrorAlarmBuilderTests
     }
 
     [Fact]
-    public void Build_RequiresAlarmFieldsToBeAppOnly()
+    public void Build_RequiresAlarmFieldsToBeApp()
     {
-        var payload = Payload(Types(appOnly: false), Cylinder("CY01", "MR1000", "DM2000"), Alarm("AL_CY01", "FB_AL01", "CY01"));
+        var payload = Payload(Types(appOnly: false), Cylinder("CY01", "MR1000", "DM2000"), Alarm("Err1", "CY01"));
 
         var result = ErrorAlarmBuilder.Build(payload, Library());
 
         var error = Assert.Single(result.Errors);
-        Assert.Contains("Struct Data \"Alarm\": mark FunctionName as App only", error);
+        Assert.Contains("Struct Data \"Alarm\": set VarType App for Error", error);
+    }
+
+    [Fact]
+    public void Build_RequiresActiveMemberOnThePlc()
+    {
+        var types = Types();
+        var alarmType = types.Single(type => type.Name == "Alarm");
+        alarmType.Signals.Remove(alarmType.Signals.Single(signal => signal.Name == "Active"));
+        var payload = Payload(types, Cylinder("CY01", "MR1000", "DM2000"), Alarm("Err1", "CY01"));
+
+        var result = ErrorAlarmBuilder.Build(payload, Library());
+
+        var error = Assert.Single(result.Errors);
+        Assert.Contains("Struct Data \"Alarm\": add the member Active", error);
     }
 
     [Fact]
     public void Generate_ThrowsListingEveryAlarmError()
     {
-        var payload = Payload(null, Alarm("AL_1", "FB_AL01", ""), Alarm("AL_2", "FB_AL02", "CY99"));
+        var payload = Payload(null, Alarm("Err1", ""), Alarm("Err2", "CY99"));
 
         var ex = Assert.Throws<InvalidOperationException>(() => new ErrorGenerator().Generate(payload));
 
         // No device library either: its error is listed next to the field errors, not instead of them.
-        Assert.Contains("AL_1", ex.Message);
-        Assert.Contains("AL_2", ex.Message);
+        Assert.Contains("Err1", ex.Message);
+        Assert.Contains("Err2", ex.Message);
         Assert.Contains("Device library path is not set", ex.Message);
     }
 
     [Fact]
     public void GenerateModel_LenientModeSkipsUnresolvedAlarms()
     {
-        var payload = Payload(null, Alarm("AL_1", "FB_AL01", ""));
+        var payload = Payload(null, Alarm("Err1", ""));
 
         var json = new ErrorGenerator().GenerateModel(payload, throwOnAlarmErrors: false);
 
@@ -292,19 +329,24 @@ public class ErrorAlarmBuilderTests
         Assert.Empty(ErrorGenerator.CollectWarnings(payload));
     }
 
+    private static string WriteLibrary(string codesJson)
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"devices-{Guid.NewGuid():N}.json");
+        File.WriteAllText(path, $$"""
+            { "devices": [ { "deviceId": "cylinder", "name": "Cylinder",
+              "error": { "errorSignal": "Status.Error", "errorIdSignal": "Status.ErrorID", "codes": {{codesJson}} },
+              "commands": {} } ] }
+            """);
+        return path;
+    }
+
     [Fact]
     public void Generate_ReadsErrorSectionFromDevicesJsonFile()
     {
-        var path = Path.Combine(Path.GetTempPath(), $"devices-{Guid.NewGuid():N}.json");
-        File.WriteAllText(path, """
-            { "devices": [ { "deviceId": "cylinder", "name": "Cylinder",
-              "error": { "errorSignal": "Status.Error", "errorIdSignal": "Status.ErrorID",
-                         "codes": [ { "id": 1, "message": "Extend timeout" } ] },
-              "commands": {} } ] }
-            """);
+        var path = WriteLibrary("""[ { "id": "ExtendNG", "code": 1, "message": "Extend timeout" } ]""");
         try
         {
-            var payload = Payload(null, Cylinder("CY01", "MR1000", "DM2000"), Alarm("AL_CY01", "FB_AL01", "CY01"));
+            var payload = Payload(null, Cylinder("CY01", "MR1000", "DM2000"), Alarm("Err1", "CY01", active: "MR3000"));
             payload.DeviceLibraryPath = path;
             payload.Project = new ProjectInfo { Plc = new PlcPayloadInfo { DeviceCode = "KV-X550" } };
 
@@ -312,11 +354,14 @@ public class ErrorAlarmBuilderTests
 
             var alarm = doc.RootElement.GetProperty("alarms")[0];
             Assert.Equal(0, alarm.GetProperty("index").GetInt32());
-            Assert.Equal("FB_AL01", alarm.GetProperty("functionName").GetString());
+            Assert.Equal("Err1", alarm.GetProperty("name").GetString());
             Assert.Equal("CY01", alarm.GetProperty("device").GetString());
-            Assert.Equal("MR1000", alarm.GetProperty("error").GetString());
-            Assert.Equal("DM2000", alarm.GetProperty("errorId").GetString());
+            Assert.Equal("ExtendNG", alarm.GetProperty("errorName").GetString());
             Assert.Equal(1, alarm.GetProperty("errorCode").GetInt32());
+            Assert.Equal("=", alarm.GetProperty("compare").GetString());
+            Assert.Equal("MR1000", alarm.GetProperty("errorSignal").GetString());
+            Assert.Equal("DM2000", alarm.GetProperty("errorIdSignal").GetString());
+            Assert.Equal("MR3000", alarm.GetProperty("active").GetString());
             Assert.Equal("Extend timeout", alarm.GetProperty("message").GetString());
             Assert.Equal("KV-X550", doc.RootElement.GetProperty("project").GetProperty("plc").GetProperty("deviceCode").GetString());
         }
@@ -327,9 +372,30 @@ public class ErrorAlarmBuilderTests
     }
 
     [Fact]
+    public void Generate_OldNumericIdsStillLoadTheLibraryAndAskForCode()
+    {
+        // The v1 format ("id": 1, no "code") must not make Devices.json unreadable for everything else.
+        var path = WriteLibrary("""[ { "id": 1, "message": "Extend timeout" } ]""");
+        try
+        {
+            var payload = Payload(null, Cylinder("CY01", "MR1000", "DM2000"), Alarm("Err1", "CY01", "1"));
+            payload.DeviceLibraryPath = path;
+
+            var ex = Assert.Throws<InvalidOperationException>(() => new ErrorGenerator().Generate(payload));
+
+            Assert.Contains("error \"1\" has no \"code\"", ex.Message);
+            Assert.DoesNotContain("cannot be read", ex.Message);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
     public void CollectWarnings_ExplainsWhenNoStructIsAnAlarm()
     {
-        // The project's Alarm struct before migration: PLC members plus the old NameFuntion field.
+        // An Alarm struct without the App members: nothing is an Alarm yet.
         var types = Types().Where(type => type.Name != "Alarm").ToList();
         types.Add(new DeviceType { Id = "t-old-alarm", Name = "Alarm", Signals = new List<DeviceSignal>
         {
@@ -337,18 +403,13 @@ public class ErrorAlarmBuilderTests
             new() { Id = "Code", Name = "Code", DataType = "Int" },
             new() { Id = "NameFuntion", Name = "NameFuntion", DataType = "Bool" }
         } });
-        var path = Path.Combine(Path.GetTempPath(), $"devices-{Guid.NewGuid():N}.json");
-        File.WriteAllText(path, """
-            { "devices": [ { "deviceId": "cylinder", "name": "Cylinder",
-              "error": { "errorSignal": "Status.Error", "errorIdSignal": "Status.ErrorID", "codes": [ { "id": 1 } ] },
-              "commands": {} } ] }
-            """);
+        var path = WriteLibrary("""[ { "id": "ExtendNG", "code": 1 } ]""");
         try
         {
             var oldAlarm = new DeviceVariable
             {
-                Label = "AL_CY302", Format = "Alarm",
-                SignalAddresses = new Dictionary<string, string> { ["Active"] = "", ["Code"] = "", ["NameFuntion"] = "CY302" }
+                Label = "Err1", Format = "Alarm",
+                SignalAddresses = new Dictionary<string, string> { ["Active"] = "CY302.Status.Error", ["Code"] = "", ["NameFuntion"] = "Alarm[0]" }
             };
             var payload = Payload(types, Cylinder("CY302", "MR1000", "DM2000"), oldAlarm);
             payload.DeviceLibraryPath = path;
@@ -357,59 +418,14 @@ public class ErrorAlarmBuilderTests
             var warning = Assert.Single(ErrorGenerator.CollectWarnings(payload));
 
             Assert.Equal(0, doc.RootElement.GetProperty("alarms").GetArrayLength());
-            Assert.Contains("CY302 #1", warning);
+            Assert.Contains("CY302.ExtendNG", warning);
             Assert.Contains("No Alarm found", warning);
-            Assert.Contains("FunctionName, Device and ErrorCode", warning);
+            Assert.Contains("App members Device and Error", warning);
         }
         finally
         {
             File.Delete(path);
         }
-    }
-
-    [Theory]
-    [InlineData(null, "=")]
-    [InlineData("", "=")]
-    [InlineData(">=", ">=")]
-    [InlineData(" < ", "<")]
-    public void Build_TakesCompareOperatorFromCode(string? op, string expected)
-    {
-        var library = new DeviceLibraryRoot(new List<DeviceLibraryEntry>
-        {
-            new() { DeviceId = "cylinder", Error = new DeviceErrorSignals
-            {
-                ErrorSignal = "Status.Error", ErrorIdSignal = "Status.ErrorID",
-                Codes = new List<DeviceErrorCode> { new() { Id = 100, Op = op } }
-            } }
-        });
-        var payload = Payload(null, Cylinder("CY01", "MR1000", "DM2000"), Alarm("AL_CY01", "FB_AL01", "CY01", "100"));
-
-        var result = ErrorAlarmBuilder.Build(payload, library);
-
-        Assert.Empty(result.Errors);
-        Assert.Equal(expected, result.Alarms.Single().CompareOp);
-    }
-
-    [Theory]
-    [InlineData("<>")]
-    [InlineData("==")]
-    [InlineData("!=")]
-    public void Build_RejectsUnknownCompareOperator(string op)
-    {
-        var library = new DeviceLibraryRoot(new List<DeviceLibraryEntry>
-        {
-            new() { DeviceId = "cylinder", Error = new DeviceErrorSignals
-            {
-                ErrorSignal = "Status.Error", ErrorIdSignal = "Status.ErrorID",
-                Codes = new List<DeviceErrorCode> { new() { Id = 1 }, new() { Id = 100, Op = op } }
-            } }
-        });
-        var payload = Payload(null, Cylinder("CY01", "MR1000", "DM2000"), Alarm("AL_CY01", "FB_AL01", "CY01", "1"));
-
-        var result = ErrorAlarmBuilder.Build(payload, library);
-
-        var error = Assert.Single(result.Errors);
-        Assert.Contains($"error code 100: op \"{op}\" is not one of = < > <= >=", error);
     }
 
     // Same text as templates/simple/Error.hbs (templates/ is not in git).
@@ -419,12 +435,11 @@ public class ErrorAlarmBuilderTests
         ;MODULE_TYPE:0
         ;<h1/>Alarm
         {{#each alarms}}
-        ;[{{index}}] {{name}} : {{device}} ({{deviceType}}) ErrorID {{{compare}}} {{errorCode}} {{{message}}}
-        LD   {{error}}
-        AND{{{compare}}} {{errorId}} #{{errorCode}}
-        OUT  {{functionName}}.Active
-        LD   CR2002
-        FB   {{functionName}}
+        ;[{{index}}] {{name}} : {{device}}.{{errorName}} (ErrorID {{{compare}}} {{errorCode}}) {{{message}}}
+        LD   {{errorSignal}}
+        AND{{{compare}}} {{errorIdSignal}} #{{errorCode}}
+        OUT  {{active}}
+        ;TODO call Alarm for {{name}}
 
         {{/each}}
         """;
@@ -442,19 +457,16 @@ public class ErrorAlarmBuilderTests
     [Fact]
     public void ErrorTemplate_RendersOneBlockPerAlarm()
     {
-        var path = Path.Combine(Path.GetTempPath(), $"devices-{Guid.NewGuid():N}.json");
-        File.WriteAllText(path, """
-            { "devices": [ { "deviceId": "cylinder", "name": "Cylinder",
-              "error": { "errorSignal": "Status.Error", "errorIdSignal": "Status.ErrorID",
-                         "codes": [ { "id": 1, "message": "Extend timeout" }, { "id": 2, "op": ">=", "message": "Retract <timeout>" } ] },
-              "commands": {} } ] }
+        var path = WriteLibrary("""
+            [ { "id": "ExtendNG", "code": 1, "message": "Extend timeout" },
+              { "id": "RetractNG", "code": 2, "message": "Retract <timeout>" } ]
             """);
         try
         {
             var payload = Payload(null,
                 Cylinder("CY01", "MR1000", "DM2000"),
-                Alarm("AL_CY01_1", "FB_AL01", "CY01", "1"),
-                Alarm("AL_CY01_2", "FB_AL02", "CY01", "2"));
+                Alarm("Err1", "CY01", "ExtendNG", active: "MR3000"),
+                Alarm("Err2", "CY01", "RetractNG", ">="));
             payload.DeviceLibraryPath = path;
             payload.TemplateProfile = "simple";
             payload.Project = new ProjectInfo { Plc = new PlcPayloadInfo { DeviceCode = "KV-X550" } };
@@ -466,11 +478,11 @@ public class ErrorAlarmBuilderTests
 
             Assert.StartsWith(";DEVICE:KV-X550\n", output);
             Assert.Contains(
-                ";[0] AL_CY01_1 : CY01 (Cylinder) ErrorID = 1 Extend timeout\n" +
-                "LD   MR1000\nAND= DM2000 #1\nOUT  FB_AL01.Active\nLD   CR2002\nFB   FB_AL01\n", output);
+                ";[0] Err1 : CY01.ExtendNG (ErrorID = 1) Extend timeout\n" +
+                "LD   MR1000\nAND= DM2000 #1\nOUT  MR3000\n", output);
             Assert.Contains(
-                ";[1] AL_CY01_2 : CY01 (Cylinder) ErrorID >= 2 Retract <timeout>\n" +
-                "LD   MR1000\nAND>= DM2000 #2\nOUT  FB_AL02.Active\nLD   CR2002\nFB   FB_AL02\n", output);
+                ";[1] Err2 : CY01.RetractNG (ErrorID >= 2) Retract <timeout>\n" +
+                "LD   MR1000\nAND>= DM2000 #2\nOUT  Err2.Active\n", output);
         }
         finally
         {

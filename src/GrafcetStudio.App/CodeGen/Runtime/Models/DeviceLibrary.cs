@@ -1,5 +1,6 @@
 ﻿using System.Collections.Generic;
 using System.Linq;
+using System.Text.Json;
 using System.Text.Json.Serialization;
 
 namespace GrafcetStudio.CodeGen.Runtime.Models;
@@ -58,33 +59,43 @@ public class DeviceCommand
     public DeviceCommandInterlock? Interlock { get; init; }
 }
 
-/// <summary>One fault of a device type: an Alarm is active while ErrorID <see cref="Op"/> <see cref="Id"/>.</summary>
+/// <summary>One fault of a device type: a name an Alarm picks (its Error field) and the ErrorID value it stands for.</summary>
 public class DeviceErrorCode
 {
-    /// <summary>Operators allowed in <see cref="Op"/>.</summary>
-    public static readonly IReadOnlyList<string> Operators = new[] { "=", "<", ">", "<=", ">=" };
-
+    /// <summary>Name of the fault, e.g. "ExtendNG"; unique within the type. A number (old format) reads as text.</summary>
     [JsonPropertyName("id")]
-    public int Id { get; init; }
+    [JsonConverter(typeof(TextOrNumberConverter))]
+    public string Id { get; init; } = string.Empty;
 
-    /// <summary>How ErrorID is compared with <see cref="Id"/>; empty means "=" (e.g. ">=" for a code range).</summary>
-    [JsonPropertyName("op")]
-    public string? Op { get; init; }
+    /// <summary>The ErrorID value; null when missing from Devices.json.</summary>
+    [JsonPropertyName("code")]
+    public int? Code { get; init; }
 
     [JsonPropertyName("message")]
     public string Message { get; init; } = string.Empty;
+}
 
-    [JsonIgnore]
-    public string CompareOp => string.IsNullOrWhiteSpace(Op) ? "=" : Op.Trim();
+/// <summary>Reads a JSON string or number as text, so an old numeric id does not make the whole library unreadable.</summary>
+public sealed class TextOrNumberConverter : JsonConverter<string>
+{
+    public override string Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+        => reader.TokenType switch
+        {
+            JsonTokenType.String => reader.GetString() ?? string.Empty,
+            JsonTokenType.Number => reader.TryGetInt64(out var whole)
+                ? whole.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                : reader.GetDouble().ToString(System.Globalization.CultureInfo.InvariantCulture),
+            JsonTokenType.Null => string.Empty,
+            _ => throw new JsonException($"Expected text or a number, found {reader.TokenType}.")
+        };
 
-    [JsonIgnore]
-    public bool HasValidOp => Operators.Contains(CompareOp);
+    public override void Write(Utf8JsonWriter writer, string value, JsonSerializerOptions options) => writer.WriteStringValue(value);
 }
 
 /// <summary>
 /// PLCopen-style error outputs of a device type: one BOOL Error and one ErrorID code. Signal values are
-/// paths in the type's Struct Data (e.g. "Sts.Error"), resolved per device to its real addresses;
-/// <see cref="Codes"/> lists the ErrorID values an Alarm may watch.
+/// paths in the type's Struct Data (e.g. "Status.Error"), resolved per device to its real addresses;
+/// <see cref="Codes"/> names the faults an Alarm may watch.
 /// </summary>
 public class DeviceErrorSignals
 {

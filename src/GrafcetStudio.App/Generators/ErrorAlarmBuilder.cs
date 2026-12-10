@@ -8,17 +8,21 @@ using System.Text.Json;
 
 namespace GrafcetStudio.App.Generators;
 
-/// <summary>One FB Alarm instance, active while the device's Error is on and ErrorID <see cref="CompareOp"/> <see cref="ErrorCode"/>.</summary>
+/// <summary>
+/// One Alarm row: <see cref="Active"/> is on while the device's Error is on and its ErrorID
+/// <see cref="CompareOp"/> <see cref="ErrorCode"/>; the Alarm function is then called for the row.
+/// </summary>
 public sealed record AlarmBinding(
     string Name,
-    string FunctionName,
     string Device,
     string DeviceType,
-    string Error,
-    string ErrorId,
+    string ErrorName,
     int ErrorCode,
     string CompareOp,
     string Message,
+    string ErrorSignal,
+    string ErrorIdSignal,
+    string Active,
     IDictionary<string, string> SignalAddresses);
 
 public sealed class AlarmBuildResult
@@ -33,20 +37,23 @@ public sealed class AlarmBuildResult
 }
 
 /// <summary>
-/// Resolves the alarms of Error.mnm. An Alarm is an instance of a Struct Data type that has the app-only
-/// members <see cref="FunctionNameField"/> (FB Alarm instance name), <see cref="DeviceField"/> (label of the
-/// device raising the error) and <see cref="ErrorCodeField"/> (the ErrorID value it watches). The device's type
-/// names its Error / ErrorID signals and its valid codes in the device library (Devices.json,
-/// <c>"error": { "errorSignal", "errorIdSignal", "codes": [{ "id", "message" }] }</c>), so one template serves
-/// every device type. Expects a payload after <see cref="CodegenPayload.EnrichVariables"/>.
+/// Resolves the alarms of Error.mnm. An Alarm is a variable of a Struct Data type that has the app-only members
+/// <see cref="DeviceField"/> (label of the device raising the error) and <see cref="ErrorField"/> (name of one of
+/// that device type's errors), optionally <see cref="CompareField"/> (how ErrorID is compared, default "="), and
+/// a PLC member <see cref="ActiveField"/> that the generated rung drives. The device's type names its Error /
+/// ErrorID signals and its errors in the device library (Devices.json,
+/// <c>"error": { "errorSignal", "errorIdSignal", "codes": [{ "id", "code", "message" }] }</c>), so one template
+/// serves every device type. Expects a payload after <see cref="CodegenPayload.EnrichVariables"/>.
 /// </summary>
 public static class ErrorAlarmBuilder
 {
-    public const string FunctionNameField = "FunctionName";
     public const string DeviceField = "Device";
-    public const string ErrorCodeField = "ErrorCode";
+    public const string ErrorField = "Error";
+    public const string CompareField = "Compare";
+    public const string ActiveField = "Active";
 
-    private static readonly string[] AppOnlyFields = { FunctionNameField, DeviceField, ErrorCodeField };
+    /// <summary>Values allowed in <see cref="CompareField"/>; empty means "=".</summary>
+    public static readonly IReadOnlyList<string> CompareOperators = new[] { "=", "<", ">", "<=", ">=" };
 
     private const int MaxListed = 10;
 
@@ -55,7 +62,7 @@ public static class ErrorAlarmBuilder
     {
         var library = LoadLibrary(payload.DeviceLibraryPath, out var loadError);
         // Without the library no alarm resolves; that only matters when there are alarms. Otherwise the
-        // library is still read, so device error codes without any Alarm are reported.
+        // library is still read, so device errors without any Alarm are reported.
         if (library is null && !AlarmVariables(payload).Any()) return new AlarmBuildResult();
         return Build(payload, library, loadError);
     }
@@ -71,15 +78,21 @@ public static class ErrorAlarmBuilder
 
         foreach (var type in AlarmTypes(deviceTypes))
         {
-            var missing = AppOnlyFields.Where(field => FindSignal(type, field) is null).ToList();
-            if (missing.Count > 0)
-            {
-                result.Errors.Add($"Struct Data \"{type.Name}\": add the App only member(s) {string.Join(" and ", missing)}.");
-            }
-            var notAppOnly = AppOnlyFields.Where(field => FindSignal(type, field) is { AppOnly: false }).ToList();
+            var notAppOnly = new[] { DeviceField, ErrorField, CompareField }
+                .Where(field => FindSignal(type, field) is { AppOnly: false })
+                .ToList();
             if (notAppOnly.Count > 0)
             {
-                result.Errors.Add($"Struct Data \"{type.Name}\": mark {string.Join(" and ", notAppOnly)} as App only.");
+                result.Errors.Add($"Struct Data \"{type.Name}\": set VarType App for {string.Join(" and ", notAppOnly)}.");
+            }
+            var active = FindSignal(type, ActiveField);
+            if (active is null)
+            {
+                result.Errors.Add($"Struct Data \"{type.Name}\": add the member {ActiveField} (Bool) that Error.mnm drives.");
+            }
+            else if (active.AppOnly)
+            {
+                result.Errors.Add($"Struct Data \"{type.Name}\": {ActiveField} is a PLC member; its VarType cannot be App.");
             }
         }
         if (result.Errors.Count > 0) return result;
@@ -88,40 +101,26 @@ public static class ErrorAlarmBuilder
             .Where(variable => !string.IsNullOrWhiteSpace(variable.Label))
             .GroupBy(variable => variable.Label.Trim(), StringComparer.OrdinalIgnoreCase)
             .ToDictionary(group => group.Key, group => group.First(), StringComparer.OrdinalIgnoreCase);
-        var functionNames = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        var faults = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var watched = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         var unaddressed = new List<string>();
         var typeErrors = new List<string>();
 
         foreach (var alarm in AlarmVariables(payload))
         {
-            var functionName = Value(alarm, FunctionNameField);
             var deviceLabel = Value(alarm, DeviceField);
-            var codeText = Value(alarm, ErrorCodeField);
-            var hasCode = int.TryParse(codeText, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var errorCode);
+            var errorName = Value(alarm, ErrorField);
+            var compareText = Value(alarm, CompareField);
+            var compare = compareText.Length == 0 ? "=" : compareText;
+            var compareOk = CompareOperators.Contains(compare);
 
-            if (codeText.Length == 0)
+            if (errorName.Length == 0)
             {
-                result.Errors.Add($"Alarm \"{alarm.Label}\": {ErrorCodeField} is empty.");
+                result.Errors.Add($"Alarm \"{alarm.Label}\": {ErrorField} is empty.");
             }
-            else if (!hasCode)
+            if (!compareOk)
             {
-                result.Errors.Add($"Alarm \"{alarm.Label}\": {ErrorCodeField} \"{codeText}\" is not a whole number.");
+                result.Errors.Add($"Alarm \"{alarm.Label}\": {CompareField} \"{compareText}\" is not one of {string.Join(" ", CompareOperators)}.");
             }
-
-            if (functionName.Length == 0)
-            {
-                result.Errors.Add($"Alarm \"{alarm.Label}\": {FunctionNameField} is empty.");
-            }
-            else if (functionNames.TryGetValue(functionName, out var firstAlarm))
-            {
-                result.Errors.Add($"Alarm \"{alarm.Label}\": {FunctionNameField} \"{functionName}\" is already used by \"{firstAlarm}\".");
-            }
-            else
-            {
-                functionNames[functionName] = alarm.Label;
-            }
-
             if (deviceLabel.Length == 0)
             {
                 result.Errors.Add($"Alarm \"{alarm.Label}\": {DeviceField} is empty.");
@@ -132,15 +131,15 @@ public static class ErrorAlarmBuilder
                 result.Errors.Add($"Alarm \"{alarm.Label}\": {DeviceField} \"{deviceLabel}\" does not exist.");
                 continue;
             }
-            if (hasCode)
+            if (errorName.Length > 0 && compareOk)
             {
-                var fault = $"{device.Label} #{errorCode}";
-                if (faults.TryGetValue(fault, out var otherAlarm))
+                var key = $"{device.Label}.{errorName} {compare}";
+                if (watched.TryGetValue(key, out var otherAlarm))
                 {
-                    result.Errors.Add($"Alarm \"{alarm.Label}\": {DeviceField} \"{device.Label}\" {ErrorCodeField} {errorCode} is already watched by \"{otherAlarm}\".");
+                    result.Errors.Add($"Alarm \"{alarm.Label}\": {device.Label} {errorName} ({compare}) is already watched by \"{otherAlarm}\".");
                     continue;
                 }
-                faults[fault] = alarm.Label;
+                watched[key] = alarm.Label;
             }
             if (library is null) continue;
 
@@ -150,41 +149,36 @@ public static class ErrorAlarmBuilder
                 typeErrors.Add($"Device type \"{device.Format}\" (used by {DeviceField} \"{device.Label}\") has no complete \"error\" section (errorSignal, errorIdSignal) in Devices.json.");
                 continue;
             }
-            if (error.Codes.Count == 0)
+            var codeProblems = CodeProblems(device.Format, error);
+            if (codeProblems.Count > 0)
             {
-                typeErrors.Add($"Device type \"{device.Format}\" has no error \"codes\" in Devices.json.");
-                continue;
-            }
-            var badOps = error.Codes.Where(item => !item.HasValidOp).ToList();
-            if (badOps.Count > 0)
-            {
-                typeErrors.AddRange(badOps.Select(item =>
-                    $"Devices.json \"{device.Format}\" error code {item.Id}: op \"{item.Op}\" is not one of {string.Join(" ", DeviceErrorCode.Operators)}."));
+                typeErrors.AddRange(codeProblems);
                 continue;
             }
 
             var deviceType = FindType(deviceTypes, device.Format);
             var errorAddress = ResolveSignal(device, deviceType, deviceTypes, error.ErrorSignal, "errorSignal", typeErrors, unaddressed);
             var errorIdAddress = ResolveSignal(device, deviceType, deviceTypes, error.ErrorIdSignal, "errorIdSignal", typeErrors, unaddressed);
-            if (errorAddress is null || errorIdAddress is null || !hasCode) continue;
+            if (errorAddress is null || errorIdAddress is null || errorName.Length == 0 || !compareOk) continue;
 
-            var code = error.Codes.FirstOrDefault(item => item.Id == errorCode);
+            var code = error.Codes.FirstOrDefault(item => string.Equals(item.Id.Trim(), errorName, StringComparison.OrdinalIgnoreCase));
             if (code is null)
             {
-                result.Errors.Add($"Alarm \"{alarm.Label}\": {ErrorCodeField} {errorCode} is not in the error codes of \"{device.Format}\" in Devices.json ({string.Join(", ", error.Codes.Select(item => item.Id))}).");
+                result.Errors.Add($"Alarm \"{alarm.Label}\": {ErrorField} \"{errorName}\" is not an error of \"{device.Format}\" in Devices.json ({string.Join(", ", error.Codes.Select(item => item.Id))}).");
                 continue;
             }
 
             result.Alarms.Add(new AlarmBinding(
                 alarm.Label,
-                functionName,
                 device.Label,
                 device.Format,
+                code.Id.Trim(),
+                code.Code!.Value,
+                compare,
+                code.Message,
                 errorAddress,
                 errorIdAddress,
-                errorCode,
-                code.CompareOp,
-                code.Message,
+                ActiveAddress(alarm),
                 new Dictionary<string, string>(alarm.SignalAddresses, StringComparer.OrdinalIgnoreCase)));
         }
 
@@ -204,22 +198,47 @@ public static class ErrorAlarmBuilder
         return result;
     }
 
-    /// <summary>Error codes of devices (type with an error section) that no Alarm watches, e.g. "CY02 #1".</summary>
+    /// <summary>Codes that cannot be matched: empty or repeated id, missing ErrorID value; none at all.</summary>
+    private static List<string> CodeProblems(string typeName, DeviceErrorSignals error)
+    {
+        var problems = new List<string>();
+        if (error.Codes.Count == 0)
+        {
+            problems.Add($"Device type \"{typeName}\" has no error \"codes\" in Devices.json.");
+            return problems;
+        }
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var code in error.Codes)
+        {
+            var id = code.Id?.Trim() ?? string.Empty;
+            if (id.Length == 0)
+            {
+                problems.Add($"Devices.json \"{typeName}\": an error code has no \"id\" (its name, e.g. \"ExtendNG\").");
+                continue;
+            }
+            if (!seen.Add(id)) problems.Add($"Devices.json \"{typeName}\": error \"{id}\" is listed twice.");
+            if (code.Code is null) problems.Add($"Devices.json \"{typeName}\": error \"{id}\" has no \"code\" (its ErrorID value).");
+        }
+        return problems;
+    }
+
+    /// <summary>Errors of devices (type with an error section) that no Alarm watches, e.g. "CY02.RetractNG".</summary>
     private static void AddUncoveredDeviceWarning(AlarmBuildResult result, IList<DeviceVariable> variables, DeviceLibraryRoot library)
     {
-        var covered = new HashSet<string>(result.Alarms.Select(alarm => $"{alarm.Device} #{alarm.ErrorCode}"), StringComparer.OrdinalIgnoreCase);
+        var covered = new HashSet<string>(result.Alarms.Select(alarm => $"{alarm.Device}.{alarm.ErrorName}"), StringComparer.OrdinalIgnoreCase);
         var uncovered = variables
             .Where(variable => !string.IsNullOrWhiteSpace(variable.Label))
             .SelectMany(variable => library.FindByTypeName(variable.Format)?.Error is { IsComplete: true } error
-                ? error.Codes.Select(code => $"{variable.Label} #{code.Id}")
+                ? error.Codes.Where(code => !string.IsNullOrWhiteSpace(code.Id)).Select(code => $"{variable.Label}.{code.Id.Trim()}")
                 : Enumerable.Empty<string>())
             .Where(fault => !covered.Contains(fault))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToList();
         if (uncovered.Count == 0) return;
         var hint = result.Alarms.Count == 0
-            ? $" No Alarm found: an Alarm is a variable of a Struct Data with the App only members {FunctionNameField}, {DeviceField} and {ErrorCodeField}."
+            ? $" No Alarm found: an Alarm is a variable of a Struct Data with the App members {DeviceField} and {ErrorField}."
             : string.Empty;
-        result.Warnings.Add($"Error.mnm: {uncovered.Count} device error code(s) in Devices.json have no Alarm: {Listed(uncovered)}.{hint}");
+        result.Warnings.Add($"Error.mnm: {uncovered.Count} device error(s) in Devices.json have no Alarm: {Listed(uncovered)}.{hint}");
     }
 
     private static string? ResolveSignal(
@@ -254,8 +273,15 @@ public static class ErrorAlarmBuilder
         return address;
     }
 
+    /// <summary>The Alarm's own Active operand: its address, else (no address) the label path, e.g. "Err1.Active".</summary>
+    private static string ActiveAddress(DeviceVariable alarm)
+    {
+        var address = Value(alarm, ActiveField);
+        return address.Length > 0 ? address : $"{alarm.Label}.{ActiveField}";
+    }
+
     private static IEnumerable<DeviceType> AlarmTypes(IEnumerable<DeviceType> deviceTypes)
-        => deviceTypes.Where(type => FindSignal(type, FunctionNameField) is not null && FindSignal(type, DeviceField) is not null);
+        => deviceTypes.Where(type => FindSignal(type, DeviceField) is not null && FindSignal(type, ErrorField) is not null);
 
     private static IEnumerable<DeviceVariable> AlarmVariables(CodegenPayload payload)
     {
