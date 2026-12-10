@@ -232,5 +232,12 @@ public class SiemensTiaPushOrchestratorTests
             LastPushResult = result;
             return Task.CompletedTask;
         }
+
+        public Task SendVariableWorkbookAsync(string json) => Task.CompletedTask;
+
+        public Task SendVariableWorkbookExportAsync(string json) => Task.CompletedTask;
+
+        public Task SendVariableWorkbookFileAsync(string json) => Task.CompletedTask;
+        public Task SendFlowRelationsAsync(string json) => Task.CompletedTask;
     }
 }

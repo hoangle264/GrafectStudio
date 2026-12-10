@@ -155,9 +155,7 @@ public static class GeneratorContextBuilder
         }).ToList();
 
         var flowStepRange = StepAddressHelper.BuildFlowStepAddressRange(flow);
-        var instanceName = "ST_" + (flow.Name ?? string.Empty).Replace(" ", "_");
-        var flowVar = flow.FlowVariable
-            ?? variables.FirstOrDefault(v => string.Equals(v.Label, instanceName, StringComparison.OrdinalIgnoreCase));
+        var flowVar = flow.FlowVariable;
 
         var resolvedFlow = new ResolvedFlow
         {

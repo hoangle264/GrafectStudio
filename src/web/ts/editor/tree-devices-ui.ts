@@ -72,8 +72,6 @@ const SYSTEM_STRUCT_HINTS: Record<string, string> = {
   'MacroPort': 'MacroStep interface port. The variable name must match the MacroStep diagram name.',
   'SystemControl': 'System-level control, kept separate. Not counted as a device.'
 };
-const FLOW_STRUCT_HINT = 'Shared struct for every flow. Creates ST_<FlowName> automatically.';
-
 // Collapsible "System" / "User" groups; open state is a per-viewer UI preference.
 function devGroupOpen(key: string): boolean {
   return localStorage.getItem('gf2-struct-group-open-' + key) !== '0';
@@ -109,12 +107,11 @@ function renderDevicesList(container?: HTMLElement | null): void {
   container.innerHTML = '';
   const devs = project.devices||[];
 
-  const system = makeDevGroup(container, 'System', 'system', Object.keys(SYSTEM_STRUCT_HINTS).length + 1);
+  const system = makeDevGroup(container, 'System', 'system', Object.keys(SYSTEM_STRUCT_HINTS).length);
   Object.keys(SYSTEM_STRUCT_HINTS).forEach(name => {
     const dev = devs.find(d => d.name === name);
     system.body.appendChild(dev ? makeDevTypeRow(dev, SYSTEM_STRUCT_HINTS[name]) : makeMissingSystemStructRow(name));
   });
-  system.body.appendChild(makeFlowStructRow());
 
   const userDevs = devs.filter(d => !treeGetApi().isSystemStruct(d.name));
   const user = makeDevGroup(container, 'User', 'user', userDevs.length);
@@ -286,6 +283,7 @@ function makeMissingSystemStructRow(name: string): HTMLElement {
 }
 
 function createSystemStruct(name: string): void {
+  if (wbEditLocked('Structs')) return;
   // Unit Station has a fixed signal list; MacroPort/SystemControl signals depend on the template, so start empty.
   const signals = name === 'Unit Station' && typeof PROJECT_UNIT_STRUCT_SIGNALS !== 'undefined'
     ? PROJECT_UNIT_STRUCT_SIGNALS.map(s => ({ id: s.id, name: s.name || s.id, dataType: s.dataType || 'Bool', varType: s.varType || 'Var', comment: s.comment || '' }))
@@ -295,27 +293,6 @@ function createSystemStruct(name: string): void {
   saveProject(); renderTree();
   if (typeof openStructTab === 'function') openStructTab(result.value.id);
   toast('Struct Data: ' + name);
-}
-
-function makeFlowStructRow(): HTMLElement {
-  const schema = GrafcetStudioFlowStruct.getSharedFlowStruct(project);
-  const head = document.createElement('div');
-  head.className = 'tree-dev-type-head' + (schema.enabled === false ? ' is-missing' : '');
-  head.title = FLOW_STRUCT_HINT + (schema.enabled === false ? '\nDisabled.' : '');
-  head.innerHTML = `
-    <span class="tree-dev-toggle"></span>
-    <span class="tree-dev-dot"></span>
-    <span class="tree-dev-type-name">${esc2(schema.structTypeName || 'UDT_FlowData')}</span>
-    <span class="tree-dev-type-tag is-system">System</span>
-    <span class="tree-dev-type-meta">${schema.enabled === false ? 'off' : schema.members.length + ' mem'}</span>`;
-  head.addEventListener('click', () => {
-    GrafcetStudioFlowStruct.renderSharedFlowStructModal(project, () => {
-      syncFlowStructVariables();
-      saveProject(); renderTree();
-      if (typeof renderGlobalVarTable === 'function') renderGlobalVarTable();
-    });
-  });
-  return head;
 }
 
 function makeDevTypeRow(dev: DevDeviceType, systemHint?: string): HTMLElement {
@@ -513,6 +490,8 @@ function plcPingTest(): void {
 let _devModalDevId: string | null = null;
 
 function openDeviceTypeModal(devId: string | null, folderId?: string): void {
+  // A linked project shows existing structs read-only; new ones are added in the workbook.
+  if (!devId && wbEditLocked('Structs')) return;
   _devModalDevId=devId;
   const dev=devId?(project.devices||[]).find(d=>d.id===devId):null;
 
@@ -577,8 +556,10 @@ function openDeviceTypeModal(devId: string | null, folderId?: string): void {
         </table>
       </div>
       <div class="dlg-foot">
-        <button class="btn" onclick="closeModal('modal-device-type')">Cancel</button>
-        <button class="btn a" onclick="confirmDeviceType()">Save</button>
+        ${typeof wbLink === 'function' && wbLink()
+          ? '<span class="ws-stat">🔒 Read-only: this project is linked to an Excel workbook. Edit structs in its StructData sheet.</span><button class="btn" onclick="closeModal(\'modal-device-type\')">Close</button>'
+          : `<button class="btn" onclick="closeModal('modal-device-type')">Cancel</button>
+        <button class="btn a" onclick="confirmDeviceType()">Save</button>`}
       </div>
     </div>`;
   document.body.appendChild(el);
@@ -667,6 +648,7 @@ function devModalAddRow(sig?: DevDeviceSignal): void {
 }
 
 function confirmDeviceType(): void {
+  if (wbEditLocked('Structs')) return;
   const name=((document.getElementById('dev-modal-name') as HTMLInputElement).value||'').trim();
   if(!name){notifyError('Please enter a struct data name.');return;}
   const catId=(document.getElementById('dev-modal-cat') as HTMLSelectElement).value;
@@ -704,6 +686,7 @@ function confirmDeviceType(): void {
 }
 async function removeDeviceType(devId: string, e?: Event): Promise<void> {
   if(e)e.stopPropagation();
+  if (wbEditLocked('Structs')) return;
   const d=(project.devices||[]).find(x=>x.id===devId);
   if(!(await confirmDialog('Delete struct data', `Delete struct data "${d?.name}"?`, 'Delete', true))) return;
   runUndoableProjectChange(`Deleted struct data "${d?.name}"`, () => {
@@ -715,6 +698,7 @@ async function removeDeviceType(devId: string, e?: Event): Promise<void> {
 }
 function removeDeviceSignal(devId: string, sigId: string, e?: Event): void {
   if(e)e.stopPropagation();
+  if (wbEditLocked('Structs')) return;
   const d=(project.devices||[]).find(x=>x.id===devId);
   if(!d)return;
   d.signals=(d.signals||[]).filter(s=>s.id!==sigId);
@@ -744,6 +728,7 @@ function exportStructData(devId: string): void {
 }
 
 function triggerStructImport(): void {
+  if (wbEditLocked('Structs')) return;
   const input = document.getElementById('struct-import-input') as HTMLInputElement | null;
   if (input) { input.value = ''; input.click(); }
 }

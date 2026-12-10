@@ -125,7 +125,7 @@ function getStepAddresses(s) {
     const api=window.GrafcetStudio && window.GrafcetStudio.codegenPayload;
     const diagram=(project.diagrams||[]).find(d=>d.id===activeDiagramId);
     if(!api || !diagram) return null;
-    return api.resolveStepAddress(s, diagram);
+    return api.resolveStepAddress(s, diagram, undefined, api.flowVariable(project, diagram));
   } catch(e) { return null; }
 }
 

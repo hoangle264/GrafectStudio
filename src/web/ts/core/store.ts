@@ -194,6 +194,30 @@ namespace GrafcetStudioStoreHelpers {
     return changed;
   }
 
+  // PLC Blocks were removed: drop project.blocks and return the variables that were assigned to a
+  // block to AddressMapped. The old ST_<Flow> variables (source 'flowStruct') never had a blockId.
+  export function migrateRemovedPlcBlocks(context: StoreContext): boolean {
+    const currentProject = context.getProject();
+    let changed = false;
+    if (Object.prototype.hasOwnProperty.call(currentProject, 'blocks')) {
+      delete currentProject.blocks;
+      changed = true;
+    }
+    const vars = ensureProjectVariables(context);
+    [vars.imported, vars.user, currentProject.excelVars || []].forEach(function(list) {
+      (list || []).forEach(function(v) {
+        const record = v as unknown as Record<string, unknown>;
+        if (!record || !Object.prototype.hasOwnProperty.call(record, 'blockId')) return;
+        if (record.blockId && v.declarationMode === 'SymbolicBlock' && v.source !== 'flowStruct') {
+          v.declarationMode = 'AddressMapped';
+        }
+        delete record.blockId;
+        changed = true;
+      });
+    });
+    return changed;
+  }
+
   function ensureStructDataType(context: StoreContext, name: string, signals: DeviceSignal[], categoryId?: string): boolean {
     const currentProject = context.getProject();
     if (!name) return false;
@@ -222,6 +246,9 @@ namespace GrafcetStudioStoreHelpers {
     let changed = false;
     const excelVars = currentProject.excelVars || [];
     const unitConfigs = currentProject.unitConfig || {};
+
+    // A project linked to a variable workbook takes its structs from the workbook only.
+    if (currentProject.workbookLink && currentProject.workbookLink.path) return false;
 
     if (
       excelVars.some(function(v) { return v && v.format === 'Cylinder'; }) &&
@@ -254,55 +281,35 @@ namespace GrafcetStudioStoreHelpers {
       changed = ensureStructDataType(context, formatName, genericSignals, 'cat-other') || changed;
     });
 
-    return syncFlowStructVariables(context) || changed;
-  }
-
-  export const FLOW_STRUCT_VAR_SOURCE = 'flowStruct';
-
-  export function flowStructInstanceName(flowName: string): string {
-    return 'ST_' + String(flowName || 'Flow').replace(/[^a-zA-Z0-9_]/g, '_');
-  }
-
-  // Keeps one ST_<FlowName> variable per diagram while the shared flow struct is enabled.
-  // Only variables created here (source 'flowStruct') are retyped or removed; user-made ones are left alone.
-  export function syncFlowStructVariables(context: StoreContext): boolean {
-    const currentProject = context.getProject();
-    const shared = currentProject.sharedFlowStruct;
-    const enabled = !!shared && shared.enabled !== false;
-    const typeName = (shared && shared.structTypeName) || 'UDT_FlowData';
-    const vars = ensureProjectVariables(context);
-    const wanted = new Set(enabled ? (currentProject.diagrams || []).map(d => flowStructInstanceName(d && d.name)) : []);
-    let changed = false;
-
-    vars.user = vars.user.filter(function(v) {
-      const keep = !v || v.source !== FLOW_STRUCT_VAR_SOURCE || wanted.has(v.label);
-      if (!keep) changed = true;
-      return keep;
-    });
-    vars.user.forEach(function(v) {
-      if (v && v.source === FLOW_STRUCT_VAR_SOURCE && v.format !== typeName) {
-        v.format = typeName;
-        v.dataType = typeName;
-        changed = true;
-      }
-    });
-
-    const existing = new Set(vars.imported.concat(vars.user).map(v => v && v.label));
-    wanted.forEach(function(label) {
-      if (existing.has(label)) return;
-      vars.user.push(normalizeVariableRecord({
-        label,
-        format: typeName,
-        dataType: typeName,
-        kind: 'struct',
-        signalAddresses: {},
-        declarationMode: 'SymbolicBlock',
-        comment: 'Shared flow struct instance',
-        source: FLOW_STRUCT_VAR_SOURCE
-      }, 'user'));
-      changed = true;
-    });
     return changed;
+  }
+
+  export interface SharedFlowStructMigration {
+    changed: boolean;
+    /** Members of the old shared flow struct that struct Flow does not declare (the user may want to add them in Excel). */
+    lostMembers: string[];
+  }
+
+  // The app's shared flow struct (UDT_FlowData) and its ST_<Flow> variables were replaced by struct Flow of the
+  // workbook (docs/DESIGN_FLOW_STRUCT.md): drop project.sharedFlowStruct and every variable it created.
+  export function migrateRemovedSharedFlowStruct(context: StoreContext): SharedFlowStructMigration {
+    const currentProject = context.getProject() as Project & { sharedFlowStruct?: { members?: Array<{ name?: string }> } };
+    const result: SharedFlowStructMigration = { changed: false, lostMembers: [] };
+    const shared = currentProject.sharedFlowStruct;
+    if (Object.prototype.hasOwnProperty.call(currentProject, 'sharedFlowStruct')) {
+      const flow = (currentProject.devices || []).find(device => !!device && String(device.name).toLowerCase() === 'flow');
+      const declared = new Set(((flow && flow.signals) || []).map(sig => String(sig && sig.name || '').toLowerCase()));
+      result.lostMembers = ((shared && shared.members) || [])
+        .map(member => String(member && member.name || '').trim())
+        .filter(name => !!name && !declared.has(name.toLowerCase()));
+      delete currentProject.sharedFlowStruct;
+      result.changed = true;
+    }
+    const vars = ensureProjectVariables(context);
+    const before = vars.user.length;
+    vars.user = vars.user.filter(v => !v || v.source !== 'flowStruct');
+    if (vars.user.length !== before) result.changed = true;
+    return result;
   }
 
   export function ensureProjectVariables(context: StoreContext): ProjectVariables {
@@ -372,7 +379,7 @@ namespace GrafcetStudioStoreHelpers {
     return changed;
   }
 
-  export function normalizeIOMappingDirection(v: unknown): string {
+  function normalizeIOMappingDirection(v: unknown): string {
     const raw = String(v || '').trim().toLowerCase();
     if (raw === 'input' || raw === 'in') return 'Input';
     if (raw === 'output' || raw === 'out' || raw === 'ouput') return 'Output';
@@ -422,14 +429,14 @@ namespace GrafcetStudioStoreHelpers {
     upsertProjectVariable(context: StoreContext, bucket: string, variableDef: Partial<ProjectVariable>): ProjectVariable;
     normalizeVariableRecord(v: Partial<ProjectVariable> | null | undefined, bucket: string): ProjectVariable;
     syncStructData(context: StoreContext): boolean;
-    syncFlowStructVariables(context: StoreContext): boolean;
     syncVariableSignalAddressesFromDeviceTypes(context: StoreContext): boolean;
-    normalizeIOMappingDirection(v: unknown): string;
     ensureProjectIOMapping(context: StoreContext): IOMapping;
     findNextAvailableBaseMr(context: StoreContext, unitId?: string | null, excludeDiagId?: string): string;
     ensureFlowAddressConfig(context: StoreContext, diag: DiagramMeta | null | undefined, assignUniqueBase: boolean): boolean;
     migrateFlowAddressConfigs(context: StoreContext): boolean;
     migrateFlowControlState(context: StoreContext): boolean;
+    migrateRemovedPlcBlocks(context: StoreContext): boolean;
+    migrateRemovedSharedFlowStruct(context: StoreContext): SharedFlowStructMigration;
   }
 
   export const api: StoreHelperApi = {
@@ -437,14 +444,14 @@ namespace GrafcetStudioStoreHelpers {
     upsertProjectVariable,
     normalizeVariableRecord,
     syncStructData,
-    syncFlowStructVariables,
     syncVariableSignalAddressesFromDeviceTypes,
-    normalizeIOMappingDirection,
     ensureProjectIOMapping,
     findNextAvailableBaseMr,
     ensureFlowAddressConfig,
     migrateFlowAddressConfigs,
     migrateFlowControlState,
+    migrateRemovedPlcBlocks,
+    migrateRemovedSharedFlowStruct,
   };
 }
 
@@ -474,6 +481,10 @@ function migrateFlowAddressConfigs(): boolean {
 
 function migrateFlowControlState(): boolean {
   return GrafcetStudioStoreHelpers.migrateFlowControlState(getStoreContext());
+}
+
+function migrateRemovedPlcBlocks(): boolean {
+  return GrafcetStudioStoreHelpers.migrateRemovedPlcBlocks(getStoreContext());
 }
 
 // -- Persistence wrappers ----------------------------------------
@@ -509,9 +520,6 @@ function syncStructData(): boolean {
   return syncStructDataFromProjectData();
 }
 
-function syncFlowStructVariables(): boolean {
-  return GrafcetStudioStoreHelpers.syncFlowStructVariables(getStoreContext());
-}
 
 function ensureProjectVariables(): StoreProjectVariables {
   return GrafcetStudioStoreHelpers.ensureProjectVariables(getStoreContext());
@@ -519,10 +527,6 @@ function ensureProjectVariables(): StoreProjectVariables {
 
 function syncVariableSignalAddressesFromDeviceTypes(): boolean {
   return GrafcetStudioStoreHelpers.syncVariableSignalAddressesFromDeviceTypes(getStoreContext());
-}
-
-function normalizeIOMappingDirection(v: unknown): string {
-  return GrafcetStudioStoreHelpers.normalizeIOMappingDirection(v);
 }
 
 function ensureProjectIOMapping(): StoreIOMapping {
@@ -550,6 +554,15 @@ function loadProject(): void {
       projectChanged = syncVariableSignalAddressesFromDeviceTypes() || projectChanged;
       projectChanged = migrateFlowAddressConfigs() || projectChanged;
       projectChanged = migrateFlowControlState() || projectChanged;
+      projectChanged = migrateRemovedPlcBlocks() || projectChanged;
+      const flowStruct = GrafcetStudioStoreHelpers.migrateRemovedSharedFlowStruct(getStoreContext());
+      projectChanged = flowStruct.changed || projectChanged;
+      if (flowStruct.lostMembers.length) {
+        const lost = flowStruct.lostMembers.join(', ');
+        setTimeout(function() {
+          if (typeof toast === 'function') toast('Shared flow struct removed. Add these members to struct Flow in Excel if you still need them: ' + lost);
+        }, 1500);
+      }
       if (projectChanged) saveProject();
       const lastId = localStorage.getItem('gf2-active');
       if (lastId && project.diagrams.find(function(diagram) { return diagram.id === lastId; })) {

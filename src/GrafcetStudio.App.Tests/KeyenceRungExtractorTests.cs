@@ -1,0 +1,208 @@
+using GrafcetStudio.App.Generators;
+using GrafcetStudio.App.Generators.Common;
+using GrafcetStudio.App.Generators.Keyence;
+using GrafcetStudio.CodeGen.Template;
+using GrafcetStudio.Domain.Models;
+using HandlebarsDotNet;
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using Xunit;
+
+namespace GrafcetStudio.App.Tests;
+
+/// <summary>Output diff phase 1 (docs/DESIGN_OUTPUT_DIFF.md): rungs with stable keys. No template files needed.</summary>
+public class KeyenceRungExtractorTests
+{
+    private static readonly string GoldenFilePath = Path.Combine(AppContext.BaseDirectory, "../../../KeyenceGoldenOutput.mnm");
+
+    [Fact]
+    public void GoldenOutput_RungTextsReproduceEveryLine()
+    {
+        var content = File.ReadAllText(GoldenFilePath);
+        var rungs = KeyenceRungExtractor.Extract(content, RungSymbolTable.Build(KeyenceGeneratorBaselineTests.BuildComprehensivePayload()));
+
+        var expected = Lines(content);
+        var actual = rungs.SelectMany(rung => Lines(rung.Text)).ToList();
+        Assert.Equal(expected, actual);
+        Assert.Equal(10, rungs.Count);
+    }
+
+    [Fact]
+    public void GoldenOutput_KeysAreStepIdsAndCoilNames_AndUnique()
+    {
+        var content = File.ReadAllText(GoldenFilePath);
+        var rungs = KeyenceRungExtractor.Extract(content, RungSymbolTable.Build(KeyenceGeneratorBaselineTests.BuildComprehensivePayload()));
+
+        Assert.Equal(rungs.Count, rungs.Select(rung => rung.Key).Distinct(StringComparer.OrdinalIgnoreCase).Count());
+        Assert.Equal(
+            new[]
+            {
+                "step:flow-origin/s10.exec",
+                "Cylinder1.CoilA @ LD step:flow-origin/s10.exec",
+                "step:flow-origin/s10.done",
+                "step:flow-auto/s1.exec",
+                "Cylinder1.CoilA @ LD step:flow-auto/s1.exec",
+                "step:flow-auto/s1.done",
+                "step:flow-auto/s2.exec",
+                "step:flow-auto/s2.done",
+                "Cylinder1.CoilA @ LD MainUnit.flagOrigin",
+                "Cylinder1.CoilA @ LD MainUnit.flagAuto"
+            },
+            rungs.Select(rung => rung.Key));
+
+        var s2Exec = rungs.Single(rung => rung.Key == "step:flow-auto/s2.exec");
+        Assert.Equal("flow-auto", s2Exec.FlowId);
+        Assert.Equal("AutoFlow", s2Exec.FlowName);
+        Assert.Equal("LD MR1001\nAND MR102\nSET MR1002", s2Exec.Code);
+        Assert.Equal("LD step:flow-auto/s1.done\nAND Cylinder1.ExtendDone\nSET step:flow-auto/s2.exec", s2Exec.Symbolic);
+        Assert.StartsWith("; Step 2 (Step2)", s2Exec.Text);
+        // A device OUT between two rungs of the same flow belongs to it; the output section does not.
+        Assert.Equal("flow-auto", rungs.Single(rung => rung.Key == "Cylinder1.CoilA @ LD step:flow-auto/s1.exec").FlowId);
+        Assert.Equal("flow-origin", rungs.Single(rung => rung.Key == "Cylinder1.CoilA @ LD step:flow-origin/s10.exec").FlowId);
+        Assert.Null(rungs.Single(rung => rung.Key == "Cylinder1.CoilA @ LD MainUnit.flagOrigin").FlowId);
+        Assert.Null(rungs.Single(rung => rung.Key == "Cylinder1.CoilA @ LD MainUnit.flagAuto").FlowId);
+    }
+
+    [Fact]
+    public void InsertingAStep_ShiftsAddresses_ButKeepsKeysAndLogicOfLaterSteps()
+    {
+        // Before: A(bit 0) -> C(bit 1). After: A(bit 0) -> B(bit 1) -> C(bit 2).
+        var before = KeyenceRungExtractor.Extract(StepRungs(("a", 0), ("c", 1)), Symbols(("a", 0), ("c", 1)));
+        var after = KeyenceRungExtractor.Extract(StepRungs(("a", 0), ("b", 1), ("c", 2)), Symbols(("a", 0), ("b", 1), ("c", 2)));
+
+        // C's done rung: only its bits moved (F1.*.1 -> F1.*.2), the logic is the same.
+        var oldDone = before.Single(rung => rung.Key == "step:f1/c.done");
+        var newDone = after.Single(rung => rung.Key == "step:f1/c.done");
+        Assert.NotEqual(oldDone.Code, newDone.Code);
+        Assert.Equal(oldDone.Symbolic, newDone.Symbolic);
+        Assert.Equal("LD step:f1/c.exec\nAND X0\nSET step:f1/c.done", newDone.Symbolic);
+
+        // C's exec rung: its previous step is now B, a real logic change.
+        Assert.NotEqual(
+            before.Single(rung => rung.Key == "step:f1/c.exec").Symbolic,
+            after.Single(rung => rung.Key == "step:f1/c.exec").Symbolic);
+
+        // A is untouched.
+        Assert.Equal(before.Single(rung => rung.Key == "step:f1/a.done").Code, after.Single(rung => rung.Key == "step:f1/a.done").Code);
+
+        Assert.Contains(after, rung => rung.Key == "step:f1/b.exec");
+        Assert.DoesNotContain(before, rung => rung.Key == "step:f1/b.exec");
+    }
+
+    [Fact]
+    public void OutputRung_KeyIsTheCoilName_AndInlineCommentsDoNotCount()
+    {
+        var symbols = RungSymbolTable.Build(new CodegenPayload
+        {
+            Variables = new List<DeviceVariable>
+            {
+                new() { Label = "Cyl1", SignalAddresses = new Dictionary<string, string> { ["Cmd.CtrlWork"] = "R500", ["Cmd.CtrlHome"] = "R501" } }
+            },
+            Flows = new List<FlowInfo> { Flow("f1", ("a", 0), ("b", 1)) }
+        });
+
+        var first = KeyenceRungExtractor.Extract(";Cyl1\n;Cmd.CtrlWork\nLD   F1.CompleteWord.0\nAND   F1.CompleteWord.1\nSET  R500    ;work\nRES  R501\n", symbols).Single();
+        var second = KeyenceRungExtractor.Extract(";Cyl1 renamed\nLD F1.CompleteWord.0\nAND F1.CompleteWord.1\nSET R500 ;other comment\nRES R501", symbols).Single();
+
+        Assert.Equal("Cyl1.Cmd.CtrlWork", first.Key);
+        Assert.Null(first.FlowId);
+        Assert.Equal("LD F1.CompleteWord.0\nAND F1.CompleteWord.1\nSET R500\nRES R501", first.Code);
+        Assert.Equal(first.Code, second.Code);
+        Assert.Equal("LD step:f1/a.done\nAND step:f1/b.done\nSET Cyl1.Cmd.CtrlWork\nRES Cyl1.Cmd.CtrlHome", first.Symbolic);
+    }
+
+    [Fact]
+    public void NumericStepMode_RegisterWritesGetDistinctKeys_AndRenumberingIsAddressOnly()
+    {
+        static (RungSymbolTable, string) Version(int a, int b) => (
+            RungSymbolTable.Build(new CodegenPayload
+            {
+                Flows = new List<FlowInfo>
+                {
+                    new()
+                    {
+                        Id = "f1",
+                        Name = "Feed",
+                        Diagram = new DiagramInfo { AddressMode = "numeric", ActiveWordTag = "Feed.StepNo" },
+                        Steps = new List<Step> { new() { Id = "a", StepValue = a }, new() { Id = "b", StepValue = b } }
+                    }
+                }
+            }),
+            $"LD=  Feed.StepNo #{a}\nAND  X0\nMOV  #{b} Feed.StepNo\nLD=  Feed.StepNo #{b}\nAND  X1\nMOV  #{a} Feed.StepNo\n");
+
+        var (symbols10, text10) = Version(10, 20);
+        var (symbols20, text20) = Version(20, 30);
+        var old = KeyenceRungExtractor.Extract(text10, symbols10);
+        var renumbered = KeyenceRungExtractor.Extract(text20, symbols20);
+
+        Assert.Equal(2, old.Count);
+        Assert.Equal("flow:f1.stepNo @ LD= flow:f1.stepNo step:f1/a", old[0].Key);
+        Assert.Equal("f1", old[0].FlowId);
+        Assert.Equal(old.Select(rung => rung.Key), renumbered.Select(rung => rung.Key));
+        Assert.Equal(old.Select(rung => rung.Symbolic), renumbered.Select(rung => rung.Symbolic));
+        Assert.NotEqual(old[0].Code, renumbered[0].Code);
+    }
+
+    [Fact]
+    public void CodeGeneratorService_AttachesRungsToKeyenceMnmFilesOnly()
+    {
+        var service = new CodeGeneratorService(new ICodeGenerator[] { new FixedGenerator() }, new TemplateManager(Handlebars.Create()));
+        var output = service.Generate("Keyence", new CodegenPayload { Flows = new List<FlowInfo> { Flow("f1", ("a", 0)) } });
+
+        var unit = output.Files.Single(file => file.Path == "Units/Unit_A.mnm");
+        Assert.Equal(UnitText, unit.Content);
+        Assert.NotNull(unit.Rungs);
+        Assert.Equal(new[] { "step:f1/a.exec", "step:f1/a.done" }, unit.Rungs!.Select(rung => rung.Key));
+        Assert.Null(output.Files.Single(file => file.Path == "KV/Declarations.txt").Rungs);
+    }
+
+    private const string UnitText = "LD CR2002\nSET F1.ActiveWord.0\nLD F1.ActiveWord.0\nSET F1.CompleteWord.0";
+
+    private sealed class FixedGenerator : ICodeGenerator
+    {
+        public string Platform => "Keyence";
+
+        public IEnumerable<CodegenFile> GenerateFiles(CodegenPayload payload)
+        {
+            yield return new CodegenFile { Path = "Units/Unit_A.mnm", Content = UnitText };
+            yield return new CodegenFile { Path = "KV/Declarations.txt", Content = "Cyl1 : Cylinder" };
+        }
+    }
+
+    // Word-mode steps in flow "f1": exec = F1.ActiveWord.<bit>, done = F1.CompleteWord.<bit>.
+    private static FlowInfo Flow(string id, params (string Id, int Bit)[] steps) => new()
+    {
+        Id = id,
+        Name = id.ToUpperInvariant(),
+        Steps = steps.Select(step => new Step
+        {
+            Id = step.Id,
+            ExecAddress = $"F1.ActiveWord.{step.Bit}",
+            DoneAddress = $"F1.CompleteWord.{step.Bit}"
+        }).ToList()
+    };
+
+    private static RungSymbolTable Symbols(params (string Id, int Bit)[] steps)
+        => RungSymbolTable.Build(new CodegenPayload { Flows = new List<FlowInfo> { Flow("f1", steps) } });
+
+    private static string StepRungs(params (string Id, int Bit)[] steps)
+    {
+        var lines = new List<string>();
+        for (var i = 0; i < steps.Length; i++)
+        {
+            var bit = steps[i].Bit;
+            lines.Add($"; Step {steps[i].Id}");
+            lines.Add(i == 0 ? "LD CR2002" : $"LD F1.CompleteWord.{steps[i - 1].Bit}");
+            lines.Add($"SET F1.ActiveWord.{bit}");
+            lines.Add($"LD F1.ActiveWord.{bit}");
+            lines.Add("AND X0");
+            lines.Add($"SET F1.CompleteWord.{bit}");
+        }
+        return string.Join("\n", lines);
+    }
+
+    private static List<string> Lines(string text)
+        => text.Replace("\r", string.Empty).Split('\n').Select(line => line.TrimEnd()).Where(line => line.Trim().Length > 0).ToList();
+}

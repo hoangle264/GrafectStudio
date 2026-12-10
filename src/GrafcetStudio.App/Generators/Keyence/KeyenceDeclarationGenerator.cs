@@ -39,14 +39,9 @@ public static class KeyenceDeclarationGenerator
     public static string Generate(CodegenPayload payload)
     {
         var deviceTypes = payload.DeviceTypes ?? new List<DeviceType>();
-        var shared = payload.SharedFlowStruct is { Enabled: true } schema && !string.IsNullOrWhiteSpace(schema.StructTypeName)
-            ? schema
-            : null;
-
         var warnings = new List<string>();
         var orderedTypes = new List<DeviceType>();
         var seenTypes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var usesShared = false;
         var globals = new List<string>();
 
         foreach (var variable in payload.Variables ?? new List<DeviceVariable>())
@@ -69,11 +64,6 @@ public static class KeyenceDeclarationGenerator
                 AddTypeWithDependencies(structType, deviceTypes, orderedTypes, seenTypes, new HashSet<string>(StringComparer.OrdinalIgnoreCase));
                 typeName = TypeIdentifier(structType.Name);
             }
-            else if (shared is not null && string.Equals(variable.Format, shared.StructTypeName, StringComparison.OrdinalIgnoreCase))
-            {
-                usesShared = true;
-                typeName = TypeIdentifier(shared.StructTypeName);
-            }
             else
             {
                 typeName = MapPrimitive(variable.Format, $"variable \"{variable.Label}\"", warnings);
@@ -88,12 +78,6 @@ public static class KeyenceDeclarationGenerator
         if (globals.Count == 0) return string.Empty;
 
         var sb = new StringBuilder();
-        if (usesShared && shared is not null)
-        {
-            AppendType(sb, TypeIdentifier(shared.StructTypeName),
-                shared.Members.Select(member => (member.Name, MapPrimitive(member.Type, $"{shared.StructTypeName}.{member.Name}", warnings), member.Comment)));
-        }
-
         foreach (var type in orderedTypes)
         {
             // App-only members (e.g. Alarm.Device) exist only in GrafcetStudio, never on the PLC.

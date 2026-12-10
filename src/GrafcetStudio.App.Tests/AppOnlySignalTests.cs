@@ -1,6 +1,5 @@
 using System.Text.Json;
 using GrafcetStudio.App.Generators.Keyence;
-using GrafcetStudio.App.Generators.Siemens;
 using GrafcetStudio.Domain.Models;
 using Xunit;
 
@@ -28,7 +27,6 @@ public class AppOnlySignalTests
         Label = label,
         Format = "Alarm",
         DeclarationMode = "SymbolicBlock",
-        BlockId = "blk-1",
         SignalAddresses = new Dictionary<string, string>
         {
             ["Trigger"] = "",
@@ -98,23 +96,5 @@ public class AppOnlySignalTests
         Assert.Contains("    AlarmNo : UINT;", text);
         Assert.DoesNotContain("FunctionName", text);
         Assert.DoesNotContain("Device :", text);
-    }
-
-    [Fact]
-    public void SiemensUdt_LeavesOutAppOnlyMembers()
-    {
-        var payload = new CodegenPayload
-        {
-            DeviceTypes = Types(),
-            Blocks = new List<PlcBlock> { new() { Id = "blk-1", Name = "UDT_Alarms", Kind = "UDT" } },
-            Variables = new List<DeviceVariable> { Alarm("AL_CY01", "FB_AL01", "CY01") }
-        };
-
-        var xml = string.Concat(new SiemensDbUdtGenerator().GenerateFiles(payload).Select(file => file.Content));
-
-        Assert.Contains("Name=\"Trigger\"", xml);
-        Assert.Contains("Name=\"AlarmNo\"", xml);
-        Assert.DoesNotContain("Name=\"FunctionName\"", xml);
-        Assert.DoesNotContain("Name=\"Device\"", xml);
     }
 }

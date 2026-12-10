@@ -16,31 +16,17 @@ namespace GrafcetStudioProject {
   export type VariableKind = 'primitive' | 'struct' | string;
   export type VariableSource = 'csv' | 'manual' | 'excel' | string;
   export type DeclarationMode = 'AddressMapped' | 'SymbolicBlock' | string;
-  export type BlockKind = 'DB' | 'UDT' | 'GVL' | string;
   export type ActionQualifier = 'N' | 'S' | 'R' | 'P' | 'P0' | 'L' | 'D' | 'SD' | 'DS' | 'SL';
 
-  export interface SharedFlowStructMember {
-    id: string;
-    name: string;
-    type: string;
-    comment?: string;
-    defaultValue?: string;
+  /**
+   * A Flows row of the linked workbook: variable `code` (of struct Flow) drives the diagram named `diagram`.
+   * Word / Numeric step addresses come from that variable (docs/DESIGN_FLOW_STRUCT.md).
+   */
+  export interface FlowLink {
+    code: string;
+    diagram: string;
   }
 
-  export interface SharedFlowStructSchema {
-    enabled: boolean;
-    structTypeName: string;
-    members: SharedFlowStructMember[];
-  }
-
-  export interface PlcBlock {
-    id: string;
-    name: string;              // vd "DB_Motor", "UDT_Cylinder", "GVL_IO"
-    kind: BlockKind;
-    memberVarIds?: string[];   // ProjectVariable.id references owned by this block
-    comment?: string;
-    [key: string]: unknown;
-  }
   export interface Project {
     id: string;
     name: string;
@@ -54,10 +40,27 @@ namespace GrafcetStudioProject {
     ioMapping: IOMapping;
     plcConfig?: PlcConfig;
     plcName?: string;
-    blocks?: PlcBlock[];
-    sharedFlowStruct?: SharedFlowStructSchema;
+    /** From the workbook's Flows sheet on Sync; empty when no workbook is linked. */
+    flowLinks?: FlowLink[];
     structFolders?: StructFolder[];  // one level under Structure > User; tree grouping only, never read by code generation
+    /** Set once the project is linked to a variable workbook: structs, variables and physical IO are then edited in Excel. */
+    workbookLink?: WorkbookLink;
+    /** Output as last loaded into the PLC, per generated file (docs/DESIGN_OUTPUT_DIFF.md). */
+    loadedBaseline?: LoadedBaseline;
     [key: string]: unknown;
+  }
+
+  /** The variable workbook (.xlsx) a project is linked to (docs/DESIGN_EXCEL_SOURCE_OF_TRUTH.md, phase 4). */
+  export interface WorkbookLink {
+    path: string;
+    /** Keyence / Siemens / TwinCAT: written to Meta when the project is exported again. */
+    platform: string;
+    /** SHA-256 of the file as last synced (read and reviewed in Sync, or written by Export). */
+    fileHash: string;
+    /** GrafcetStudioWorkbookSync.fingerprint() of the project right after that sync. */
+    projectHash: string;
+    /** ISO time of that sync. */
+    syncedAt: string;
   }
 
   export interface StructFolder {
@@ -219,7 +222,6 @@ namespace GrafcetStudioProject {
     address?: string | null;
     signalAddresses?: Record<string, string>;
     declarationMode?: DeclarationMode;   // absent => AddressMapped (legacy behavior)
-    blockId?: string;   // id PlcBlock; '' = no block
   }
 
   export interface ProjectVariable extends DeviceVariable {
@@ -253,8 +255,7 @@ namespace GrafcetStudioProject {
     steps: Step[];
     transitions: Transition[];
     macroPortVariable?: DeviceVariable | null;
-    structInstanceName?: string;
-    structTypeName?: string;
+    /** The flow variable (struct Flow) the Flows sheet links to this diagram, if any. */
     flowVariable?: DeviceVariable | null;
     [key: string]: unknown;
   }
@@ -289,6 +290,36 @@ namespace GrafcetStudioProject {
   export interface CodegenFile {
     path: string;
     content: string;
+    /** Keyence .mnm only: the file's rungs with stable keys (docs/DESIGN_OUTPUT_DIFF.md). */
+    rungs?: GeneratedRung[];
+  }
+
+  /** One rung of generated code, as the C# host keys it (GeneratedRung in CodegenPayload.cs). */
+  export interface GeneratedRung {
+    /** Symbolic coil: step ID for step rungs, device signal name for output rungs. */
+    key: string;
+    flowId?: string | null;
+    flowName?: string | null;
+    /** Text to paste, comment lines included. */
+    text: string;
+    /** Instructions only, normalized; changes when addresses change. */
+    code: string;
+    /** Instructions with addresses replaced by names; changes only when the logic changes. */
+    symbolic: string;
+  }
+
+  /** The generated output as last loaded into the PLC ("Đánh dấu đã nạp"), the reference for the output diff. */
+  export interface LoadedBaseline {
+    /** ISO time of the last "Đánh dấu đã nạp". */
+    markedAt: string;
+    files: LoadedBaselineFile[];
+  }
+
+  export interface LoadedBaselineFile {
+    path: string;
+    /** ISO time this file was marked; files of units not generated at that time keep their older mark. */
+    markedAt: string;
+    rungs: GeneratedRung[];
   }
 
   export interface CodegenOutput {
@@ -303,13 +334,11 @@ namespace GrafcetStudioProject {
     units: UnitInfo[];
     flows: FlowInfo[];
     variables: DeviceVariable[];
-    blocks?: PlcBlock[];
     deviceTypes: DeviceType[];
     deviceLibraryPath: string;
     templateProfile: string;
     /** Siemens only: SimaticML version (19, 20). Omitted = template TIA_VERSION. */
     tiaVersion?: number;
-    sharedFlowStruct?: SharedFlowStructSchema;
     ioMapping?: IOMapping;
     unitConfig?: Record<string, UnitConfig>;
     system?: SystemControlInfo;
@@ -391,37 +420,11 @@ namespace GrafcetStudioProject {
     [key: string]: unknown;
   }
 
-  export interface UnitCSVParseResult {
-    configs: UnitConfig[];
-    errors: string[];
-  }
-
   export interface SystemControlInfo {
     label: string;
     signalAddresses: Record<string, string>;
   }
 
-  export interface StructCSVParseResult {
-    vars: ProjectVariable[];
-    errors: string[];
-  }
-
-  export interface SiemensBlockCSVParseResult {
-    vars: ProjectVariable[];
-    blocks: PlcBlock[];
-    errors: string[];
-  }
-
-  export interface PhysicalIOCSVParseResult {
-    physicalIOs: PhysicalIO[];
-    errors: string[];
-  }
-
-  export interface ExcelImportResult {
-    ok: boolean;
-    message: string;
-    added: number;
-  }
   export interface PlcConfig {
     name?: string;
     deviceCode?: string | number;

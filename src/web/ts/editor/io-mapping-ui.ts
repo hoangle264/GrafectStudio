@@ -120,6 +120,7 @@ function ioFillManualSelect(ev: Event): void {
 }
 
 async function clearIOMappingImport(): Promise<void> {
+  if (wbEditLocked('Physical IO')) return;
   if (typeof ensureProjectIOMapping === 'function') ensureProjectIOMapping();
   const hasData = (project.ioMapping.physicalIOs || []).length || (project.ioMapping.entries || []).length;
   if (!hasData) {

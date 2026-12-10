@@ -130,10 +130,6 @@ namespace GrafcetStudioVars {
     const devType = (context.project.devices || []).find(device => device.name === (variable.format || ''));
     const devSigs = devType ? (devType.signals || []) : [];
     if (variable.format === 'Cylinder' && !devSigs.length) return CYL_SIGNALS;
-    const shared = context.project.sharedFlowStruct;
-    if (!devType && shared && variable.format === (shared.structTypeName || 'UDT_FlowData')) {
-      return (shared.members || []).map(m => ({ id: m.name, name: m.name, dataType: m.type || 'BOOL', varType: 'Var', comment: m.comment || '' }));
-    }
     const devices = context.project.devices || [];
     if (!devSigs.some(function(sig) { return !!GrafcetStudioStructNesting.findSignalType(devices, sig); })) return devSigs;
     // Nested leaves come back with id/name = "Member.Leaf", which is also their signalAddresses key.
