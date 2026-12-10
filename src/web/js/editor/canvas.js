@@ -117,6 +117,44 @@ function renderEl() {
   state.parallels.forEach(p=>layer.appendChild(buildParEl(p)));
   state.steps.forEach(s=>layer.appendChild(buildStepEl(s)));
   state.transitions.forEach(t=>layer.appendChild(buildTransEl(t)));
+  buildRelationMarks(layer);
+}
+
+// Wait points of Tools › Flow Relations (docs/DESIGN_FLOW_RELATIONS_V2.md, section 5), drawn by the steps; read
+// only, never part of the diagram or of an export.
+//  - a step this flow waits at: a violet tick under it and "wait T2.S2.Done" (before any branch: every way out waits);
+//  - a step another flow waits for: a dashed violet outline and "T3 waits for this step".
+const REL_MARK_MAX = 44;
+function buildRelationMarks(layer){
+  if(typeof frCanvasMarks!=='function') return;
+  let marks=null;
+  try { marks=frCanvasMarks(activeDiagramId); } catch(e) { marks=null; }
+  if(!marks || (!marks.waits.length && !marks.waitedOn.length)) return;
+  const stepOf=n=>state.steps.find(s=>Number(s.number)===n);
+  const text=(cls,x,y,anchor,m)=>{
+    const t=svgE('text'); t.setAttribute('class','rel-mark-txt'+(cls?' '+cls:''));
+    t.setAttribute('x',x); t.setAttribute('y',y); t.setAttribute('text-anchor',anchor);
+    t.textContent=m.text.length>REL_MARK_MAX ? m.text.slice(0,REL_MARK_MAX-1)+'…' : m.text;
+    const tip=svgE('title'); tip.textContent=m.title; t.appendChild(tip);
+    return t;
+  };
+  const g=svgE('g'); g.setAttribute('class','rel-marks');
+  marks.waitedOn.forEach(m=>{
+    const s=stepOf(m.step); if(!s) return;
+    const box=svgE('rect'); box.setAttribute('class','rel-mark-src');
+    box.setAttribute('x',s.x-4); box.setAttribute('y',s.y-4); box.setAttribute('width',SW+8); box.setAttribute('height',SH+8); box.setAttribute('rx','4');
+    g.appendChild(box);
+    g.appendChild(text('by', s.x+SW/2-10, s.y+SH+16, 'end', m));
+  });
+  marks.waits.forEach(m=>{
+    const s=stepOf(m.step); if(!s) return;
+    const cx=s.x+SW/2, y=s.y+SH+12;
+    const bar=svgE('rect'); bar.setAttribute('class','rel-mark-bar');
+    bar.setAttribute('x',cx-9); bar.setAttribute('y',y-2); bar.setAttribute('width',18); bar.setAttribute('height',4); bar.setAttribute('rx','1');
+    g.appendChild(bar);
+    g.appendChild(text('', cx+14, y+4, 'start', m));
+  });
+  layer.appendChild(g);
 }
 
 // Resolved {execAddress, doneAddress} for a step (manual override or auto from flow config); null if unresolvable

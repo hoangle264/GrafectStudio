@@ -451,3 +451,18 @@ run('addRelation / editCondition: Wait writes its step in column I and ignores t
     return rowsText(added.relations.slice(3)) + ' # ' + added.cases.length + ' # ' + rowsText(moved.relations.slice(3));
   },
   'OK 5:0:|T1|S2.Done|ON|VC|Wait|||3 # 0 # 5:0:|T1|S2.Done|ON|VC|Wait|||4');
+
+run('diagramMarks: the waiting flow marks its steps, the source marks the steps others wait for',
+  () => {
+    const m = waitModel();
+    const t3 = F.diagramMarks(m, 'T3');
+    const t1 = F.diagramMarks(m, 'T1');
+    const t2 = F.diagramMarks(m, 'T2');
+    return t3.waits.map(w => w.step + ':' + w.text).join(' | ') + ' # ' + t3.waitedOn.length
+      + ' # ' + t1.waitedOn.map(w => w.step + ':' + w.text + ' / ' + w.title).join(' | ') + ' # ' + t1.waits.length
+      + ' # ' + t2.waitedOn.map(w => w.step + ':' + w.text).join(' | ')
+      + ' # ' + t3.waits[1].title.split('\n')[0] + ' # ' + JSON.stringify(F.diagramMarks(m, 'Nope'));
+  },
+  'OK 1:wait T1.S4.Done | 2:wait T2.S2.Done AND (Ready OR T1.S1.Done) # 0'
+  + ' # 1:T3 waits for this step / T3 waits at its step 2 until T1 has finished step 1. | 4:T3 waits for this step / T3 waits at its step 1 until T1 has finished step 4. # 0'
+  + ' # 2:T3 waits for this step # T3.Wait[S2] = T2.S2.Done AND (Ready OR T1.S1.Done) # {"waits":[],"waitedOn":[]}');

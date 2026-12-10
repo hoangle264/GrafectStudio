@@ -816,6 +816,10 @@ textarea.prop-input{resize:vertical;min-height:70px;height:auto;padding:6px 8px;
 .gf-trans .t-bar{fill:var(--s3);stroke:var(--green);stroke-width:1.5px;}
 .gf-trans .t-bar.sel{stroke:var(--amber);filter:drop-shadow(0 0 6px rgba(245,166,35,.4));}
 .gf-trans .t-cond{fill:var(--green);font-size:10px;font-family:var(--font-mono);}
+/* Flow Relations wait points on the canvas (read only) */
+.rel-marks .rel-mark-src{fill:none;stroke:#a78bfa;stroke-width:1.5px;stroke-dasharray:4 3;pointer-events:none;}
+.rel-marks .rel-mark-bar{fill:#a78bfa;pointer-events:none;}
+.rel-marks .rel-mark-txt{fill:#a78bfa;font-size:10px;font-family:var(--font-mono);cursor:help;}
 .gf-trans .t-lbl{fill:var(--text2);font-size:9px;font-family:var(--font-mono);}
 .gf-trans:hover .t-bar{filter:drop-shadow(0 0 6px rgba(57,211,83,.3));}
 

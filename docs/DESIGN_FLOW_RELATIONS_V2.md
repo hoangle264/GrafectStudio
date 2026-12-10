@@ -148,6 +148,10 @@ Giao diện:
 - Khối flow: thêm phần "ĐIỂM CHỜ" dưới Start / Interlock, mỗi điểm chờ một chân `S2 Chờ hàng`.
 - Panel phải: Var Wait thì form có ô Step (chọn từ các step của diagram Target); Signal của nguồn là flow thì có thêm các `S<n>.Done` lấy từ diagram nguồn; hiện địa chỉ đã đổi.
 - LOGIC: thêm dòng `T3.Wait[S2] = ...`.
+- **Canvas GRAFCET** (thêm 2026-12-09 sau khi người dùng hỏi, chọn "cả hai phía", nhãn ngay dưới step): chỉ để xem, không sửa diagram, không vào file xuất SVG/PDF, không ảnh hưởng sinh code.
+  - Diagram của flow chờ (T3): vạch tím ngắn trên đường nối ngay dưới step 2, kèm `wait T2.S2.Done` (dài quá 44 ký tự thì cắt, di chuột xem đủ). Đặt trước chỗ rẽ nhánh nên áp dụng cho mọi nhánh ra.
+  - Diagram của flow nguồn (T2): viền tím nét đứt quanh step 2, kèm `T3 waits for this step`; di chuột xem T3 chờ ở step nào.
+  - Dữ liệu: app tự đọc ngầm Relations của file Excel đã liên kết (khi mở project, khi liên kết, khi file được lưu, khi đọc / ghi trong cửa sổ Flow Relations). Bản nháp chưa ghi không hiện. Chưa liên kết file thì không có dấu.
 
 Tự quyết, cần xem lại khi code:
 - Wait **bỏ qua Case** như Interlock (điểm chờ giống nhau ở mọi Case).

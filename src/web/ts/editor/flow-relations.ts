@@ -477,6 +477,51 @@ namespace GrafcetStudioFlowRelations {
     return result;
   }
 
+  /** A mark the GRAFCET canvas draws by a step (read only: the diagram itself never changes). */
+  export interface StepMark { step: number; text: string; title: string; }
+  export interface DiagramMarks {
+    /** Steps this flow stops at: the mark goes under the step, before any branch, so it holds for every way out. */
+    waits: StepMark[];
+    /** Steps of this flow that other flows wait for (S<n>.Done on their Wait rows). */
+    waitedOn: StepMark[];
+  }
+
+  /** The wait points of one flow as its own diagram shows them (docs/DESIGN_FLOW_RELATIONS_V2.md, section 5). */
+  export function diagramMarks(model: Model, code: string): DiagramMarks {
+    const view = flowView(model, code);
+    if (!view) return { waits: [], waitedOn: [] };
+    const own = view.flow.code;
+    const waits = view.waits.map(w => ({
+      step: w.step,
+      text: 'wait ' + andOfSets(w.sets),
+      title: own + '.' + waitName(w.step) + ' = ' + andOfSets(w.sets) + '\nAt step ' + w.step + ' ' + own + ' waits until ' + setsWords(model, w.sets) + '.'
+    }));
+
+    const by: Array<{ step: number; codes: string[]; lines: string[] }> = [];
+    model.relations
+      .filter(r => r.var === 'Wait' && !r.external && same(r.source, own))
+      .forEach(function(r) {
+        const n = stepOfSignal(r.signal);
+        if (!n) return;
+        let entry = by.find(e => e.step === n);
+        if (!entry) { entry = { step: n, codes: [], lines: [] }; by.push(entry); }
+        const e = entry;
+        r.targets.forEach(function(target) {
+          const def = findFlow(model, target);
+          const t = def ? def.code : target;
+          if (!e.codes.some(c => same(c, t))) e.codes.push(t);
+          const line = t + ' waits at its step ' + (Number(r.step) || '?') + ' until ' + own + ' ' + predicate(false, r.signal, r.on, 1) + '.';
+          if (e.lines.indexOf(line) < 0) e.lines.push(line);
+        });
+      });
+    const waitedOn = by.sort((a, b) => a.step - b.step).map(e => ({
+      step: e.step,
+      text: joinAnd(e.codes) + (e.codes.length > 1 ? ' wait' : ' waits') + ' for this step',
+      title: e.lines.join('\n')
+    }));
+    return { waits, waitedOn };
+  }
+
   // ---- Whole machine ---------------------------------------------------------------------------------
 
   /** Every relation between one pair of flows, drawn as one wire (docs: "1 pair of flows = 1 wire"). */
@@ -905,6 +950,7 @@ namespace GrafcetStudioFlowRelations {
     stepDoneSignal(step: number): string;
     stepDoneAddress(info: FlowSteps | null | undefined, n: number): string;
     stepFindings(model: Model, steps: Record<string, FlowSteps | null>): Issue[];
+    diagramMarks(model: Model, code: string): DiagramMarks;
     matchDiagrams(model: Model, diagrams: DiagramRef[]): Record<string, DiagramRef | null>;
     issuesFor(issues: Issue[], code: string): Issue[];
     counts(issues: Issue[]): Counts;
@@ -933,7 +979,7 @@ namespace GrafcetStudioFlowRelations {
 
   export const api: FlowRelationsApi = {
     findFlow, flowView, orSets, phrase, predicate, mergeConditions, clause, mergeFollowers, describe, logic, waitName, stepOfSignal, stepDoneSignal,
-    stepDoneAddress, stepFindings, matchDiagrams, issuesFor, counts, caseUsage,
+    stepDoneAddress, stepFindings, diagramMarks, matchDiagrams, issuesFor, counts, caseUsage,
     emptySheets, codeFromName, addFlows, diagramsToAdd, updateFlow, removeFlow, addRelation, removeTargets, editCondition, setOrGroup, isExternal, addCase, removeCase,
     renameGroup, setGroups, groupOf, groupList, groupLinks, mergeGroupLinks, overview
   };

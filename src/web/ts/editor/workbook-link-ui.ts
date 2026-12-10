@@ -81,6 +81,7 @@ async function wbOfferLink(path: string, fileHash: string, platform: string, pro
   saveProject();
   wbPost('watch', path);
   wbRefreshUi();
+  if (typeof frLoadCanvasRelations === 'function') frLoadCanvasRelations();
   toast('📗 Linked to ' + name + '.');
 }
 
@@ -96,6 +97,7 @@ async function wbUnlink(): Promise<void> {
   saveProject();
   wbPost('watch', '');
   wbRefreshUi();
+  if (typeof frSetCanvasModel === 'function') frSetCanvasModel('', null);
   if (typeof renderGlobalVarTable === 'function') renderGlobalVarTable();
   toast('Unlinked from ' + wsFileName(link.path) + '.');
 }
@@ -119,6 +121,7 @@ function wbCheck(manual: boolean): void {
 function wbOnProjectLoaded(): void {
   wbRefreshUi();
   if (wbLink()) wbCheck(false);
+  if (typeof frLoadCanvasRelations === 'function') frLoadCanvasRelations();
 }
 
 function receiveVariableWorkbookFile(message: WbFileMessage): void {

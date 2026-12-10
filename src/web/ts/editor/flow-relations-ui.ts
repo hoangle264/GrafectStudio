@@ -124,12 +124,18 @@ function showFlowRelations(pick?: boolean): void {
 
 /** The linked workbook was saved: refresh the view if it is open on that file (not for our own save, not over a draft). */
 function frOnWorkbookChanged(path: string, hash?: string): void {
+  frLoadCanvasRelations();
   if (!frState || !document.getElementById(FR_MODAL_ID) || frState.dirty || frState.saving) return;
   if (hash && frState.hash && hash.toLowerCase() === frState.hash.toLowerCase()) return;
   if (GrafcetStudioWorkbookSync.api.samePath(frState.path, path)) showFlowRelations();
 }
 
 function receiveFlowRelations(message: FrMessage): void {
+  if (message && frCanvasRequestId && message.requestId === frCanvasRequestId) {
+    frCanvasRequestId = '';
+    frSetCanvasModel(message.path, message.model || null);
+    return;
+  }
   const state = frState;
   if (!message || !state || message.requestId !== state.requestId) return;
   if (message.cancelled) {
@@ -160,6 +166,8 @@ function receiveFlowRelations(message: FrMessage): void {
     state.signals = message.signals || [];
     state.dirty = false;
     state.error = '';
+    // The canvas marks follow the file, not a draft that is never saved.
+    if (message.model) frSetCanvasModel(state.path, message.model);
     if (message.mode === 'save') {
       state.saving = false;
       toast('✓ Flow relations saved to ' + wsFileName(state.path)
@@ -207,6 +215,36 @@ function frCollectSteps(model: FrModel): Record<string, FrFlowSteps | null> {
     };
   });
   return result;
+}
+
+// ---- Wait marks on the GRAFCET canvas (docs/DESIGN_FLOW_RELATIONS_V2.md, section 5) --------------------
+
+/** Relations last read from the linked workbook, for the marks the canvas draws by the steps; null until read. */
+let frCanvas: { path: string; model: FrModel } | null = null;
+let frCanvasRequestId = '';
+
+/** Reads the linked workbook's relations in the background, so the canvas can mark wait points. Never asks for a file. */
+function frLoadCanvasRelations(): void {
+  const host = wsHost();
+  const link = typeof wbLink === 'function' ? wbLink() : null;
+  if (!host || !link || !link.path) return;
+  frCanvasRequestId = 'frc-' + Date.now();
+  host.postMessage({ type: 'READ_FLOW_RELATIONS', payload: { requestId: frCanvasRequestId, path: link.path } });
+}
+
+function frSetCanvasModel(path: string, model: FrModel | null): void {
+  frCanvas = model ? { path, model } : null;
+  if (typeof render === 'function') render();
+}
+
+/** Wait marks for a diagram: those of the flow drawn in it, or null when it draws none of the workbook's flows. */
+function frCanvasMarks(diagramId: string): GrafcetStudioFlowRelations.DiagramMarks | null {
+  const link = typeof wbLink === 'function' ? wbLink() : null;
+  if (!frCanvas || !link || !GrafcetStudioWorkbookSync.api.samePath(frCanvas.path, link.path)) return null;
+  const model = frCanvas.model;
+  const matched = FR.matchDiagrams(model, (project && project.diagrams) || []);
+  const code = Object.keys(matched).find(k => { const d = matched[k]; return !!d && d.id === diagramId; });
+  return code ? FR.diagramMarks(model, code) : null;
 }
 
 function frStepsOf(code: string): FrFlowSteps | null {
