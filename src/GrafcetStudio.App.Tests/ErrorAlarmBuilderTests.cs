@@ -161,6 +161,22 @@ public class ErrorAlarmBuilderTests
     }
 
     [Theory]
+    [InlineData("CY01.Status.Error")]
+    [InlineData("MR1000")]
+    public void Build_RejectsActivePointingAtTheDeviceErrorSignal(string active)
+    {
+        // The old Alarm sheet wired Active to the device's Error; driving it from Error.mnm would overwrite it.
+        var cylinder = active == "MR1000" ? Cylinder("CY01", "MR1000", "DM2000") : Cylinder("CY01");
+        var payload = Payload(null, cylinder, Alarm("Err1", "CY01", active: active));
+
+        var result = ErrorAlarmBuilder.Build(payload, Library());
+
+        var error = Assert.Single(result.Errors);
+        Assert.Contains($"Alarm \"Err1\": Active \"{active}\" is the device's own error signal", error);
+        Assert.Empty(result.Alarms);
+    }
+
+    [Theory]
     [InlineData("", "=")]
     [InlineData(">=", ">=")]
     [InlineData(" < ", "<")]

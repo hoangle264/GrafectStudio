@@ -168,6 +168,14 @@ public static class ErrorAlarmBuilder
                 continue;
             }
 
+            var active = ActiveAddress(alarm);
+            if (string.Equals(active, errorAddress, StringComparison.OrdinalIgnoreCase)
+                || string.Equals(active, errorIdAddress, StringComparison.OrdinalIgnoreCase))
+            {
+                result.Errors.Add($"Alarm \"{alarm.Label}\": {ActiveField} \"{active}\" is the device's own error signal; Error.mnm drives {ActiveField}, so give it the Alarm's own address or leave it empty.");
+                continue;
+            }
+
             result.Alarms.Add(new AlarmBinding(
                 alarm.Label,
                 device.Label,
@@ -178,7 +186,7 @@ public static class ErrorAlarmBuilder
                 code.Message,
                 errorAddress,
                 errorIdAddress,
-                ActiveAddress(alarm),
+                active,
                 new Dictionary<string, string>(alarm.SignalAddresses, StringComparer.OrdinalIgnoreCase)));
         }
 
