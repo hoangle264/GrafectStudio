@@ -469,6 +469,39 @@ public class VariableWorkbookReaderTests
     }
 
     [Fact]
+    public void AppVarType_MarksAppOnlyMembersAndTheirValuesMayRepeat()
+    {
+        var result = ReadTemplate(wb =>
+        {
+            AppendRow(Sheet(wb, "StructData"), "Alarm", "Active", "Bool", "Var");
+            AppendRow(Sheet(wb, "StructData"), "Alarm", "Device", "String", "app");
+            var sheet = wb.AddWorksheet("Alarm");
+            sheet.Cell(1, 1).Value = "Label";
+            sheet.Cell(1, 2).Value = "Comment";
+            sheet.Cell(1, 3).Value = "Active";
+            sheet.Cell(1, 4).Value = "Device";
+            AppendRow(sheet, "Err1", "", "MR7000", "CY_Push");
+            AppendRow(sheet, "Err2", "", "MR7001", "CY_Push");
+        });
+
+        Assert.True(result.Ok, string.Join("\n", result.Issues));
+        Assert.Empty(result.Issues);
+        var model = result.Workbook!;
+        Assert.Equal(new[] { "Var", "App" }, model.Structs.Single(s => s.Name == "Alarm").Signals.Select(s => s.VarType));
+        Assert.Equal("CY_Push", Variable(model, "Err2").SignalAddresses["Device"]);
+    }
+
+    [Fact]
+    public void AppVarTypeOnAStructMember_IsReadAsVar()
+    {
+        var row = 0;
+        var result = ReadTemplate(wb => row = AppendRow(Sheet(wb, "StructData"), "Station", "Valve", "Valve", "App"));
+
+        var model = AssertWarned(result, "StructData", row, "VarType App is for basic-type signals");
+        Assert.Equal("Var", model.Structs.Single(s => s.Name == "Station").Signals[0].VarType);
+    }
+
+    [Fact]
     public void SheetForAStructMissingFromStructData_IsReadAsListed()
     {
         var result = ReadTemplate(wb =>

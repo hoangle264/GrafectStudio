@@ -306,6 +306,11 @@ public static class VariableWorkbookReader
                             : $"VarType \"{raw.VarType}\" is not one of {string.Join(", ", WorkbookFormat.VarTypes)}; read as Var.");
                         varType = "Var";
                     }
+                    else if (varType == WorkbookFormat.AppVarType && structType is not null)
+                    {
+                        Warn(sheet, raw.Row, $"VarType {WorkbookFormat.AppVarType} is for basic-type signals; struct member \"{name}.{raw.Name}\" read as Var.");
+                        varType = "Var";
+                    }
 
                     signals.Add(new WorkbookStructSignal(raw.Name, primitive ?? structType ?? dataType, varType, raw.Comment, raw.Row));
                 }
@@ -501,6 +506,8 @@ public static class VariableWorkbookReader
 
             var leaves = type is null ? new List<string>() : StructNesting.FlattenLeaves(type, types).Select(leaf => leaf.Path).ToList();
             var containers = type is null ? new List<string>() : StructNesting.ContainerPaths(type, types).ToList();
+            // App-only cells hold app values (e.g. Alarm.Device = CY01), not addresses: they may repeat.
+            var appOnly = type is null ? new HashSet<string>() : StructNesting.AppOnlyLeafPaths(type, types);
             var lastRow = sheet.LastRowUsed()?.RowNumber() ?? 1;
             var lastColumn = sheet.LastColumnUsed()?.ColumnNumber() ?? 2;
 
@@ -565,7 +572,7 @@ public static class VariableWorkbookReader
                     var value = values[i];
                     // A path the struct lacks only matters when it carries an address; for an unknown type every column counts.
                     if (columns[i].Leaf || type is null || value.Length > 0) signalAddresses[columns[i].Path] = value;
-                    if (value.Length > 0) addresses.Add((value, name, row));
+                    if (value.Length > 0 && !appOnly.Contains(columns[i].Path)) addresses.Add((value, name, row));
                 }
                 variables.Add(new WorkbookVariable(label, typeName, true, string.Empty, comment, signalAddresses, row));
             }

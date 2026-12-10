@@ -42,7 +42,7 @@ public static class VariableWorkbookWriter
         "Meta - Phiên bản định dạng, tên project, hãng PLC.",
         "StructData - Định nghĩa Struct Data (giống hộp thoại Struct Data trong app). Mỗi dòng là 1 signal.",
         "   DataType: kiểu cơ bản (Bool, Int...) hoặc tên struct khác để lồng (tối đa 3 cấp).",
-        "   VarType: Input / Output / Var.",
+        "   VarType: Input / Output / Var, hoặc App = giá trị chỉ app dùng (vd Alarm.Device), không khai báo lên PLC.",
         "StructView - Cây struct và danh sách sheet struct, để XEM. Không sửa ở đây; app sinh lại khi xuất.",
         "Variables - Biến kiểu cơ bản (Bool, Int, DInt...): mỗi biến 1 dòng, điền Address.",
         "Sheet mang tên struct (vd Cylinder, Unit Station) - Các biến có kiểu là struct đó (thiết bị, unit...).",
