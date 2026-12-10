@@ -58,7 +58,7 @@ public sealed record WorkbookMeta(
 public sealed record WorkbookStruct(string Name, IReadOnlyList<WorkbookStructSignal> Signals);
 
 /// <param name="DataType">A primitive type name or the name of another struct, spelled as declared.</param>
-/// <param name="VarType">"Input", "Output" or "Var".</param>
+/// <param name="VarType">"Input", "Output", "Var" or "App" (<see cref="WorkbookFormat.AppVarType"/>).</param>
 /// <param name="Row">StructData row the signal came from.</param>
 public sealed record WorkbookStructSignal(string Name, string DataType, string VarType, string Comment, int Row);
 
@@ -170,7 +170,13 @@ public static class WorkbookFormat
         "Bool", "Int", "DInt", "UInt", "UDInt", "Real", "LReal", "Word", "DWord", "Byte", "String", "Time"
     };
 
-    public static readonly IReadOnlyList<string> VarTypes = new[] { "Input", "Output", "Var" };
+    /// <summary>
+    /// VarType of an app-only member (e.g. Alarm.Device): its cells hold a value the app reads, not a PLC address,
+    /// and it is never declared on the PLC. In the project it is a Var with <see cref="DeviceSignal.AppOnly"/>.
+    /// </summary>
+    public const string AppVarType = "App";
+
+    public static readonly IReadOnlyList<string> VarTypes = new[] { "Input", "Output", "Var", AppVarType };
     public static readonly IReadOnlyList<string> Directions = new[] { "Input", "Output" };
 
     /// <summary>Codegen looks these up by exact name, so they never nest or get nested (GrafcetStudioStructNesting.SYSTEM_STRUCT_NAMES).</summary>
@@ -187,7 +193,8 @@ internal static class WorkbookStructTypes
             Name = s.Name,
             Signals = s.Signals.Select(signal => new DeviceSignal
             {
-                Id = signal.Name, Name = signal.Name, DataType = signal.DataType, Comment = signal.Comment
+                Id = signal.Name, Name = signal.Name, DataType = signal.DataType, Comment = signal.Comment,
+                AppOnly = string.Equals(signal.VarType, WorkbookFormat.AppVarType, StringComparison.OrdinalIgnoreCase)
             }).ToList()
         }).ToList();
 }

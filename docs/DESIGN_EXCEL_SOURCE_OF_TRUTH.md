@@ -19,7 +19,7 @@ Một file .xlsx là bản gốc cho Struct Data, bảng biến và IO Mapping. 
 - IOMapping giữ đúng 4 cột như import Physical IO. Excel chỉ cung cấp danh sách IO thật (`ioMapping.physicalIOs`); việc nối IO với biến (`ioMapping.entries`) do app làm và không đưa vào Excel. Khi Apply, mapping của IO vẫn còn (khớp theo DeviceTag) được giữ nguyên; mapping của IO bị xoá thì bỏ theo.
 - Địa chỉ PLC không được trùng trong cả workbook: Variables.Address, các ô địa chỉ ở sheet struct và IOMapping.PLCAddress tính chung. Vì vậy biến/signal dùng địa chỉ nội bộ (vd Keyence MR/DM), còn địa chỉ IO thật (vd R) chỉ nằm ở IOMapping.
 - Tên kiểu cơ bản theo app: Bool, Int, DInt, UInt, UDInt, Real, LReal, Word, DWord, Byte, String, Time.
-- VarType chỉ 3 giá trị: Input, Output, Var.
+- VarType: Input, Output, Var, hoặc App (thành viên chỉ app dùng, vd Alarm.Device: ô chứa giá trị app đọc chứ không phải địa chỉ, không khai báo lên PLC, không kiểm tra trùng địa chỉ; chỉ cho kiểu cơ bản).
 - Biến local của diagram không đưa vào Excel.
 - Excel là bản gốc: mục có trong app mà không có trong Excel bị xoá khi áp dụng. Bảng khác biệt phải cảnh báo mục bị xoá đang được diagram dùng.
 - Sửa dữ liệu bằng Excel thật (mở từ app), không nhúng trình sửa bảng tính vào app (dễ mất định dạng, validation, group).
@@ -40,7 +40,7 @@ Một file .xlsx là bản gốc cho Struct Data, bảng biến và IO Mapping. 
 | Sheet | Cột | Ghi chú |
 |---|---|---|
 | Meta | Key, Value, Comment | FormatVersion, ProjectName, Platform, UpdatedBy, UpdatedAt |
-| StructData | StructName, SignalName, DataType, VarType, Comment | Khoá StructName+SignalName. VarType: Input/Output/Var. DataType = kiểu cơ bản hoặc tên struct |
+| StructData | StructName, SignalName, DataType, VarType, Comment | Khoá StructName+SignalName. VarType: Input/Output/Var/App. DataType = kiểu cơ bản hoặc tên struct |
 | StructView | (chỉ xem) | Cây struct + danh sách sheet struct (số biến, tên biến, link tới sheet), app sinh lại |
 | Variables | Label, DataType, Address, Comment | Chỉ biến kiểu cơ bản, 1 dòng 1 biến. DataType có danh sách thả xuống |
 | *Tên struct* (vd `CylUnit`, `Unit Station`) | Label, Comment, rồi 1 cột / signal lá | Các biến có kiểu là struct đó, 1 dòng 1 biến. Tiêu đề cột = đường dẫn lá (`Valve.CoilA`), ô = địa chỉ. App nhận cột theo tên tiêu đề nên đổi thứ tự được. Rê chuột vào tiêu đề thấy kiểu + comment. Tab màu tím. Unit Station cũng là 1 sheet như vậy |

@@ -47,7 +47,7 @@ namespace GrafcetStudioIOMapping {
         : context.varsApi.gvtGetSigList(context.varsContext, variable as ProjectVariable, sigCache);
       const base = String((variable as ProjectVariable | UnitConfig).label || '').trim();
       const directionalSigs = sigs.filter(function(sig) {
-        return sig.varType === 'Input' || sig.varType === 'Output';
+        return !sig.appOnly && (sig.varType === 'Input' || sig.varType === 'Output');
       });
 
       if (!directionalSigs.length) {

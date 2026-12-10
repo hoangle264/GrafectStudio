@@ -281,6 +281,39 @@ run('export then diff finds nothing to change', () => {
   return brief(rows(p, S.buildWorkbook(ctx(p), 'Keyence')));
 }, 'OK ');
 
+// ---- VarType App (app-only members) ------------------------------------------------------------------
+
+const withAlarm = wb => {
+  wb.structs.push({ name: 'Alarm', signals: [
+    { name: 'Active', dataType: 'Bool', varType: 'Var', comment: '' },
+    { name: 'Device', dataType: 'String', varType: 'App', comment: '' }] });
+  return wb;
+};
+
+run('VarType App is read as an app-only Var', () => {
+  const p = { diagrams: [], devices: [], variables: { imported: [], user: [] }, ioMapping: { physicalIOs: [], entries: [] } };
+  applyAll(p, withAlarm(workbook()));
+  const sigs = p.devices.find(d => d.name === 'Alarm').signals;
+  return sigs.map(s => s.name + ':' + s.varType + ':' + !!s.appOnly).join(' ');
+}, 'OK Active:Var:false Device:Var:true');
+
+run('app-only member exports as App and diffs clean', () => {
+  const p = { diagrams: [], devices: [], variables: { imported: [], user: [] }, ioMapping: { physicalIOs: [], entries: [] } };
+  applyAll(p, withAlarm(workbook()));
+  const wb = S.buildWorkbook(ctx(p), 'Keyence');
+  return wb.structs.find(s => s.name === 'Alarm').signals[1].varType + ' |' + brief(rows(p, wb));
+}, 'OK App |');
+
+run('App → Var in the file clears the app-only flag', () => {
+  const p = { diagrams: [], devices: [], variables: { imported: [], user: [] }, ioMapping: { physicalIOs: [], entries: [] } };
+  applyAll(p, withAlarm(workbook()));
+  const wb = withAlarm(workbook());
+  wb.structs[2].signals[1].varType = 'Var';
+  const diff = rows(p, wb).find(r => r.id === 'struct:alarm');
+  applyAll(p, wb);
+  return diff.details.join(';') + ' | ' + !!p.devices.find(d => d.name === 'Alarm').signals[1].appOnly;
+}, 'OK Device: App → Var | false');
+
 run('export meta carries project name and platform', () => {
   const m = S.buildWorkbook(ctx(project()), 'Siemens').meta;
   return m.projectName + ' ' + m.platform + ' ' + m.formatVersion;

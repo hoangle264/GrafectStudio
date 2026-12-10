@@ -218,6 +218,14 @@ namespace GrafcetStudioWorkbookSync {
 
   // ---- Diff -------------------------------------------------------------------------------------------
 
+  /** StructData VarType of an app-only member (WorkbookFormat.AppVarType). */
+  const APP_VAR_TYPE = 'App';
+
+  /** The VarType a project signal has in the workbook: App for an app-only member. */
+  function projectVarType(sig: DeviceSignal): string {
+    return sig.appOnly ? APP_VAR_TYPE : text(sig.varType);
+  }
+
   function signalLine(sig: WorkbookSignal): string {
     return sig.name + ' (' + sig.dataType + ', ' + sig.varType + ')';
   }
@@ -232,7 +240,7 @@ namespace GrafcetStudioWorkbookSync {
       const old = oldByName.get(lower(sig.name));
       if (!old) { details.push('+ ' + signalLine(sig)); return; }
       if (!sameType(old.dataType, sig.dataType)) details.push(sig.name + ': ' + (old.dataType || '?') + ' → ' + sig.dataType);
-      if (text(old.varType) !== sig.varType) details.push(sig.name + ': ' + (old.varType || '(none)') + ' → ' + sig.varType);
+      if (projectVarType(old) !== sig.varType) details.push(sig.name + ': ' + (projectVarType(old) || '(none)') + ' → ' + sig.varType);
       if (text(old.comment) !== sig.comment) details.push(sig.name + ': comment changed');
     });
     oldSignals.forEach(function(old) {
@@ -413,9 +421,13 @@ namespace GrafcetStudioWorkbookSync {
       const oldByName = new Map(((current && current.signals) || []).map(s => [lower(s.name || s.id), s] as [string, DeviceSignal]));
       const signals: DeviceSignal[] = next.signals.map(function(sig) {
         // Keep what the workbook does not carry (e.g. ioType); id and name follow the signal name, as the app stores them.
-        return Object.assign({}, oldByName.get(lower(sig.name)) || {}, {
+        const merged = Object.assign({}, oldByName.get(lower(sig.name)) || {}, {
           id: sig.name, name: sig.name, dataType: sig.dataType, varType: sig.varType, comment: sig.comment
         }) as DeviceSignal;
+        // VarType App = app-only member (a value only the app reads, never declared on the PLC).
+        if (sig.varType === APP_VAR_TYPE) { merged.varType = 'Var'; merged.appOnly = true; }
+        else delete merged.appOnly;
+        return merged;
       });
       if (current) {
         current.name = next.name;
@@ -604,7 +616,7 @@ namespace GrafcetStudioWorkbookSync {
   function workbookSignals(signals: DeviceSignal[]): WorkbookSignal[] {
     return (signals || []).filter(Boolean).map(sig => ({
       name: text(sig.name || sig.id), dataType: canonicalType(sig.dataType) || 'Bool',
-      varType: text(sig.varType) || 'Var', comment: text(sig.comment), row: 0
+      varType: projectVarType(sig) || 'Var', comment: text(sig.comment), row: 0
     }));
   }
 

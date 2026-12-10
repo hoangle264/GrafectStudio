@@ -437,6 +437,64 @@ OUT  {{pad cmpAddr}}; {{{actionLabel}}} Cmp
 
 `complete` được resolve từ `commands[*].complete.sensor` theo `driveSignal` của action. Ví dụ action `CY1.CoilA` dùng command có `driveSignal = "CoilA"`, sau đó lấy `complete.sensor = "LSH"` để tra địa chỉ `CY1.LSH` trong imported Struct Data.
 
+#### Mục `error` và Alarm (Error.mnm)
+
+Thiết bị theo chuẩn PLCopen có 1 signal Error (BOOL) và 1 signal ErrorID (UINT). Mỗi loại thiết bị khai báo trong mục `error` (không bắt buộc, entry cũ không bị ảnh hưởng): 2 signal này (đường dẫn signal trong Struct Data của loại đó) và danh sách lỗi `codes`. Mỗi lỗi có tên `id` (vd `ExtendNG`) và giá trị ErrorID `code`:
+
+```json
+{
+  "deviceId": "cylinder",
+  "name": "Cylinder",
+  "error": {
+    "errorSignal": "Status.Error",
+    "errorIdSignal": "Status.ErrorID",
+    "codes": [
+      { "id": "ExtendNG",  "code": 1, "message": "Cylinder extend timeout" },
+      { "id": "RetractNG", "code": 2, "message": "Cylinder retract timeout" }
+    ]
+  },
+  "commands": { }
+}
+```
+
+Alarm là biến của một Struct Data (vd `Alarm`, các biến nằm ở sheet `Alarm` của file Excel), mỗi biến là một lỗi. Struct Data đó có các thành viên sau (VarType `App` = chỉ app dùng, không khai báo lên PLC, ô chứa giá trị chứ không phải địa chỉ):
+
+| Thành viên | VarType | Ý nghĩa |
+|---|---|---|
+| `Device` | App | tên thiết bị phát lỗi, vd `CY01` |
+| `Error` | App | tên lỗi, phải có trong `codes` của loại thiết bị, vd `ExtendNG` |
+| `Compare` | App, không bắt buộc | cách so ErrorID với `code`: `=`, `<`, `>`, `<=`, `>=`; để trống là `=` |
+| `Active` | Var (Bool) | bit Error.mnm bật khi lỗi đang có; để trống địa chỉ thì dùng tên biến, vd `Err1.Active` |
+
+Các thành viên còn lại (Code, UnitNo, Level...) là tham số của khối Alarm, app không đọc.
+
+Ví dụ sheet `Alarm`: `Err1` (Device `CY01`, Error `ExtendNG`), `Err2` (Device `CY01`, Error `RetractNG`).
+
+Khi gencode, `ErrorGenerator` đọc `Device` của từng Alarm, tra loại thiết bị đó trong Devices.json (theo `deviceId`, sau đó theo `name`), lấy địa chỉ thật của 2 signal và giá trị ErrorID của lỗi. Kết quả được đưa cho `simple/Error.hbs` dưới dạng `alarms`:
+
+| Trường | Ý nghĩa |
+|---|---|
+| `index` | số thứ tự Alarm, bắt đầu từ 0 |
+| `name` | tên biến Alarm |
+| `device` / `deviceType` | thiết bị và loại thiết bị |
+| `errorName` / `errorCode` / `message` | tên lỗi, giá trị ErrorID và nội dung lấy từ `codes` |
+| `compare` | dấu so sánh; trong template dùng `{{{compare}}}` (3 ngoặc) để `>` không bị đổi thành `&gt;` |
+| `errorSignal` / `errorIdSignal` | địa chỉ Error / ErrorID của thiết bị |
+| `active` | địa chỉ Active của Alarm |
+| `signalAddresses` | các signal của biến Alarm |
+
+`simple/Error.hbs` sinh cho mỗi Alarm:
+
+```text
+LD   <errorSignal>
+AND<compare> <errorIdSignal> #<errorCode>
+OUT  <active>
+```
+
+rồi gọi Function Alarm cho biến đó (lệnh gọi trên KV chưa chốt). Việc chốt lỗi và reset do FBAlarmManager xử lý, Error.mnm không sinh.
+
+Gencode dừng và liệt kê mọi lỗi khi: `Device` hoặc `Error` trống; `Device` không tồn tại; `Error` không có trong `codes`; `Compare` không hợp lệ; hai Alarm cùng theo dõi một lỗi của một thiết bị với cùng `Compare`; loại thiết bị không có mục `error` hoặc không có `codes`; một lỗi trong `codes` thiếu `id`, thiếu `code` hoặc trùng `id`; signal trong mục `error` không có trong Struct Data; Struct Data của Alarm có `Device`/`Error`/`Compare` chưa đặt VarType App, hoặc thiếu `Active`; `Active` của Alarm trỏ vào chính signal Error/ErrorID của thiết bị (cách nối kiểu cũ, vd `CY01.Status.Error`: Error.mnm sẽ ghi đè lên nó); không đọc được Devices.json. Gencode vẫn chạy nhưng kèm cảnh báo khi: signal Error/ErrorID chưa có địa chỉ (khi đó dùng tên biến, vd `CY01.Status.Error`); một lỗi của thiết bị chưa có Alarm nào theo dõi (vd `CY02.RetractNG`).
+
 DisSns (`DisSnsH` / `DisSnsL`) không còn nằm trong logic hoàn tất step của `auto/origin`. Nếu cần bypass sensor, chỉ dùng ở logic khác như error timer output, không đưa vào `step-body.hbs`.
 
 ### 10.7 Generic device output rendering

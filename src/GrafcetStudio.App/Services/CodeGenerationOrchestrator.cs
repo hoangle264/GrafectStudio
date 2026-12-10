@@ -86,6 +86,11 @@ public class CodeGenerationOrchestrator
             var output = _codegen.Generate(platform, payload);
             output.Warnings.AddRange(GrafcetStudio.CodeGen.Runtime.DeviceActionChecker.Check(payload));
             output.Warnings.AddRange(GrafcetStudio.CodeGen.Runtime.AssignmentActionChecker.Check(payload));
+            // Error.mnm is generated only for Keyence (MultiFileGenerator).
+            if (string.Equals(platform, "Keyence", StringComparison.OrdinalIgnoreCase))
+            {
+                output.Warnings.AddRange(GrafcetStudio.App.Generators.ErrorGenerator.CollectWarnings(payload));
+            }
             await _bridge.SendGeneratedCodeAsync(output);
         }
         catch (Exception ex)

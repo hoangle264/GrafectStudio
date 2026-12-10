@@ -115,6 +115,7 @@ function updateVarDatalist() {
       const devType=devices.find(d=>d.name===(v.format||''));
       if(devType){
         leavesOf(devType).forEach(sig=>{
+          if(sig.appOnly) return; // app-only value (e.g. Alarm.Device), not a PLC operand
           const addr=v.signalAddresses[sig.id];
           const sigLabel=(v.label||'?')+'.'+sig.name;
           if(sigLabel && !seen.has('lbl:'+sigLabel)){

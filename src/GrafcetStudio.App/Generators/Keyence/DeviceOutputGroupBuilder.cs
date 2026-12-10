@@ -48,7 +48,7 @@ internal static class DeviceOutputGroupBuilder
 
         var signals = variable is null || deviceType is null
             ? new List<object>()
-            : deviceType.Signals.Select(signal => new
+            : deviceType.Signals.Where(signal => !signal.AppOnly).Select(signal => new
             {
                 name = signal.Name,
                 dataType = signal.DataType,
