@@ -238,6 +238,7 @@
                             <div class="pg-row" id="px-val-group" style="display:none"><label class="pg-name">Step value</label><div class="pg-val"><input class="pg-input mono" id="px-val" type="number" min="1" title="CASE value in numeric step mode" oninput="setProp('stepValue',+this.value)"></div></div>
                             <div class="pg-row"><label class="pg-name">Label</label><div class="pg-val"><input class="pg-input" id="px-lbl" type="text" placeholder="Step name..." oninput="setProp('label',this.value)"></div></div>
                             <div class="pg-row"><label class="pg-name">Initial</label><div class="pg-val"><input type="checkbox" class="pg-check" id="px-init" onchange="setProp('initial',this.checked)"></div></div>
+                            <div class="pg-row"><label class="pg-name" for="px-skip" title="Code generation adds: Active &amp; CR2003 -> SET &lt;flow&gt;.Skip. Replace CR2003 with the real condition; the sequence block handles Skip and resets it.">Skip</label><div class="pg-val"><input type="checkbox" class="pg-check" id="px-skip" onchange="setProp('skip',this.checked)"></div></div>
                             </div>
                         </div>
                         <div class="pg-cat" data-pg-cat="step-address">
@@ -377,6 +378,13 @@
                                 </div>
                                 <div class="pg-row"><label class="pg-name">Show on canvas</label><div class="pg-val"><input type="checkbox" class="pg-check" id="dp-show-step-addr" checked onchange="dpToggleStepAddress(this.checked)"></div></div>
                                 <div class="pg-row"><label class="pg-name" title="How step actions are drawn on the canvas. Hover a step's actions to see the full list.">Action display</label><div class="pg-val"><select class="pg-input" id="dp-action-display" onchange="dpSetActionDisplay(this.value)"><option value="packed">Compact (3 rows)</option><option value="chain">Chain boxes to the right</option><option value="count">Count only</option></select></div></div>
+                        </div>
+                    </div>
+                    <div class="pg-cat" data-pg-cat="flow-signals">
+                        <div class="pg-cat-head" onclick="pgToggle(this)"><span class="pg-chev">&#9662;</span>Flow signals</div>
+                        <div class="pg-body">
+                                <div class="pg-row"><label class="pg-name" title="Set by steps that tick Skip (Active &amp; CR2003 -> SET). From the flow variable; change it in Excel, then Sync.">Skip</label><div class="pg-val"><input class="pg-input mono" id="dp-flow-skip" type="text" readonly tabindex="-1"></div></div>
+                                <div class="pg-row"><label class="pg-name" title="Steps with a D action MOV their delay (T#...) here. From the flow variable; change it in Excel, then Sync.">DelayStep</label><div class="pg-val"><input class="pg-input mono" id="dp-flow-delay" type="text" readonly tabindex="-1"></div></div>
                         </div>
                     </div>
                     <div class="pg-cat" data-pg-cat="flow-preview">

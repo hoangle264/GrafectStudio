@@ -22,6 +22,19 @@ public class StepAction
     [JsonPropertyName("timeMs")]
     public double TimeMs { get; init; }
 
+    /// <summary>Time as typed in the action row (IEC literal such as <c>T#500MS</c>, <c>T#2S</c>).</summary>
+    [JsonPropertyName("time")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Time { get; init; }
+
+    /// <summary>Duration in ms: <see cref="TimeMs"/> when set, else <see cref="Time"/> read as an IEC literal; 0 when neither.</summary>
+    [JsonIgnore]
+    public double DurationMs => TimeMs > 0 ? TimeMs : IecTime.TryParseMs(Time, out var ms) ? ms : 0;
+
+    /// <summary>True when <see cref="Time"/> holds text that is not a readable IEC time.</summary>
+    [JsonIgnore]
+    public bool HasUnreadableTime => TimeMs <= 0 && !string.IsNullOrWhiteSpace(Time) && !IecTime.TryParseMs(Time, out _);
+
     /// <summary>
     /// Assignment value: when set, the action is <c>Variable := Value</c> instead of a BOOL output.
     /// IEC 60848 stored actions: P = on activation (↑), P0 = on deactivation (↓).

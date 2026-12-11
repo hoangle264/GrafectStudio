@@ -132,6 +132,8 @@ namespace GrafcetStudioProject {
     stepValue?: number;        // numeric address mode: CASE value (default number * 10)
     label?: string;
     initial?: boolean;
+    // Skip ticked: codegen SETs the flow's Skip bit at this step (stub condition CR2003)
+    skip?: boolean;
     kind?: StepKind;
     macroFlowId?: string | null;
     actions?: StepAction[];
@@ -177,8 +179,9 @@ namespace GrafcetStudioProject {
     // assignment action "variable := value" (P: on activation, P0: on deactivation, N: every scan)
     value?: string | null;
     timeMs: number;
-    // UI-only, not serialized to C#
+    // IEC time as typed in the row (T#500MS); sent to C# as text, which reads it
     time?: number | string;
+    // UI-only, not serialized to C#
     complete?: StepActionCompletion | null;
     sensorRef?: string | null;
   }

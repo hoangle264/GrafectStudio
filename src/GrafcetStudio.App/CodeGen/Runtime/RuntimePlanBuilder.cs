@@ -98,6 +98,7 @@ public static class RuntimePlanBuilder
             IsInitial = step.IsInitial,
             ExecAddress = $"{stepVar}={step.StepValue}",
             DoneAddress = string.Empty,
+            Skip = step.Skip,
             Actions = step.Actions
         };
     }
