@@ -31,6 +31,7 @@ const PG_MULTI_FIELDS: Array<{ title: string; fields: PgField[] }> = [
   ] },
   { title: 'Step', fields: [
     { key: 'initial', label: 'Initial', kinds: ['step'], type: 'check' },
+    { key: 'skip', label: 'Skip', kinds: ['step'], type: 'check' },
     { key: 'stepValue', label: 'Step value', kinds: ['step'], type: 'number', mono: true, numericOnly: true }
   ] },
   { title: 'Transition', fields: [

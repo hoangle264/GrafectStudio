@@ -302,6 +302,7 @@ public static class GeneratorContextBuilder
             IsInitial = step.IsInitial,
             ExecAddress = step.ExecAddress,
             DoneAddress = step.DoneAddress,
+            Skip = step.Skip,
             Actions = enrichedActions
         };
     }
@@ -329,6 +330,7 @@ public static class GeneratorContextBuilder
             Address = action.Address,
             Qualifier = action.Qualifier,
             TimeMs = action.TimeMs,
+            Time = action.Time,
             Value = action.Value,
             Complete = completion,
             SensorRef = feedback is null ? action.SensorRef : BuildSensorRef(action.Variable, feedback.SignalName),

@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text.RegularExpressions;
 using GrafcetStudio.Domain.Enums;
+using GrafcetStudio.Domain.Resolution;
 
 namespace GrafcetStudio.Domain.Models;
 
@@ -98,6 +99,30 @@ public class ResolvedStep
     /// with the transition clearing (e.g. right after <c>stepVar := NextStepValue</c>).
     /// </summary>
     public IList<StepAction> NextActivationAssignments { get; init; } = new List<StepAction>();
+
+    /// <summary>
+    /// Skip ticked in the step properties. Templates: <c>{{#if IsSkip}}{{ExecAddress}} &amp; CR2003 -&gt; SET {{../flowVariable.signalAddresses.Skip}}{{/if}}</c>.
+    /// </summary>
+    public bool IsSkip => Step.Skip;
+
+    /// <summary>The step's D (time delayed) actions.</summary>
+    public IList<StepAction> DelayActions => Step.Actions.Where(action => action.Qualifier == ActionQualifier.D).ToList();
+
+    /// <summary>True when the step has a D action. Templates: <c>{{#if HasDelay}}</c>.</summary>
+    public bool HasDelay => Step.Actions.Any(action => action.Qualifier == ActionQualifier.D);
+
+    /// <summary>Delay of the step in ms: the longest D action time; a D action without a time counts as 0.</summary>
+    public double DelayTimeMs => HasDelay ? DelayActions.Max(action => action.DurationMs) : 0;
+
+    /// <summary>
+    /// <see cref="DelayTimeMs"/> as an IEC literal (T#500MS, T#2S, T#0S); empty without a D action.
+    /// Templates: <c>{{ExecAddress}} -&gt; MOV {{DelayTime}} {{../flowVariable.signalAddresses.DelayStep}}</c>.
+    /// </summary>
+    public string DelayTime => HasDelay ? IecTime.Format(DelayTimeMs) : string.Empty;
+
+    public bool isSkip => IsSkip;
+    public bool hasDelay => HasDelay;
+    public string delayTime => DelayTime;
 
     public IList<StepAction> outputActions => OutputActions;
     public IList<StepAction> activationAssignments => ActivationAssignments;

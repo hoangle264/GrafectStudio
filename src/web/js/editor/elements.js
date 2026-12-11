@@ -155,6 +155,7 @@ function updateProps() {
       document.getElementById('px-val').value=numeric?getStepValue(s):'';
       document.getElementById('px-lbl').value=s.label||'';
       document.getElementById('px-init').checked=s.initial||false;
+      const skipBox=document.getElementById('px-skip'); if(skipBox) skipBox.checked=!!s.skip;
       renderStepAddressEditor(s);
       renderMacroStepEditor(s);
       renderActEditor(s);

@@ -34,6 +34,13 @@ public class Step
     [JsonPropertyName("stepValue")]
     public int StepValue { get; init; }
 
+    /// <summary>
+    /// Ticked "Skip" in the step properties: the step emits a line that SETs the flow's Skip bit
+    /// (struct Flow member). The sequence block decides what Skip does and resets it.
+    /// </summary>
+    [JsonPropertyName("skip")]
+    public bool Skip { get; init; }
+
     [JsonPropertyName("actions")]
     public IList<StepAction> Actions { get; init; } = new List<StepAction>();
 }

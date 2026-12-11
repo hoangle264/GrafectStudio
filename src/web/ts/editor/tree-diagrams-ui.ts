@@ -377,6 +377,9 @@ function dpUpdateAddressFields(): void {
   set('dp-flow-var', flowVar || '(none)');
   set('dp-active-word', member(mode === 'numeric' ? 'StepNo' : 'ActiveWord'));
   set('dp-complete-word', member('CompleteWord'));
+  // Skip / DelayStep of struct Flow: read-only here, the workbook is where they are set.
+  set('dp-flow-skip', flowVar ? member('Skip') : '(no flow variable)');
+  set('dp-flow-delay', flowVar ? member('DelayStep') : '(no flow variable)');
   const missing = document.getElementById('dp-flow-var-hint');
   if (missing) missing.style.display = isWord && !flowVar ? '' : 'none';
 }

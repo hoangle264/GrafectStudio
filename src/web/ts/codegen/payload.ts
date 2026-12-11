@@ -437,6 +437,7 @@ namespace GrafcetStudioCodegenPayload {
         stepValue: diagram.addressMode === 'numeric' ? resolveStepValue(step) : 0,
         label: step.label || '',
         initial: !!step.initial,
+        skip: !!step.skip,
         kind: step.kind || 'normal',
         macroFlowId: step.macroFlowId || null,
         execAddress: address.execAddress,
@@ -446,7 +447,10 @@ namespace GrafcetStudioCodegenPayload {
           address: action.address || null,
           qualifier: action.qualifier || 'N',
           value: action.value != null && String(action.value).trim() !== '' ? String(action.value).trim() : null,
-          timeMs: Number(action.timeMs || action.time || 0)
+          // The row keeps the IEC text (T#500MS); C# reads it. A number is already ms.
+          timeMs: typeof action.timeMs === 'number' && isFinite(action.timeMs) ? action.timeMs
+            : typeof action.time === 'number' && isFinite(action.time) ? action.time : 0,
+          time: typeof action.time === 'string' && action.time.trim() !== '' ? action.time.trim() : undefined
         }))
       };
     });
