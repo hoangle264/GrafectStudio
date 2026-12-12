@@ -59,6 +59,19 @@ public class BrowseCodegenPathPayload
 }
 
 /// <summary>Read a variable workbook (.xlsx). An empty <see cref="Path"/> asks the user to pick a file.</summary>
+/// <summary>A Device Library editor request (LOAD / VALIDATE / SAVE_DEVICE_LIBRARY).</summary>
+public class DeviceLibraryRequestPayload
+{
+    public string RequestId { get; set; } = string.Empty;
+    public string Path { get; set; } = string.Empty;
+    /// <summary>Hash of the file the edits started from (save).</summary>
+    public string Hash { get; set; } = string.Empty;
+    /// <summary>The edited library in Devices.json form (validate, save).</summary>
+    public string LibraryJson { get; set; } = string.Empty;
+    /// <summary>Struct Data name to leaf signal paths of the open project (validate, save).</summary>
+    public string StructSignalsJson { get; set; } = string.Empty;
+}
+
 /// <summary>Flow relations edited in the app: check them (nothing written) or save them into the workbook.</summary>
 public class FlowRelationsEditPayload
 {

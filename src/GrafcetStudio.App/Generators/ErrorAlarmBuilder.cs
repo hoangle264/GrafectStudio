@@ -332,7 +332,7 @@ public static class ErrorAlarmBuilder
         }
         try
         {
-            return JsonSerializer.Deserialize<DeviceLibraryRoot>(File.ReadAllText(path)) ?? new DeviceLibraryRoot();
+            return GrafcetStudio.App.DeviceLibrary.DeviceLibraryFile.Read(path);
         }
         catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
         {

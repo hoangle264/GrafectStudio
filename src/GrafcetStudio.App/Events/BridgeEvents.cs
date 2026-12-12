@@ -91,6 +91,21 @@ public class SaveFlowRelationsRequestedEvent : PubSubEvent<FlowRelationsEditPayl
 {
 }
 
+/// <summary>Device Library editor: read Devices.json.</summary>
+public class LoadDeviceLibraryRequestedEvent : PubSubEvent<DeviceLibraryRequestPayload>
+{
+}
+
+/// <summary>Device Library editor: check edits against the rules; nothing is written.</summary>
+public class ValidateDeviceLibraryRequestedEvent : PubSubEvent<DeviceLibraryRequestPayload>
+{
+}
+
+/// <summary>Device Library editor: check edits, then write Devices.json (after a backup).</summary>
+public class SaveDeviceLibraryRequestedEvent : PubSubEvent<DeviceLibraryRequestPayload>
+{
+}
+
 /// <summary>Linked workbook file: check, open in Excel, watch, back up.</summary>
 public class VariableWorkbookFileRequestedEvent : PubSubEvent<VariableWorkbookFilePayload>
 {

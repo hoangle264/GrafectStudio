@@ -90,7 +90,7 @@ public static class DeviceActionChecker
         }
         try
         {
-            return JsonSerializer.Deserialize<DeviceLibraryRoot>(File.ReadAllText(path)) ?? new DeviceLibraryRoot();
+            return GrafcetStudio.App.DeviceLibrary.DeviceLibraryFile.Read(path);
         }
         catch (JsonException ex)
         {

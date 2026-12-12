@@ -1,3 +1,4 @@
+using GrafcetStudio.App.DeviceLibrary;
 using GrafcetStudio.App.Events;
 using GrafcetStudio.App.Services;
 using GrafcetStudio.Domain.Models;
@@ -359,6 +360,26 @@ public partial class MainWindow : Window
                     };
                     if (type == "SAVE_FLOW_RELATIONS") _eventAggregator.GetEvent<SaveFlowRelationsRequestedEvent>().Publish(message);
                     else _eventAggregator.GetEvent<CheckFlowRelationsRequestedEvent>().Publish(message);
+                    break;
+                }
+            case DeviceLibraryBridge.LoadMessage:
+            case DeviceLibraryBridge.ValidateMessage:
+            case DeviceLibraryBridge.SaveMessage:
+                {
+                    var message = new DeviceLibraryRequestPayload
+                    {
+                        RequestId = GetOptionalString(payload, "requestId"),
+                        Path = GetOptionalString(payload, "path"),
+                        Hash = GetOptionalString(payload, "hash"),
+                        LibraryJson = payload.TryGetProperty("library", out var libraryElement) && libraryElement.ValueKind == JsonValueKind.Object ? libraryElement.GetRawText() : string.Empty,
+                        StructSignalsJson = payload.TryGetProperty("structSignals", out var signalsElement) && signalsElement.ValueKind == JsonValueKind.Object ? signalsElement.GetRawText() : string.Empty
+                    };
+                    switch (type)
+                    {
+                        case DeviceLibraryBridge.LoadMessage: _eventAggregator.GetEvent<LoadDeviceLibraryRequestedEvent>().Publish(message); break;
+                        case DeviceLibraryBridge.ValidateMessage: _eventAggregator.GetEvent<ValidateDeviceLibraryRequestedEvent>().Publish(message); break;
+                        default: _eventAggregator.GetEvent<SaveDeviceLibraryRequestedEvent>().Publish(message); break;
+                    }
                     break;
                 }
             case "EXPORT_VARIABLE_WORKBOOK":

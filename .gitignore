@@ -108,6 +108,8 @@ src/web/js/editor/workbook-link-ui.js
 src/web/js/editor/flow-relations.js
 src/web/js/editor/flow-relations-ui.js
 src/web/js/codegen/output-diff.js
+src/web/js/editor/device-library.js
+src/web/js/editor/device-library-ui.js
 # Generated icons
 assets/icons/
 

@@ -155,6 +155,22 @@ public class WebViewBridgeService : IWebViewBridgeService
         await ExecuteAsync($"receiveFlowRelations({json});");
     }
 
+    /// <param name="json">Messages built by <see cref="GrafcetStudio.App.DeviceLibrary.DeviceLibraryMessage"/>.</param>
+    public async Task SendDeviceLibraryAsync(string json)
+    {
+        await ExecuteAsync($"{GrafcetStudio.App.DeviceLibrary.DeviceLibraryBridge.LoadedCallback}({json});");
+    }
+
+    public async Task SendDeviceLibraryIssuesAsync(string json)
+    {
+        await ExecuteAsync($"{GrafcetStudio.App.DeviceLibrary.DeviceLibraryBridge.IssuesCallback}({json});");
+    }
+
+    public async Task SendDeviceLibrarySavedAsync(string json)
+    {
+        await ExecuteAsync($"{GrafcetStudio.App.DeviceLibrary.DeviceLibraryBridge.SavedCallback}({json});");
+    }
+
     private async Task ExecuteAsync(string script)
     {
         if (_webView?.CoreWebView2 is null)
