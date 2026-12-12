@@ -1,0 +1,146 @@
+# Kế hoạch: thay AI gọi API (Gemini) bằng MCP
+
+Ngày chốt: 12/12/2026. P1 (dọn dẹp) đang làm trên nhánh `chore/mcp-p1-cleanup`; P2–P4 chưa viết code.
+
+## 1. Mục tiêu
+
+- Bỏ hẳn AI gọi API: không dùng Gemini, không cần API key, không chọn model.
+- Bỏ tính năng sinh code robot (ABB RAPID).
+- GrafcetStudio trở thành **MCP server**. Bất kỳ client MCP nào (Claude Desktop, Claude Code, Cursor, VS Code…) cũng gọi vào được, không gắn với một client riêng.
+- Giữ nguyên nguyên tắc: **AI chỉ đề xuất**, người dùng xem trước rồi bấm Apply mới ghi.
+
+## 2. Cách kết nối
+
+```
+Client MCP  --stdio-->  GrafcetStudio.Mcp.exe (exe nhỏ đi kèm app)
+                               |
+                          named pipe
+                               |
+                    App WPF đang mở  -->  WebView (dữ liệu project, xin quyền, Xem trước/Apply)
+```
+
+- Client tự khởi động exe nhỏ theo kiểu stdio. Mọi client MCP đều hỗ trợ cách này.
+- Exe nói chuyện với app đang mở qua named pipe, nên không mở cổng mạng.
+- App phải đang mở. Nếu app chưa mở, tool trả lỗi rõ ràng là "GrafcetStudio chưa mở".
+- Tool chạy trong WebView, vì vậy phải chuyển về luồng UI và đặt timeout.
+
+## 3. Bộ tool MCP
+
+### 3.1 Đọc dữ liệu (lần đầu đọc mỗi loại dữ liệu sẽ hỏi quyền người dùng)
+
+| Tool | Tác dụng | Phạm vi quyền |
+|---|---|---|
+| `get_project_summary` | Tóm tắt số unit, sơ đồ, biến, platform đang chọn | project |
+| `list_units` | Danh sách unit của máy | unit |
+| `list_diagrams` | Danh sách sơ đồ (id, tên, Macro/MacroStep, unit) | diagram |
+| `get_diagram` | Chi tiết một sơ đồ (step, transition, nối dây, action) | step |
+| `list_variables` | Danh sách biến (tên, kiểu, địa chỉ, signal, ghi chú) | variable |
+| `get_io_mapping` | Các điểm IO vật lý và biến đang gán vào chúng | io |
+| `list_device_types` | Các kiểu thiết bị (Struct Data) đã có | structure |
+| `get_plc_config` | Cấu hình PLC và chế độ địa chỉ (bool/word) | project |
+| `get_flow_relations` | Các sheet Flows, Relations, Cases và lỗi hiện có | diagram |
+
+### 3.2 Kiểm tra
+
+| Tool | Tác dụng |
+|---|---|
+| `review_diagram` | Chạy bộ rà lỗi sơ đồ có sẵn (`flow-review.ts`), trả về lỗi và cảnh báo |
+| `validate_project` | Chạy các bước kiểm tra trước khi Generate (thiếu địa chỉ, sai luật MacroStep…) |
+
+### 3.3 Sinh code để xem (không ghi file)
+
+| Tool | Tác dụng |
+|---|---|
+| `generate_preview(platform)` | Sinh code `keyence`, `siemens-lad`, `siemens-db` hoặc `runtime-plan` và trả nội dung về cho AI đọc |
+
+### 3.4 Đề xuất
+
+| Tool | Tác dụng |
+|---|---|
+| `submit_proposal` | Gửi một đề xuất. Đề xuất phải qua kiểm tra, sau đó hiện ở Xem trước. Người dùng bấm Apply thì mới ghi |
+| `get_proposal_status` | Cho biết đề xuất đang chờ, đã Apply hay đã bị bỏ |
+
+## 4. Bảy loại đề xuất (intent)
+
+| Intent | Việc làm | Ghi chú |
+|---|---|---|
+| `create-variable` | Tạo biến | Đã có |
+| `clone-variable` | Nhân bản biến | Đã có |
+| `map-io` | Gán biến vào IO | Đã có |
+| `create-structure` | Tạo kiểu thiết bị (struct) | Đã có |
+| `create-flow` | Thêm step, transition, action vào một sơ đồ **đã có** | Đã có, cần sửa để không tự tạo sơ đồ nữa |
+| `create-diagram` | Tạo sơ đồ rỗng | **Mới** |
+| `edit-flow-relations` | Thêm, sửa, xoá dòng trong Flow Relations | **Mới** |
+
+### 4.1 `create-diagram`
+- Đầu vào: tên, unit, loại (Macro hoặc MacroStep), và step macro sẽ gọi nó (chỉ khi là MacroStep).
+- Kiểm tra:
+  - Tên không trùng trong cùng unit.
+  - Luật MacroStep: chỉ 1 step gọi, cùng unit, không lồng nhau, có biến MacroPort cùng tên.
+
+### 4.2 `create-flow` (sau khi sửa)
+- Đầu vào: id sơ đồ đích, danh sách step, transition, nối dây và action.
+- Kiểm tra:
+  - Số step không trùng.
+  - Biến dùng trong action và điều kiện phải có thật.
+  - Chạy `review_diagram` và hiện kết quả ở Xem trước.
+
+### 4.3 `edit-flow-relations`
+- Đầu vào: danh sách thao tác thêm, sửa hoặc xoá. Mỗi dòng gồm:
+  - flow đích;
+  - Var (`Start`, `Interlock` hoặc `Wait`);
+  - nguồn (một flow khác hoặc `External`);
+  - signal (ví dụ `S3.Done`);
+  - On/Off, Case, OrGroup;
+  - step (chỉ khi Var là Wait).
+- Kiểm tra: dùng lại bộ kiểm tra Flow Relations có sẵn (flow và signal có tồn tại không, step Wait có thật không…).
+- Xem trước: mở trang Flow Relations, tô màu các dòng sẽ bị thêm, sửa hoặc xoá.
+- Ghi: Apply chỉ đổi dữ liệu trong app. Muốn ghi ra sheet Relations của Excel thì người dùng bấm **Save** như hiện nay.
+
+## 5. Những việc AI không được làm qua MCP
+
+- Ghi thẳng vào project mà không qua Xem trước/Apply.
+- Lưu file, xoá, ghi Excel.
+- Generate ra file, đẩy code vào TIA Portal.
+- Đọc đường dẫn, secret hay cấu hình máy. Bộ lọc context hiện có vẫn được giữ.
+
+## 6. Lộ trình
+
+### P1 – Dọn dẹp
+Gỡ:
+- Sinh code robot: thư mục `Generators/Robot/` (6 file), platform `abb-rapid` trong modal Generate (`codegen/modal.ts`, `modal-host.ts`), phần đăng ký trong `App.xaml.cs`, và test `RobotCodegenTests`, `RobotRapidCodegenTests`.
+- Gemini: `GeminiAiCompletionService`, `GeminiAgentClient`, `GeminiModelLister`, `DynamicAiCompletionService`, `AiKeyStore`, `AiSettingsOrchestrator`, `AiAgentOrchestrator`, `AiAgentRunner`, phần gọi model trong `AiRequestOrchestrator`, cùng các test của chúng.
+- UI: khung chat AI và phần cài đặt key/model trong `ai-chat-ui.ts`.
+
+Giữ lại, vì MCP sẽ dùng:
+- `AiContractGuard` (kiểm tra đề xuất), `AiPermissionStore` (xin quyền), `AiAuditLog`.
+- Phía web: `ai/contracts.ts`, `parser.ts`, `sanitizer.ts`, `context-builder.ts`, `apply.ts`, `flow-review.ts`, và khung Xem trước/Apply.
+
+Lưu ý: sau P1, app tạm thời không có AI cho đến khi xong P3.
+
+### P2 – Khung MCP
+- Tạo project `GrafcetStudio.Mcp` (exe stdio, dùng SDK MCP chính thức cho C#).
+- App mở named pipe. Có nút bật/tắt MCP, mặc định tắt.
+- Chỉ có 1 tool `get_status`. Mục tiêu: client kết nối được.
+- Viết hướng dẫn cấu hình cho Claude Desktop và Claude Code.
+
+### P3 – Tool đọc và kiểm tra
+- 9 tool đọc ở mục 3.1, có hỏi quyền.
+- `review_diagram`, `validate_project`, `generate_preview`.
+
+### P4 – Đề xuất
+- `submit_proposal`, `get_proposal_status`, nối vào Xem trước/Apply.
+- Thêm intent `create-diagram` và `edit-flow-relations`. Sửa `create-flow` để chỉ ghi vào sơ đồ đã có.
+
+Mỗi giai đoạn làm trên nhánh riêng, mở PR, và chỉ xong khi qua `npm run typecheck`, `npm run build`, `dotnet test`.
+
+## 7. Rủi ro
+
+| Rủi ro | Cách xử lý |
+|---|---|
+| App phải mở thì AI mới dùng được | Tool báo lỗi rõ ràng là "GrafcetStudio chưa mở" |
+| Dữ liệu project được gửi tới AI bên ngoài | Giữ bước hỏi quyền theo từng loại dữ liệu và bộ lọc context |
+| UI bận làm tool bị treo | Chuyển về luồng UI và đặt timeout |
+| AI gửi đề xuất sai | Validator, Xem trước, và người dùng bấm Apply |
+| Một khoảng thời gian không có AI (từ P1 đến hết P3) | Làm liền P1 đến P3 |
+| Mất tính năng robot | Đã chấp nhận, đây là quyết định của người dùng |
