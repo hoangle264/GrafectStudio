@@ -45,7 +45,7 @@ public class AiPermissionStoreTests : IDisposable
         var path = Path.Combine(_dir, "ai_audit.log");
         var request = new SanitizedAiRequest("req-1", "map-io", "secret message", "{\"context\":{\"variables\":[{\"label\":\"SecretTag\"}]}}");
 
-        AiAuditLog.Record(request, "gemini", "gemini-test", path);
+        AiAuditLog.Record(request, "mcp", "test-client", path);
 
         var text = File.ReadAllText(path);
         Assert.Contains("req-1", text);

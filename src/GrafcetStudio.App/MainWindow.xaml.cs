@@ -153,53 +153,15 @@ public partial class MainWindow : Window
                     _eventAggregator.GetEvent<GenerateCodeRequestedEvent>().Publish(message);
                     break;
                 }
-            case "AI_REQUEST":
+            case "AI_PERMISSIONS":
                 {
-                    var message = new AiRequestPayload
-                    {
-                        Type = GetOptionalString(payload, "type"),
-                        Prompt = GetOptionalString(payload, "prompt", "message"),
-                        DiagramContext = GetOptionalString(payload, "diagramContext"),
-                        RequestJson = payload.ValueKind == JsonValueKind.Undefined ? string.Empty : payload.GetRawText(),
-                        FixtureName = GetOptionalString(payload, "fixtureName", "mockFixture"),
-                        Stream = GetOptionalBool(payload, "stream")
-                    };
-                    _eventAggregator.GetEvent<AiRequestedEvent>().Publish(message);
-                    break;
-                }
-            case "AI_AGENT_START":
-                {
-                    var message = new AiAgentStartPayload
-                    {
-                        SessionId = GetOptionalString(payload, "sessionId"),
-                        Message = GetOptionalString(payload, "message"),
-                        HistoryJson = payload.TryGetProperty("history", out var historyElement) && historyElement.ValueKind == JsonValueKind.Array ? historyElement.GetRawText() : string.Empty
-                    };
-                    _eventAggregator.GetEvent<AiAgentStartRequestedEvent>().Publish(message);
-                    break;
-                }
-            case "AI_AGENT_TOOL_RESULT":
-                {
-                    var message = new AiAgentToolResultPayload
-                    {
-                        SessionId = GetOptionalString(payload, "sessionId"),
-                        CallId = GetOptionalString(payload, "callId"),
-                        ResultJson = payload.TryGetProperty("result", out var resultElement) ? resultElement.GetRawText() : "{}"
-                    };
-                    _eventAggregator.GetEvent<AiAgentToolResultEvent>().Publish(message);
-                    break;
-                }
-            case "AI_SETTINGS":
-                {
-                    var message = new AiSettingsPayload
+                    var message = new AiPermissionsPayload
                     {
                         Action = GetOptionalString(payload, "action"),
-                        ApiKey = GetOptionalString(payload, "apiKey"),
-                        Model = GetOptionalString(payload, "model"),
                         ProjectId = GetOptionalString(payload, "projectId"),
                         Scopes = GetOptionalString(payload, "scopes")
                     };
-                    _eventAggregator.GetEvent<AiSettingsRequestedEvent>().Publish(message);
+                    _eventAggregator.GetEvent<AiPermissionsRequestedEvent>().Publish(message);
                     break;
                 }
             case "SAVE_FILE":

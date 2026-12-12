@@ -11,37 +11,10 @@ public class GenerateCodePayload
     public string RawJson { get; set; } = string.Empty;
 }
 
-public class AiRequestPayload
+public class AiPermissionsPayload
 {
-    public string Type { get; set; } = string.Empty;
-    public string Prompt { get; set; } = string.Empty;
-    public string DiagramContext { get; set; } = string.Empty;
-    public string RequestJson { get; set; } = string.Empty;
-    public string FixtureName { get; set; } = string.Empty;
-    public bool Stream { get; set; }
-}
-
-public class AiAgentStartPayload
-{
-    public string SessionId { get; set; } = string.Empty;
-    public string Message { get; set; } = string.Empty;
-    /// <summary>Recent chat as a JSON array of {role, text}; empty for a new conversation.</summary>
-    public string HistoryJson { get; set; } = string.Empty;
-}
-
-public class AiAgentToolResultPayload
-{
-    public string SessionId { get; set; } = string.Empty;
-    public string CallId { get; set; } = string.Empty;
-    public string ResultJson { get; set; } = string.Empty;
-}
-
-public class AiSettingsPayload
-{
-    /// <summary>"get", "save", "clear", "list", "grants-get", "grant" or "revoke".</summary>
+    /// <summary>"get", "grant" or "revoke".</summary>
     public string Action { get; set; } = string.Empty;
-    public string ApiKey { get; set; } = string.Empty;
-    public string Model { get; set; } = string.Empty;
     public string ProjectId { get; set; } = string.Empty;
     /// <summary>Comma separated context scopes, used by "grant".</summary>
     public string Scopes { get; set; } = string.Empty;

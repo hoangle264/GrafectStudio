@@ -21,45 +21,10 @@ public class WebViewBridgeService : IWebViewBridgeService
         await ExecuteAsync($"receiveGeneratedCode({payload});");
     }
 
-    public async Task SendAiChunkAsync(string chunk)
-    {
-        await ExecuteAsync($"receiveAiChunk({JsonSerializer.Serialize(chunk)});");
-    }
-
-    public async Task SendAiResponseAsync(string rawText)
-    {
-        await SendAiChunkAsync(rawText);
-        await SendAiChunkAsync("__STREAM_END__");
-    }
-
-    public async Task SendAiStreamEventAsync(string kind, string? text = null, bool done = false)
-    {
-        var payload = JsonSerializer.Serialize(new { kind, text = text ?? string.Empty, done });
-        await ExecuteAsync($"receiveAiStreamEvent({payload});");
-    }
-
-    public async Task SendAiSettingsAsync(bool configured, string source, string model, string? error = null)
-    {
-        var payload = JsonSerializer.Serialize(new { configured, source, model, error = error ?? string.Empty });
-        await ExecuteAsync($"receiveAiSettings({payload});");
-    }
-
-    public async Task SendAiModelsAsync(bool ok, IReadOnlyList<string> models, string suggested, string? error = null)
-    {
-        var payload = JsonSerializer.Serialize(new { ok, models, suggested, error = error ?? string.Empty });
-        await ExecuteAsync($"receiveAiModels({payload});");
-    }
-
     public async Task SendAiGrantsAsync(string projectId, IReadOnlyList<string> scopes, string? error = null)
     {
         var payload = JsonSerializer.Serialize(new { projectId, scopes, error = error ?? string.Empty });
         await ExecuteAsync($"receiveAiGrants({payload});");
-    }
-
-    public async Task SendAiAgentEventAsync(string sessionId, string kind, System.Text.Json.Nodes.JsonObject? data)
-    {
-        var payload = new System.Text.Json.Nodes.JsonObject { ["sessionId"] = sessionId, ["kind"] = kind, ["data"] = data?.DeepClone() };
-        await ExecuteAsync($"receiveAiAgentEvent({payload.ToJsonString()});");
     }
 
     public async Task SendErrorAsync(string source, string message)

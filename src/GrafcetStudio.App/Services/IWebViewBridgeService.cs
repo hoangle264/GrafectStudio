@@ -7,13 +7,7 @@ public interface IWebViewBridgeService
 {
     void Init(Microsoft.Web.WebView2.Wpf.WebView2 webView);
     Task SendGeneratedCodeAsync(CodegenOutput output);
-    Task SendAiChunkAsync(string chunk);
-    Task SendAiResponseAsync(string rawText);
-    Task SendAiStreamEventAsync(string kind, string? text = null, bool done = false);
-    Task SendAiSettingsAsync(bool configured, string source, string model, string? error = null);
-    Task SendAiModelsAsync(bool ok, IReadOnlyList<string> models, string suggested, string? error = null);
     Task SendAiGrantsAsync(string projectId, IReadOnlyList<string> scopes, string? error = null);
-    Task SendAiAgentEventAsync(string sessionId, string kind, System.Text.Json.Nodes.JsonObject? data);
     Task SendErrorAsync(string source, string message);
     Task LoadProjectDataAsync(string json);
     Task UpdateDiagramStateAsync(string actionsJson);

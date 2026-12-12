@@ -6,19 +6,7 @@ public class GenerateCodeRequestedEvent : PubSubEvent<GenerateCodePayload>
 {
 }
 
-public class AiRequestedEvent : PubSubEvent<AiRequestPayload>
-{
-}
-
-public class AiAgentStartRequestedEvent : PubSubEvent<AiAgentStartPayload>
-{
-}
-
-public class AiAgentToolResultEvent : PubSubEvent<AiAgentToolResultPayload>
-{
-}
-
-public class AiSettingsRequestedEvent : PubSubEvent<AiSettingsPayload>
+public class AiPermissionsRequestedEvent : PubSubEvent<AiPermissionsPayload>
 {
 }
 

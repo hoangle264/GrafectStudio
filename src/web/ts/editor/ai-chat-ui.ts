@@ -25,15 +25,6 @@ interface AiChatMessage {
   error?: boolean;
   proposalId?: string;
   permissionId?: string;
-  /** Assistant routing result: the original request and the intent it was routed to. */
-  routedText?: string;
-  routedIntent?: string;
-  streaming?: boolean;
-  streamStatus?: string[];
-  streamText?: string;
-  streamDone?: boolean;
-  /** Assistant answer from the `reply` tool; part of the conversation the assistant remembers. */
-  chatReply?: boolean;
 }
 
 interface AiProjectSnapshot {
@@ -59,20 +50,9 @@ interface AiChatProposalRecord {
 const AI_CHAT_STATE: {
   messages: AiChatMessage[];
   proposals: Record<string, AiChatProposalRecord>;
-  pendingRawText: string;
-  pendingRequestId: string | null;
-  pendingStreamMessageId: string | null;
-  pendingStreamFinalText: string;
-  /** Index in `messages` where the current conversation starts (set by "New conversation"). */
-  conversationStart: number;
 } = {
-  conversationStart: 0,
   messages: [],
-  proposals: {},
-  pendingRawText: '',
-  pendingRequestId: null,
-  pendingStreamMessageId: null,
-  pendingStreamFinalText: ''
+  proposals: {}
 };
 
 type AiPermissionChoice = 'once' | 'session' | 'project' | 'deny';
@@ -90,13 +70,11 @@ interface AiPermissionRequest {
 }
 
 const AI_PERMISSION_STATE: {
-  liveAi: boolean | null;
   sessionScopes: string[];
   projectId: string;
   projectScopes: string[];
   requests: Record<string, AiPermissionRequest>;
 } = {
-  liveAi: null,
   sessionScopes: [],
   projectId: '',
   projectScopes: [],
@@ -263,12 +241,9 @@ function toggleAiChatPanel(show?: boolean): void {
   if (show === false && aiChatIsFloating()) setAiChatFloating(false);
   panel.classList.toggle('show', show !== false);
   setRightPanelTab(show === false ? 'props' : 'ai');
-  if (show !== false) {
-    aiSettingsPost('get');
-    aiPermissionRefreshGrants();
-  }
+  if (show !== false) aiPermissionRefreshGrants();
   if (show !== false && !AI_CHAT_STATE.messages.length) {
-    aiChatAddMessage('assistant', 'Create or receive an AI proposal here. Preview and validation are required before Apply is enabled.');
+    aiChatAddMessage('assistant', 'AI proposals appear here for preview. Nothing changes in the project until you press Apply.');
   }
 }
 
@@ -279,73 +254,6 @@ function aiChatAddMessage(role: 'user' | 'assistant', text: string, options?: Pa
   return message;
 }
 
-function aiChatFindMessage(messageId: string | null): AiChatMessage | null {
-  for (let index = 0; index < AI_CHAT_STATE.messages.length; index++) {
-    if (AI_CHAT_STATE.messages[index].id === messageId) return AI_CHAT_STATE.messages[index];
-  }
-  return null;
-}
-
-function aiChatResetPendingStream(): void {
-  AI_CHAT_STATE.pendingRawText = '';
-  AI_CHAT_STATE.pendingStreamFinalText = '';
-  AI_CHAT_STATE.pendingStreamMessageId = null;
-}
-
-function aiChatEnsureStreamMessage(): AiChatMessage {
-  let message = aiChatFindMessage(AI_CHAT_STATE.pendingStreamMessageId);
-  if (!message) {
-    message = aiChatAddMessage('assistant', 'AI streaming started...', { streaming: true, streamStatus: [], streamText: '', streamDone: false });
-    AI_CHAT_STATE.pendingStreamMessageId = message.id;
-  }
-  return message;
-}
-
-function aiChatAppendStreamStatus(text: string): void {
-  const message = aiChatEnsureStreamMessage();
-  const value = aiChatText(text, 'Streaming update.');
-  if (value) message.streamStatus!.push(value);
-  message.text = message.streamStatus!.slice(-3).join('\n');
-  aiChatRender();
-}
-
-function aiChatAppendStreamDelta(text: unknown): void {
-  const message = aiChatEnsureStreamMessage();
-  message.streamText += String(text == null ? '' : text);
-  AI_CHAT_STATE.pendingRawText += String(text == null ? '' : text);
-  message.text = 'Receiving proposal JSON... ' + message.streamText!.length + ' chars';
-  aiChatRender();
-}
-
-function aiChatFinalizeStream(rawText: string): { ok: boolean; proposal?: AiChatProposal; rawText?: string; errors?: string[] } {
-  const bridge = aiChatBridge();
-  const finalText = String(rawText == null || rawText === '' ? AI_CHAT_STATE.pendingRawText : rawText);
-  const message = aiChatEnsureStreamMessage();
-  message.streamDone = true;
-  message.text = 'Validating final AI proposal...';
-  const result: GrafcetStudioAIMockService.MockAiResponse | { ok: boolean; errors: string[] } = bridge && bridge.mockService
-    ? bridge.mockService.receiveHostResponse(finalText)
-    : { ok: false, errors: ['AI bridge is not available.'] };
-  if (result.ok && 'proposal' in result && result.proposal) {
-    aiChatAddProposal(result.proposal, result.rawText);
-    message.text = 'Streaming complete. Proposal is ready for preview.';
-  } else {
-    message.error = true;
-    message.text = (result.errors || ['AI streaming response failed validation.']).join('; ');
-  }
-  aiChatResetPendingStream();
-  aiChatRender();
-  return result;
-}
-
-function aiChatFailStream(text: string): void {
-  const message = aiChatEnsureStreamMessage();
-  message.error = true;
-  message.streamDone = true;
-  message.text = aiChatText(text, 'AI streaming failed before producing a complete validated proposal.');
-  aiChatResetPendingStream();
-  aiChatRender();
-}
 function aiChatReloadActiveCanvasFromStorage(): boolean {
   if (!activeDiagramId || activeDiagramId === VARS_TAB_ID || activeDiagramId === IO_MAPPING_TAB_ID || String(activeDiagramId).indexOf("__struct__:") === 0) return false;
   if (typeof loadDiagramData !== "function") return false;
@@ -635,7 +543,7 @@ function aiChatRender(): void {
     const classes = ['ai-bubble', message.role === 'user' ? 'ai-bubble-user' : 'ai-bubble-assistant'];
     if (message.error) classes.push('ai-bubble-error');
     return '<div class="' + classes.join(' ') + '">' +
-      (record ? aiChatRenderProposal(record) : message.permissionId && AI_PERMISSION_STATE.requests[message.permissionId] ? aiPermissionRenderCard(AI_PERMISSION_STATE.requests[message.permissionId]) : aiChatEscape(message.text) + (message.routedText ? aiChatRenderRouteActions(message) : '')) +
+      (record ? aiChatRenderProposal(record) : message.permissionId && AI_PERMISSION_STATE.requests[message.permissionId] ? aiPermissionRenderCard(AI_PERMISSION_STATE.requests[message.permissionId]) : aiChatEscape(message.text)) +
     '</div>';
   }).join('');
   body.scrollTop = body.scrollHeight;
@@ -793,149 +701,8 @@ function aiChatSaveEdit(proposalId: string): void {
   aiChatRender();
 }
 
-function aiChatBuildRequest(message: string, intent: string): GrafcetStudioAIContextBuilder.BuildAiRequestResult {
-  const bridge = aiChatBridge()!;
-  return bridge.contextBuilder.buildAiRequest({
-    message,
-    selectedIntent: intent,
-    rawProject: project,
-    selection: { diagramId: activeDiagramId && !isVirtualTab(activeDiagramId) ? activeDiagramId : undefined }
-  });
-}
-
-const AI_AGENT_HISTORY_MESSAGES = 8;
-const AI_AGENT_HISTORY_CHARS = 1500;
-
-function aiChatProposalHistoryLine(record: AiChatProposalRecord): string {
-  const proposal = record.proposal;
-  const state = record.undone ? 'applied, then undone' : proposal.status === 'applied' ? 'applied' : proposal.status === 'discarded' ? 'discarded' : 'not applied yet';
-  return '[Proposal ' + proposal.intent + ': ' + aiChatText(proposal.summary, '(no summary)') + ' - ' + state + ']';
-}
-
-/**
- * The last few conversation entries for the assistant: user messages, its replies and one line per proposal.
- * Status lines, permission cards and tool data are never included; data must be read again through the tools.
- * The newest user message is the current request and is sent separately.
- */
-function aiChatConversationHistory(): Array<{ role: 'user' | 'assistant'; text: string }> {
-  const entries: Array<{ role: 'user' | 'assistant'; text: string }> = [];
-  AI_CHAT_STATE.messages.slice(AI_CHAT_STATE.conversationStart).forEach(function(message) {
-    const record = message.proposalId ? AI_CHAT_STATE.proposals[message.proposalId] : null;
-    const text = record ? aiChatProposalHistoryLine(record) : message.role === 'user' || message.chatReply ? message.text : '';
-    if (text) entries.push({ role: message.role, text: text.slice(0, AI_AGENT_HISTORY_CHARS) });
-  });
-  if (entries.length && entries[entries.length - 1].role === 'user') entries.pop();
-  return entries.slice(-AI_AGENT_HISTORY_MESSAGES);
-}
-
-function aiChatNewConversation(): void {
-  toggleAiChatPanel(true);
-  AI_CHAT_STATE.conversationStart = AI_CHAT_STATE.messages.length;
-  aiChatAddMessage('assistant', 'New conversation. The assistant no longer remembers the messages above.');
-}
-
-const AI_ASSISTANT_INTENT = 'assistant';
-const AI_ROUTABLE_INTENTS = ['create-variable', 'clone-variable', 'map-io', 'create-flow', 'create-structure'];
-
-function aiChatSend(): void {
-  toggleAiChatPanel(true);
-  const input = document.getElementById('ai-chat-input') as HTMLInputElement | HTMLTextAreaElement | null;
-  const intentInput = document.getElementById('ai-chat-intent') as HTMLInputElement | HTMLSelectElement | null;
-  const message = aiChatText(input && input.value, '');
-  if (!message) return;
-  const intent = aiChatText(intentInput && intentInput.value, AI_ASSISTANT_INTENT);
-  aiChatAddMessage('user', message);
-  if (input) input.value = '';
-  if (intent === AI_ASSISTANT_INTENT) aiChatRoute(message);
-  else aiChatRunIntent(message, intent);
-}
-
-/**
- * Assistant mode: the host runs a tool-use loop with the AI. Each tool runs here, reads only what it names,
- * and asks for permission before any project data is returned. Without a live AI, keyword routing is used.
- */
-function aiChatRoute(message: string): void {
-  const host = aiAgentHost();
-  if (host && AI_PERMISSION_STATE.liveAi !== false) {
-    const sessionId = 'agt-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 7);
-    const history = aiChatConversationHistory();
-    const status = aiChatAddMessage('assistant', 'Assistant is working (only your message' + (history.length ? ' and the recent chat are' : ' is') + ' sent until you allow more)...');
-    AI_AGENT_SESSIONS[sessionId] = { message, statusMessageId: status.id, startedAt: Date.now() };
-    host({ type: 'AI_AGENT_START', payload: { sessionId, message, history } });
-    return;
-  }
-  aiChatRouteLocally(message, null, '');
-}
-
-const AI_AGENT_SESSIONS: Record<string, { message: string; statusMessageId: string; timer?: number; startedAt: number }> = {};
-
-function aiAgentTotalSeconds(session: { startedAt: number }): string {
-  return Math.floor((Date.now() - session.startedAt) / 1000) + 's';
-}
-
-function aiAgentStopTimer(session: { timer?: number }): void {
-  if (session.timer !== undefined) {
-    window.clearInterval(session.timer);
-    session.timer = undefined;
-  }
-}
-
-/** Shows how long the host has been waiting for the model, so a slow answer is not mistaken for a hang. */
-function aiAgentStartTimer(session: { statusMessageId: string; timer?: number }, baseText: string): void {
-  aiAgentStopTimer(session);
-  const startedAt = Date.now();
-  const tick = function() {
-    const status = aiChatFindMessage(session.statusMessageId);
-    if (!status) return;
-    status.text = baseText + ' (' + Math.floor((Date.now() - startedAt) / 1000) + 's)';
-    aiChatRender();
-  };
-  tick();
-  session.timer = window.setInterval(tick, 1000);
-}
-
-function aiAgentHost(): ((message: unknown) => void) | null {
-  const host = (window as Window & { chrome?: { webview?: { postMessage?: (message: unknown) => void } } }).chrome;
-  return host && host.webview && typeof host.webview.postMessage === 'function' ? host.webview.postMessage.bind(host.webview) : null;
-}
-
-function receiveAiAgentEvent(event: { sessionId: string; kind: string; data?: { text?: string; callId?: string; name?: string; args?: Record<string, unknown> } | null }): void {
-  const session = AI_AGENT_SESSIONS[event.sessionId];
-  if (!session) return;
-  const status = aiChatFindMessage(session.statusMessageId);
-  const data = event.data || {};
-  switch (event.kind) {
-    case 'unavailable':
-      aiAgentStopTimer(session);
-      delete AI_AGENT_SESSIONS[event.sessionId];
-      aiChatRouteLocally(session.message, status, 'AI is not configured.');
-      return;
-    case 'status':
-      aiAgentStartTimer(session, data.text || 'Assistant is working...');
-      return;
-    case 'tool_call':
-      aiAgentStopTimer(session);
-      aiAgentRunTool(event.sessionId, String(data.callId || ''), String(data.name || ''), data.args || {}, status);
-      return;
-    case 'error':
-      aiAgentStopTimer(session);
-      delete AI_AGENT_SESSIONS[event.sessionId];
-      if (status) { status.text = (data.text || 'Assistant failed.') + ' (total ' + aiAgentTotalSeconds(session) + ')'; status.error = true; aiChatRender(); }
-      return;
-    case 'end':
-      aiAgentStopTimer(session);
-      delete AI_AGENT_SESSIONS[event.sessionId];
-      if (status) { status.text = 'Assistant finished (total ' + aiAgentTotalSeconds(session) + ').'; aiChatRender(); }
-      return;
-  }
-}
-
-function aiAgentSendResult(sessionId: string, callId: string, result: Record<string, unknown>): void {
-  const host = aiAgentHost();
-  if (host) host({ type: 'AI_AGENT_TOOL_RESULT', payload: { sessionId, callId, result } });
-}
-
-const AI_AGENT_READ_TOOLS: Record<string, { scope: string; label: string }> = {
+/** Read tools and the permission scope each one needs; the MCP read tools (docs/DESIGN_MCP.md, P3) reuse them. */
+const AI_READ_TOOLS: Record<string, { scope: string; label: string }> = {
   list_diagrams: { scope: 'diagram', label: 'list diagrams' },
   get_diagram: { scope: 'step', label: 'read a diagram' },
   list_variables: { scope: 'variable', label: 'read variables' },
@@ -944,38 +711,8 @@ const AI_AGENT_READ_TOOLS: Record<string, { scope: string; label: string }> = {
   list_units: { scope: 'unit', label: 'list units' }
 };
 
-function aiAgentRunTool(sessionId: string, callId: string, name: string, args: Record<string, unknown>, status: AiChatMessage | null): void {
-  try {
-    if (name === 'reply') {
-      aiChatAddMessage('assistant', aiChatText(args.text, '(empty reply)'), { chatReply: true });
-      aiAgentSendResult(sessionId, callId, { done: true });
-      return;
-    }
-    if (name === 'submit_proposal') {
-      aiAgentSendResult(sessionId, callId, aiAgentSubmitProposal(String(args.proposal_json || '')));
-      return;
-    }
-    const tool = AI_AGENT_READ_TOOLS[name];
-    if (!tool) {
-      aiAgentSendResult(sessionId, callId, { error: 'Unknown tool: ' + name });
-      return;
-    }
-    const data = aiAgentReadData(name, args);
-    if (status) { status.text = 'Assistant wants to ' + tool.label + ' (waiting for you, ' + aiAgentTotalSeconds(AI_AGENT_SESSIONS[sessionId] || { startedAt: Date.now() }) + ' so far).'; aiChatRender(); }
-    if (!aiPermissionNeeded() || !aiPermissionMissingScopes([tool.scope]).length) {
-      aiAgentSendResult(sessionId, callId, { data });
-      return;
-    }
-    aiPermissionAsk('Assistant wants to ' + tool.label, data, [tool.scope], [tool.scope],
-      function() { aiAgentSendResult(sessionId, callId, { data }); },
-      function() { aiAgentSendResult(sessionId, callId, { denied: true, message: 'The user did not allow sharing this data.' }); });
-  } catch (error) {
-    aiAgentSendResult(sessionId, callId, { error: error instanceof Error ? error.message : String(error) });
-  }
-}
-
 /** Sanitized, read-only view of the project for one tool; never returns raw project objects. */
-function aiAgentReadData(name: string, args: Record<string, unknown>): unknown {
+function aiReadToolData(name: string, args: Record<string, unknown>): unknown {
   const sanitizer = GrafcetStudioAISanitizer.api;
   const read = function(raw: unknown, scope: GrafcetStudioAISanitizer.AiContextScope, maxItems: number) {
     return sanitizer.sanitizeAiContext(raw, { scopes: [scope], maxItems });
@@ -1036,7 +773,7 @@ function aiFlowReviewRun(diagramId: string): { name: string; findings: GrafcetSt
   };
 }
 
-/** Review button: structural findings immediately (offline), then a deeper AI review when a key is configured. */
+/** Review button: structural findings of the open diagram, checked offline. */
 function aiChatReviewActiveFlow(): void {
   toggleAiChatPanel(true);
   if (!activeDiagramId || isVirtualTab(activeDiagramId)) {
@@ -1046,116 +783,26 @@ function aiChatReviewActiveFlow(): void {
   const review = aiFlowReviewRun(activeDiagramId);
   aiChatAddMessage('user', 'Review flow "' + review.name + '"');
   aiChatAddMessage('assistant', 'Structural check of "' + review.name + '":\n' + GrafcetStudioFlowReview.formatFindings(review.findings), { error: review.findings.some(function(f) { return f.severity === 'error'; }) });
-  if (aiAgentHost() && AI_PERMISSION_STATE.liveAi !== false) {
-    aiChatRoute('Review flow Grafcet "' + review.name + '" (diagramId: ' + activeDiagramId + '). Gọi get_diagram rồi trả lời bằng reply.\n' +
-      'QUY ƯỚC (không được nêu các mục này như lỗi):\n' +
-      '- Điều kiện transition rỗng là hợp lệ: nghĩa là true hoặc chờ step trước hoàn thành.\n' +
-      '- Step cuối ngầm quay về step đầu.\n' +
-      'YÊU CẦU: chỉ báo vấn đề thật sự, mỗi ý nêu step và tên action. Gồm (a) các mục trong structuralFindings nếu có; (b) action không có `complete` sensor và không có TimeMs mà transition kế tiếp rỗng. ' +
-      'Chỉ dùng tên có trong dữ liệu; điều gì không thấy trong dữ liệu thì không khẳng định. Nếu không có vấn đề, trả lời đúng một câu: "Không thấy vấn đề." Không đề xuất thay đổi.');
-  }
 }
 
-/** Runs the same parser, validator and dry-run as any proposal; errors go back to the AI so it can fix them. */
-function aiAgentSubmitProposal(proposalJson: string): Record<string, unknown> {
+/**
+ * Runs the same parser, validator and dry-run as any proposal; errors go back to the AI so it can fix them.
+ * The MCP submit_proposal tool (docs/DESIGN_MCP.md, P4) calls this.
+ */
+function aiSubmitProposal(proposalJson: string): Record<string, unknown> {
   const bridge = aiChatBridge();
   if (!bridge) return { accepted: false, errors: ['AI bridge is not available.'] };
-  const parsed = bridge.mockService.receiveHostResponse(proposalJson);
-  if (!parsed.ok || !('proposal' in parsed) || !parsed.proposal) return { accepted: false, errors: parsed.errors || ['Proposal JSON is invalid.'] };
-  const normalized = bridge.proposalParser.normalizeAiProposal(aiChatClone(parsed.proposal));
+  const parsed = bridge.proposalParser.parseAiProposalResponse(proposalJson);
+  if (!parsed.ok || !parsed.value) return { accepted: false, errors: parsed.errors.length ? parsed.errors : ['Proposal JSON is invalid.'] };
+  const normalized = bridge.proposalParser.normalizeAiProposal(aiChatClone(parsed.value));
   const preview = aiChatValidatePreview(normalized);
   if (!preview.ok) return { accepted: false, errors: preview.errors };
   aiChatAddProposal(normalized, proposalJson);
   return { accepted: true, done: true, warnings: preview.warnings };
 }
 
-function aiChatRouteLocally(message: string, statusMessage: AiChatMessage | null, note: string): void {
-  const bridge = aiChatBridge();
-  const detected = bridge ? bridge.contextBuilder.detectIntent(message) : null;
-  if (!detected) {
-    aiChatShowRouteResult(statusMessage, message, null, (note ? note + ' ' : '') + 'Could not tell which action you want. Rephrase, or pick an action from the list.');
-    return;
-  }
-  aiChatShowRouteResult(statusMessage, message, detected, (note ? note + ' ' : '') + 'Matched by keywords.');
-  aiChatRunIntent(message, detected);
-}
-
-function aiChatShowRouteResult(statusMessage: AiChatMessage | null, message: string, intent: string | null, text: string): void {
-  const body = intent ? 'Assistant chose ' + intent + '. ' + text : text;
-  if (statusMessage) {
-    statusMessage.text = body;
-    statusMessage.routedText = message;
-    statusMessage.routedIntent = intent || '';
-    aiChatRender();
-  } else {
-    aiChatAddMessage('assistant', body, { routedText: message, routedIntent: intent || '' });
-  }
-}
-
-/** Re-run the original request with an intent the user picked instead of the assistant's choice. */
-function aiChatReroute(messageId: string, intent: string): void {
-  const message = aiChatFindMessage(messageId);
-  if (!message || !message.routedText || AI_ROUTABLE_INTENTS.indexOf(intent) < 0) return;
-  message.routedIntent = intent;
-  message.text = 'Switched to ' + intent + '.';
-  aiChatRender();
-  aiChatRunIntent(message.routedText, intent);
-}
-
-function aiChatRenderRouteActions(message: AiChatMessage): string {
-  const others = AI_ROUTABLE_INTENTS.filter(function(intent) { return intent !== message.routedIntent; });
-  return '<div class="ai-proposal-actions"><span class="ai-route-label">' + (message.routedIntent ? 'Use instead:' : 'Run as:') + '</span>' +
-    others.map(function(intent) {
-      return '<button class="btn" onclick="aiChatReroute(\'' + aiChatEscape(message.id) + '\', \'' + intent + '\')">' + aiChatEscape(intent) + '</button>';
-    }).join('') + '</div>';
-}
-
-function aiChatRunIntent(message: string, intent: string): void {
-  const bridge = aiChatBridge();
-  if (!bridge) {
-    aiChatAddMessage('assistant', 'AI bridge is not available.', { error: true });
-    return;
-  }
-  const requestResult = aiChatBuildRequest(message, intent);
-  if (!requestResult.ok || !requestResult.request) {
-    aiChatAddMessage('assistant', requestResult.errors.join('; '), { error: true });
-    return;
-  }
-  const scopes = (requestResult.appliedScopes || []).slice();
-  const missing = aiPermissionMissingScopes(scopes);
-  if (aiPermissionNeeded() && missing.length) {
-    const request = requestResult.request;
-    aiPermissionAsk('Send project data to AI?', request.context, scopes, missing,
-      function() { aiChatDispatch(request, intent, message); },
-      function() { /* nothing sent */ });
-    return;
-  }
-  aiChatDispatch(requestResult.request, intent, message);
-}
-
-function aiChatDispatch(request: GrafcetStudioAIContracts.AiRequest, intent: string, message: string): void {
-  const bridge = aiChatBridge();
-  if (!bridge) return;
-  aiChatResetPendingStream();
-  AI_CHAT_STATE.pendingRequestId = request.id;
-  const chromeHost = (window as Window & { chrome?: { webview?: { postMessage?: (message: unknown) => void } } }).chrome;
-  if (chromeHost && chromeHost.webview && typeof chromeHost.webview.postMessage === 'function') {
-    chromeHost.webview.postMessage({ type: 'AI_REQUEST', payload: Object.assign({}, request, { prompt: message, mockFixture: intent, stream: true }) });
-  } else {
-    const result = bridge.mockService.generateMockResponse(request);
-    if (result.ok && result.proposal) aiChatAddProposal(result.proposal, result.rawText);
-    else aiChatAddMessage('assistant', (result.errors || ['Mock AI response failed.']).join('; '), { error: true });
-  }
-}
-
 function aiPermissionCurrentProjectId(): string {
   return project && typeof project.id === 'string' ? project.id : '';
-}
-
-/** Data leaves the machine only through the desktop host with a Gemini key; unknown counts as live. */
-function aiPermissionNeeded(): boolean {
-  const host = (window as Window & { chrome?: { webview?: unknown } }).chrome;
-  return !!(host && host.webview) && AI_PERMISSION_STATE.liveAi !== false;
 }
 
 function aiPermissionMissingScopes(scopes: string[]): string[] {
@@ -1188,7 +835,7 @@ function aiPermissionRenderCard(item: AiPermissionRequest): string {
     deny: 'Denied. Nothing was sent.'
   };
   return '<div class="ai-proposal-head"><span class="ai-proposal-title">' + aiChatEscape(item.title) + '</span></div>' +
-    '<div class="ai-proposal-summary">This request will send the following to Gemini (' + aiChatEscape(size) + '):</div>' +
+    '<div class="ai-proposal-summary">This request will send the following to the AI client (' + aiChatEscape(size) + '):</div>' +
     '<ul class="ai-message-list">' + scopeList + '</ul>' +
     '<details class="ai-perm-details"><summary>View data</summary><pre class="ai-preview-json">' + aiChatEscape(json) + '</pre></details>' +
     (pending
@@ -1220,7 +867,7 @@ function aiPermissionDecide(id: string, choice: AiPermissionChoice): void {
       AI_PERMISSION_STATE.projectScopes = [];
     }
     item.missing.forEach(function(scope) { if (AI_PERMISSION_STATE.projectScopes.indexOf(scope) < 0) AI_PERMISSION_STATE.projectScopes.push(scope); });
-    aiSettingsPost('grant', { projectId, scopes: item.missing.join(',') });
+    aiPermissionsPost('grant', { projectId, scopes: item.missing.join(',') });
   }
   aiChatRender();
   item.onAllow();
@@ -1228,14 +875,14 @@ function aiPermissionDecide(id: string, choice: AiPermissionChoice): void {
 
 function aiPermissionRefreshGrants(): void {
   const projectId = aiPermissionCurrentProjectId();
-  if (projectId) aiSettingsPost('grants-get', { projectId });
+  if (projectId) aiPermissionsPost('get', { projectId });
   else aiPermissionRenderGrants();
 }
 
 function aiPermissionRevoke(): void {
   AI_PERMISSION_STATE.sessionScopes = [];
   const projectId = aiPermissionCurrentProjectId();
-  if (projectId) aiSettingsPost('revoke', { projectId });
+  if (projectId) aiPermissionsPost('revoke', { projectId });
   AI_PERMISSION_STATE.projectScopes = [];
   aiPermissionRenderGrants();
 }
@@ -1255,245 +902,16 @@ function aiPermissionRenderGrants(error?: string): void {
   line.textContent = (error ? error + ' | ' : '') + (labels.length ? 'Shared with AI: ' + labels.join(', ') : 'No data shared with AI yet. You will be asked first.');
 }
 
-function aiChatInsertMockProposal(): void {
-  toggleAiChatPanel(true);
-  const bridge = aiChatBridge();
-  const intentInput = document.getElementById('ai-chat-intent') as HTMLInputElement | HTMLSelectElement | null;
-  const selected = aiChatText(intentInput && intentInput.value, 'create-variable');
-  const intent = (selected === AI_ASSISTANT_INTENT ? 'create-variable' : selected) as GrafcetStudioAIContracts.AiIntent;
-  if (!bridge) {
-    aiChatAddMessage('assistant', 'AI bridge is not available.', { error: true });
-    return;
-  }
-  const proposal = bridge.mockService.getFixtureProposal(intent, 'ai-req-ui-preview');
-  aiChatAddProposal(proposal, JSON.stringify(proposal));
-}
-
-function receiveAiChunk(chunk: string): void {
-  toggleAiChatPanel(true);
-  if (chunk === '__STREAM_END__') {
-    aiChatFinalizeStream(AI_CHAT_STATE.pendingRawText);
-    return;
-  }
-  aiChatAppendStreamDelta(chunk);
-}
-
-function receiveAiStreamEvent(event: { kind?: string; text?: unknown } | null): void {
-  toggleAiChatPanel(true);
-  const payload = event || {};
-  const kind = String(payload.kind || 'delta');
-  const text = String(payload.text == null ? '' : payload.text);
-  if (kind === 'start') {
-    aiChatResetPendingStream();
-    aiChatAppendStreamStatus(text || 'AI streaming started.');
-    return;
-  }
-  if (kind === 'status') {
-    aiChatAppendStreamStatus(text);
-    return;
-  }
-  if (kind === 'delta') {
-    aiChatAppendStreamDelta(text);
-    return;
-  }
-  if (kind === 'final') {
-    AI_CHAT_STATE.pendingStreamFinalText = text;
-    aiChatFinalizeStream(text);
-    return;
-  }
-  if (kind === 'error') {
-    aiChatFailStream(text);
-    return;
-  }
-  if (kind === 'end') {
-    if (AI_CHAT_STATE.pendingStreamMessageId && AI_CHAT_STATE.pendingRawText) aiChatFinalizeStream(AI_CHAT_STATE.pendingStreamFinalText || AI_CHAT_STATE.pendingRawText);
-    return;
-  }
-  aiChatAppendStreamDelta(text);
-}
-interface AiSettingsState { configured: boolean; source: string; model: string; error?: string; }
-
-function aiSettingsPost(action: string, extra?: Record<string, string>): boolean {
+function aiPermissionsPost(action: 'get' | 'grant' | 'revoke', extra?: Record<string, string>): boolean {
   const host = (window as Window & { chrome?: { webview?: { postMessage?: (message: unknown) => void } } }).chrome;
   if (!host || !host.webview || typeof host.webview.postMessage !== 'function') return false;
-  host.webview.postMessage({ type: 'AI_SETTINGS', payload: Object.assign({ action }, extra || {}) });
+  host.webview.postMessage({ type: 'AI_PERMISSIONS', payload: Object.assign({ action }, extra || {}) });
   return true;
 }
 
-function aiSettingsToggle(): void {
-  const form = document.getElementById('ai-settings-form');
-  if (!form) return;
-  form.hidden = !form.hidden;
-  if (!form.hidden) aiSettingsPost('get');
-}
-
-function aiSettingsSave(): void {
-  const key = document.getElementById('ai-settings-key') as HTMLInputElement | null;
-  const model = document.getElementById('ai-settings-model') as HTMLSelectElement | null;
-  const posted = aiSettingsPost('save', { apiKey: key ? key.value.trim() : '', model: model ? model.value.trim() : '' });
-  if (!posted) receiveAiSettings({ configured: false, source: 'none', model: '', error: 'API key can only be saved inside the desktop app.' });
-  if (key) key.value = '';
-}
-
-function aiSettingsLoadModels(): void {
-  const key = document.getElementById('ai-settings-key') as HTMLInputElement | null;
-  const status = document.getElementById('ai-settings-status');
-  if (status) status.textContent = 'Loading models from Gemini...';
-  if (!aiSettingsPost('list', { apiKey: key ? key.value.trim() : '' })) receiveAiModels({ ok: false, models: [], suggested: '', error: 'Model list is only available inside the desktop app.' });
-}
-
-function aiSettingsFillModels(models: string[], selected: string): void {
-  const select = document.getElementById('ai-settings-model') as HTMLSelectElement | null;
-  if (!select) return;
-  const names = models.slice();
-  if (selected && names.indexOf(selected) < 0) names.unshift(selected);
-  select.innerHTML = names.map(function(name) {
-    return '<option value="' + aiChatEscape(name) + '">' + aiChatEscape(name) + '</option>';
-  }).join('');
-  if (selected) select.value = selected;
-}
-
-function receiveAiModels(result: { ok: boolean; models: string[]; suggested: string; error?: string }): void {
-  const status = document.getElementById('ai-settings-status');
-  const select = document.getElementById('ai-settings-model') as HTMLSelectElement | null;
-  if (!result.ok) {
-    if (status) {
-      status.textContent = result.error || 'Could not load models.';
-      status.classList.add('warn');
-    }
-    return;
-  }
-  const current = select ? select.value : '';
-  const keep = current && result.models.indexOf(current) >= 0 ? current : result.suggested;
-  aiSettingsFillModels(result.models, keep);
-  if (status) {
-    status.textContent = result.models.length + ' models available. Pick one and Save.';
-    status.classList.remove('warn');
-  }
-}
-
-function aiSettingsClear(): void {
-  aiSettingsPost('clear');
-}
-
-function receiveAiSettings(settings: AiSettingsState): void {
-  const status = document.getElementById('ai-settings-status');
-  const model = document.getElementById('ai-settings-model') as HTMLSelectElement | null;
-  if (model && settings.model && document.activeElement !== model) aiSettingsFillModels(Array.from(model.options).map(function(o) { return o.value; }), settings.model);
-  AI_PERMISSION_STATE.liveAi = !!settings.configured;
-  if (!status) return;
-  let text: string;
-  if (settings.configured) text = 'Gemini connected (' + (settings.source === 'env' ? 'environment key' : 'saved key') + ') - ' + settings.model;
-  else text = 'No API key - using offline mock responses. Click the gear to add a key.';
-  if (settings.error) text = settings.error + ' | ' + text;
-  status.textContent = text;
-  status.classList.toggle('warn', !settings.configured || !!settings.error);
-  if (settings.configured && model && model.options.length <= 1 && !settings.error) aiSettingsLoadModels();
-}
-function runAiChatUiValidation(): { ok: boolean; errors: string[] } {
-  const bridge = aiChatBridge();
-  if (!bridge) return { ok: false, errors: ['AI bridge is not available.'] };
-  const errors: string[] = [];
-  const originalProject = project;
-  const originalMessages = AI_CHAT_STATE.messages;
-  const originalProposals = AI_CHAT_STATE.proposals;
-  project = { id: 'proj-ai-ui-test', name: 'AI UI Test', machineName: 'Machine', diagrams: [], units: [], devices: [], variables: { imported: [], user: [] }, excelVars: [], unitConfig: {}, ioMapping: { physicalIOs: [], entries: [] } };
-  AI_CHAT_STATE.messages = [];
-  AI_CHAT_STATE.proposals = {};
-  try {
-    const proposal = bridge.mockService.getFixtureProposal('create-variable', 'ai-req-ui-test', 'ai-prop-ui-test');
-    const record = aiChatAddProposal(proposal, JSON.stringify(proposal));
-    if (!record.preview.ok) errors.push('render proposal preview should dry-run successfully.');
-    aiChatApplyProposal(proposal.id);
-    const userVars = (project.variables.user as unknown[]);
-    if (record.proposal.status !== 'applied' || userVars.length !== 1) errors.push('apply should mark proposal applied and add one user variable.');
-    aiChatApplyProposal(proposal.id);
-    if (userVars.length !== 1) errors.push('double apply guard should prevent another variable.');
-    const discardProposal = bridge.mockService.getFixtureProposal('create-variable', 'ai-req-ui-test', 'ai-prop-ui-discard');
-    const discardData = discardProposal.data as unknown as GrafcetStudioAIContracts.CreateVariableProposalData;
-    discardData.variable.label = 'AiUiDiscard';
-    discardData.variable.address = 'MR901';
-    const discardRecord = aiChatAddProposal(discardProposal, JSON.stringify(discardProposal));
-    aiChatDiscardProposal(discardProposal.id);
-    if (discardRecord.proposal.status !== 'discarded' || userVars.length !== 1) errors.push('discard should update status without mutation.');
-    const editProposal = bridge.mockService.getFixtureProposal('create-variable', 'ai-req-ui-test', 'ai-prop-ui-edit');
-    const editData = editProposal.data as unknown as GrafcetStudioAIContracts.CreateVariableProposalData;
-    editData.variable.label = 'AiUiEdit';
-    editData.variable.address = 'MR902';
-    const editRecord = aiChatAddProposal(editProposal, JSON.stringify(editProposal));
-    (editRecord.proposal.data as unknown as GrafcetStudioAIContracts.CreateVariableProposalData).variable.label = 'AiUiEdited';
-    editRecord.preview = aiChatValidatePreview(editRecord.proposal);
-    if (!editRecord.preview.ok || (editRecord.proposal.data as unknown as GrafcetStudioAIContracts.CreateVariableProposalData).variable.label !== 'AiUiEdited') errors.push('edit path should revalidate edited proposal data.');
-    const errorProposal = bridge.mockService.getFixtureProposal('create-variable', 'ai-req-ui-test', 'ai-prop-ui-error');
-    (errorProposal.data as unknown as GrafcetStudioAIContracts.CreateVariableProposalData).variable.label = 'AiUiEdited';
-    const errorRecord = aiChatAddProposal(errorProposal, JSON.stringify(errorProposal));
-    if (errorRecord.preview.ok) errors.push('error state should be captured for duplicate variable preview.');
-  } catch (error) {
-    errors.push(error instanceof Error ? error.message : String(error));
-  } finally {
-    project = originalProject;
-    AI_CHAT_STATE.messages = originalMessages;
-    AI_CHAT_STATE.proposals = originalProposals;
-    aiChatRender();
-  }
-  return { ok: errors.length === 0, errors };
-}
-
-function runAiChatStreamingValidation(): { ok: boolean; errors: string[] } {
-  const bridge = aiChatBridge();
-  if (!bridge) return { ok: false, errors: ['AI bridge is not available.'] };
-  const errors: string[] = [];
-  const originalProject = project;
-  const originalMessages = AI_CHAT_STATE.messages;
-  const originalProposals = AI_CHAT_STATE.proposals;
-  const originalRawText = AI_CHAT_STATE.pendingRawText;
-  const originalRequestId = AI_CHAT_STATE.pendingRequestId;
-  const originalStreamMessageId = AI_CHAT_STATE.pendingStreamMessageId;
-  const originalFinalText = AI_CHAT_STATE.pendingStreamFinalText;
-  project = { id: 'proj-ai-stream-test', name: 'AI Stream Test', machineName: 'Machine', diagrams: [], units: [], devices: [], variables: { imported: [], user: [] }, excelVars: [], unitConfig: {}, ioMapping: { physicalIOs: [], entries: [] } };
-  AI_CHAT_STATE.messages = [];
-  AI_CHAT_STATE.proposals = {};
-  aiChatResetPendingStream();
-  try {
-    const raw = bridge.mockService.getFixtureRawText('create-variable');
-    receiveAiStreamEvent({ kind: 'start', text: 'test start' });
-    receiveAiStreamEvent({ kind: 'status', text: 'status update' });
-    receiveAiStreamEvent({ kind: 'delta', text: raw.slice(0, 13) });
-    if (Object.keys(AI_CHAT_STATE.proposals).length !== 0) errors.push('partial streaming JSON must not create a proposal before final.');
-    receiveAiStreamEvent({ kind: 'delta', text: raw.slice(13) });
-    receiveAiStreamEvent({ kind: 'final', text: raw });
-    if (Object.keys(AI_CHAT_STATE.proposals).length !== 1) errors.push('final streaming JSON should create exactly one validated preview proposal.');
-
-    receiveAiStreamEvent({ kind: 'start', text: 'malformed start' });
-    receiveAiStreamEvent({ kind: 'delta', text: bridge.mockService.getFixtureRawText('malformed-json') });
-    const malformedResult = aiChatFinalizeStream('');
-    if (malformedResult.ok) errors.push('malformed final JSON must fail parser validation.');
-
-    receiveAiStreamEvent({ kind: 'start', text: 'error start' });
-    receiveAiStreamEvent({ kind: 'error', text: 'mock error' });
-    const lastMessage = AI_CHAT_STATE.messages[AI_CHAT_STATE.messages.length - 1];
-    if (!lastMessage || !lastMessage.error) errors.push('streaming error should render an error message and no proposal.');
-  } catch (error) {
-    errors.push(error instanceof Error ? error.message : String(error));
-  } finally {
-    project = originalProject;
-    AI_CHAT_STATE.messages = originalMessages;
-    AI_CHAT_STATE.proposals = originalProposals;
-    AI_CHAT_STATE.pendingRawText = originalRawText;
-    AI_CHAT_STATE.pendingRequestId = originalRequestId;
-    AI_CHAT_STATE.pendingStreamMessageId = originalStreamMessageId;
-    AI_CHAT_STATE.pendingStreamFinalText = originalFinalText;
-    aiChatRender();
-  }
-  return { ok: errors.length === 0, errors };
-}
 (window as unknown as { setRightPanelTab: typeof setRightPanelTab }).setRightPanelTab = setRightPanelTab;
 (window as unknown as { toggleAiChatPanel: typeof toggleAiChatPanel }).toggleAiChatPanel = toggleAiChatPanel;
-(window as unknown as { aiChatSend: typeof aiChatSend }).aiChatSend = aiChatSend;
-(window as unknown as { aiChatReroute: typeof aiChatReroute }).aiChatReroute = aiChatReroute;
-(window as unknown as { receiveAiAgentEvent: typeof receiveAiAgentEvent }).receiveAiAgentEvent = receiveAiAgentEvent;
 (window as unknown as { aiChatReviewActiveFlow: typeof aiChatReviewActiveFlow }).aiChatReviewActiveFlow = aiChatReviewActiveFlow;
-(window as unknown as { aiChatInsertMockProposal: typeof aiChatInsertMockProposal }).aiChatInsertMockProposal = aiChatInsertMockProposal;
 (window as unknown as { aiChatApplyProposal: typeof aiChatApplyProposal }).aiChatApplyProposal = aiChatApplyProposal;
 (window as unknown as { aiChatUndoProposal: typeof aiChatUndoProposal }).aiChatUndoProposal = aiChatUndoProposal;
 (window as unknown as { aiChatDiscardProposal: typeof aiChatDiscardProposal }).aiChatDiscardProposal = aiChatDiscardProposal;
@@ -1501,16 +919,7 @@ function runAiChatStreamingValidation(): { ok: boolean; errors: string[] } {
 (window as unknown as { aiChatCancelEdit: typeof aiChatCancelEdit }).aiChatCancelEdit = aiChatCancelEdit;
 (window as unknown as { aiChatSaveEdit: typeof aiChatSaveEdit }).aiChatSaveEdit = aiChatSaveEdit;
 (window as unknown as { aiChatEditJson: typeof aiChatEditJson }).aiChatEditJson = aiChatEditJson;
-(window as unknown as { aiSettingsToggle: typeof aiSettingsToggle }).aiSettingsToggle = aiSettingsToggle;
-(window as unknown as { aiSettingsSave: typeof aiSettingsSave }).aiSettingsSave = aiSettingsSave;
-(window as unknown as { aiSettingsClear: typeof aiSettingsClear }).aiSettingsClear = aiSettingsClear;
-(window as unknown as { aiSettingsLoadModels: typeof aiSettingsLoadModels }).aiSettingsLoadModels = aiSettingsLoadModels;
-(window as unknown as { receiveAiModels: typeof receiveAiModels }).receiveAiModels = receiveAiModels;
 (window as unknown as { aiPermissionDecide: typeof aiPermissionDecide }).aiPermissionDecide = aiPermissionDecide;
 (window as unknown as { aiPermissionRevoke: typeof aiPermissionRevoke }).aiPermissionRevoke = aiPermissionRevoke;
 (window as unknown as { aiPermissionRefreshGrants: typeof aiPermissionRefreshGrants }).aiPermissionRefreshGrants = aiPermissionRefreshGrants;
 (window as unknown as { receiveAiGrants: typeof receiveAiGrants }).receiveAiGrants = receiveAiGrants;
-(window as unknown as { receiveAiSettings: typeof receiveAiSettings }).receiveAiSettings = receiveAiSettings;
-(window as unknown as { receiveAiChunk: typeof receiveAiChunk }).receiveAiChunk = receiveAiChunk;
-(window as unknown as { runAiChatUiValidation: typeof runAiChatUiValidation }).runAiChatUiValidation = runAiChatUiValidation;
-(window as unknown as { runAiChatStreamingValidation: typeof runAiChatStreamingValidation }).runAiChatStreamingValidation = runAiChatStreamingValidation;

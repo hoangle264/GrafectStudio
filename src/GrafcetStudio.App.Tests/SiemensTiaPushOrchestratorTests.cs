@@ -208,13 +208,7 @@ public class SiemensTiaPushOrchestratorTests
 
         public void Init(WebView2 webView) { }
         public Task SendGeneratedCodeAsync(CodegenOutput output) => Task.CompletedTask;
-        public Task SendAiChunkAsync(string chunk) => Task.CompletedTask;
-        public Task SendAiResponseAsync(string rawText) => Task.CompletedTask;
-        public Task SendAiStreamEventAsync(string kind, string? text = null, bool done = false) => Task.CompletedTask;
-        public Task SendAiModelsAsync(bool ok, IReadOnlyList<string> models, string suggested, string? error = null) => Task.CompletedTask;
         public Task SendAiGrantsAsync(string projectId, IReadOnlyList<string> scopes, string? error = null) => Task.CompletedTask;
-        public Task SendAiAgentEventAsync(string sessionId, string kind, System.Text.Json.Nodes.JsonObject? data) => Task.CompletedTask;
-        public Task SendAiSettingsAsync(bool configured, string source, string model, string? error = null) => Task.CompletedTask;
         public Task SendErrorAsync(string source, string message) => Task.CompletedTask;
         public Task LoadProjectDataAsync(string json) => Task.CompletedTask;
         public Task UpdateDiagramStateAsync(string actionsJson) => Task.CompletedTask;
