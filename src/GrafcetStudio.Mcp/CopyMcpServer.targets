@@ -1,0 +1,20 @@
+<Project>
+  <!--
+    Copies the GrafcetStudio.Mcp build output into $(OutDir)mcp\ so the app (and the tests) find the MCP server exe
+    next to them. Import after a ProjectReference to GrafcetStudio.Mcp.csproj with ReferenceOutputAssembly="false".
+    Skipped when the exe was built into the same folder (dotnet build -o <dir>).
+  -->
+  <Target Name="CopyGrafcetStudioMcpServer" AfterTargets="Build">
+    <MSBuild Projects="$(MSBuildThisFileDirectory)GrafcetStudio.Mcp.csproj" Targets="GetTargetPath" Properties="Configuration=$(Configuration)">
+      <Output TaskParameter="TargetOutputs" ItemName="_GrafcetStudioMcpTarget" />
+    </MSBuild>
+    <PropertyGroup>
+      <_GrafcetStudioMcpDir>@(_GrafcetStudioMcpTarget->'%(RootDir)%(Directory)')</_GrafcetStudioMcpDir>
+      <_GrafcetStudioMcpOutDir>$([System.IO.Path]::GetFullPath('$(OutDir)'))</_GrafcetStudioMcpOutDir>
+    </PropertyGroup>
+    <ItemGroup Condition="'$(_GrafcetStudioMcpDir)' != '$(_GrafcetStudioMcpOutDir)'">
+      <_GrafcetStudioMcpFiles Include="$(_GrafcetStudioMcpDir)**\*" />
+    </ItemGroup>
+    <Copy SourceFiles="@(_GrafcetStudioMcpFiles)" DestinationFiles="@(_GrafcetStudioMcpFiles->'$(OutDir)mcp\%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="true" />
+  </Target>
+</Project>
