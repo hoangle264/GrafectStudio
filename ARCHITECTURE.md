@@ -15,6 +15,8 @@ src/SimaticML                         dựng XML Siemens (FC, FB, DB, UDT)
 src/GrafcetStudio.TiaBridge.Shared    source + MSBuild dùng chung cho mọi bridge TIA
 src/GrafcetStudio.TiaBridge.V19/.V20  exe .NET 4.8 mỗi version TIA, gọi TIA Openness
 src/GrafcetStudio.TiaBridge.Contracts model dùng chung App ↔ Bridge
+src/GrafcetStudio.Mcp                 exe MCP (stdio) cho AI ngoài, gọi app qua named pipe
+src/GrafcetStudio.Mcp.Contracts       giao thức pipe dùng chung App ↔ exe MCP
 ```
 
 ## Phân chia trách nhiệm
@@ -39,13 +41,14 @@ Template Handlebars nằm ở `templates/`, nạp bởi `TemplateLoader` theo t�
 |---|---|
 | `GENERATE_CODE` | sinh code theo payload |
 | `AI_PERMISSIONS` | đọc / cấp / thu hồi quyền chia sẻ dữ liệu với AI theo project |
+| `MCP_SETTINGS` | đọc trạng thái / bật / tắt MCP server |
 | `SAVE_FILE` / `OPEN_FILE` | lưu/mở project |
 | `EXPORT_CODE` | xuất file hoặc ZIP |
 | `BROWSE_CODEGEN_PATH` | chọn đường dẫn device library / template / output |
 | `READ_TEMPLATE_FILE` | đọc template cho Template Editor |
 | `PUSH_SIEMENS_LAD` | sinh XML và đẩy vào TIA |
 
-**C# → Web** (`ExecuteScriptAsync`): `receiveGeneratedCode`, `receiveError`, `receiveAiGrants`, `loadProjectData`, `updateDiagramState`, `receiveCodegenPath`, `receiveSavedPaths`, `receiveTemplateFile`, `receiveSiemensTiaPushResult`.
+**C# → Web** (`ExecuteScriptAsync`): `receiveGeneratedCode`, `receiveError`, `receiveAiGrants`, `receiveMcpStatus`, `loadProjectData`, `updateDiagramState`, `receiveCodegenPath`, `receiveSavedPaths`, `receiveTemplateFile`, `receiveSiemensTiaPushResult`.
 
 Đổi tên callback hoặc `type` phải sửa cả hai phía.
 
@@ -57,7 +60,7 @@ Client MCP → GrafcetStudio.Mcp.exe (stdio) → named pipe → app → WebView
 ```
 - AI chỉ đề xuất, không tự sửa project. Đọc dữ liệu phải qua thẻ xin quyền theo từng loại dữ liệu.
 - Intent: create-variable, clone-variable, map-io, create-flow, create-structure.
-- Hiện còn: khung Xem trước/Apply/Undo, thẻ xin quyền, nút Review flow (kiểm tra offline). Phần MCP chưa làm (P2–P4).
+- Hiện có: khung Xem trước/Apply/Undo, thẻ xin quyền, nút Review flow (kiểm tra offline), MCP server với tool `get_status` (bật trong khung AI Preview, cấu hình client ở [docs/MCP_SETUP.md](docs/MCP_SETUP.md)). Tool đọc và đề xuất chưa làm (P3–P4).
 
 ## Đẩy vào TIA Portal
 `SiemensTiaPushOrchestrator` sinh XML rồi gọi `ISiemensTiaProjectService`:

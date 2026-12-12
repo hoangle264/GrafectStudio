@@ -1,6 +1,6 @@
 # Kế hoạch: thay AI gọi API (Gemini) bằng MCP
 
-Ngày chốt: 12/12/2026. P1 (dọn dẹp) đang làm trên nhánh `chore/mcp-p1-cleanup`; P2–P4 chưa viết code.
+Ngày chốt: 12/12/2026. P1 (dọn dẹp) xong trên nhánh `chore/mcp-p1-cleanup`. P2 (khung MCP) xong trên nhánh `feat/mcp-p2-skeleton`, hướng dẫn cấu hình ở [MCP_SETUP.md](MCP_SETUP.md). P3–P4 chưa viết code.
 
 ## 1. Mục tiêu
 
@@ -123,6 +123,14 @@ Lưu ý: sau P1, app tạm thời không có AI cho đến khi xong P3.
 - App mở named pipe. Có nút bật/tắt MCP, mặc định tắt.
 - Chỉ có 1 tool `get_status`. Mục tiêu: client kết nối được.
 - Viết hướng dẫn cấu hình cho Claude Desktop và Claude Code.
+
+Đã làm (13/12/2026):
+- `GrafcetStudio.Mcp.Contracts`: tên pipe theo user (`GrafcetStudio.Mcp.v1.<user>`, đổi được bằng `GRAFCETSTUDIO_MCP_PIPE`), mỗi kết nối một request, mỗi message một dòng JSON, và `McpPipeClient`.
+- `GrafcetStudio.Mcp`: exe stdio dùng SDK `ModelContextProtocol` 2.4.1, tool `get_status`. Không kết nối được thì tool trả lỗi, phân biệt "app chưa mở" với "app mở nhưng MCP tắt" (dựa vào process `GrafcetStudio.App`).
+- App: `McpPipeServer` (pipe `CurrentUserOnly`, `FirstPipeInstance` nên chỉ một cửa sổ app giữ pipe), `McpRequestDispatcher` (timeout 30 s cho mỗi request), `McpOrchestrator` (bật/tắt, lưu `McpEnabled` trong `config.json`). Bridge: `MCP_SETTINGS` (get/enable/disable) → `receiveMcpStatus`. Khung AI Preview có dòng MCP với nút Turn on/off và Copy path.
+- Build: exe được chép vào `mcp\` cạnh app (`CopyMcpServer.targets`); `publish-portable.ps1` publish exe self-contained một file vào `mcp\`.
+- Test: dispatcher, pipe, và end-to-end (client của SDK chạy exe thật).
+- Lưu ý cho P3: handler hiện chạy trên thread pool; tool cần WebView phải chuyển về luồng UI (`Dispatcher.InvokeAsync`).
 
 ### P3 – Tool đọc và kiểm tra
 - 9 tool đọc ở mục 3.1, có hỏi quyền.
