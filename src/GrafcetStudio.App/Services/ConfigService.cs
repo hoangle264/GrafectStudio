@@ -11,6 +11,8 @@ public class AppConfig
     public string TemplatePath { get; set; } = string.Empty;
     public string OutputPath { get; set; } = string.Empty;
     public SiemensTiaConfig SiemensTia { get; set; } = new();
+    /// <summary>MCP pipe for external AI clients; off until the user turns it on (docs/DESIGN_MCP.md).</summary>
+    public bool McpEnabled { get; set; }
 }
 
 public class SiemensTiaConfig
@@ -86,6 +88,14 @@ public class ConfigService
             OverwriteMode = string.IsNullOrWhiteSpace(overwriteMode) ? "FailIfExists" : overwriteMode.Trim(),
             TiaVersion = Siemens.SiemensTiaVersions.NormalizeOrDefault(tiaVersion)
         };
+
+        await SaveAsync(config);
+    }
+
+    public async Task SaveMcpEnabledAsync(bool enabled)
+    {
+        var config = await LoadAsync();
+        config.McpEnabled = enabled;
 
         await SaveAsync(config);
     }

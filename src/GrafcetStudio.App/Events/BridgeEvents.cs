@@ -10,6 +10,10 @@ public class AiPermissionsRequestedEvent : PubSubEvent<AiPermissionsPayload>
 {
 }
 
+public class McpSettingsRequestedEvent : PubSubEvent<McpSettingsPayload>
+{
+}
+
 public class SaveFileRequestedEvent : PubSubEvent<string>
 {
 }

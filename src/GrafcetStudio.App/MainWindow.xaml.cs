@@ -164,6 +164,9 @@ public partial class MainWindow : Window
                     _eventAggregator.GetEvent<AiPermissionsRequestedEvent>().Publish(message);
                     break;
                 }
+            case "MCP_SETTINGS":
+                _eventAggregator.GetEvent<McpSettingsRequestedEvent>().Publish(new McpSettingsPayload { Action = GetOptionalString(payload, "action") });
+                break;
             case "SAVE_FILE":
                 {
                     var projectJson = payload.GetProperty("projectJson").GetString() ?? string.Empty;

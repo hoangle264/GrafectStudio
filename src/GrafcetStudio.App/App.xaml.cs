@@ -2,6 +2,7 @@ using GrafcetStudio.App.DeviceLibrary;
 using GrafcetStudio.App.Generators;
 using GrafcetStudio.App.Generators.Siemens;
 using GrafcetStudio.App.Services.Ai;
+using GrafcetStudio.App.Services.Mcp;
 using GrafcetStudio.App.Services.Siemens;
 using GrafcetStudio.App.Services;
 using GrafcetStudio.CodeGen.Template;
@@ -16,6 +17,12 @@ namespace GrafcetStudio.App;
 
 public partial class App : PrismApplication
 {
+    protected override void OnExit(ExitEventArgs e)
+    {
+        Container.Resolve<McpOrchestrator>().StopAsync().Wait(TimeSpan.FromSeconds(2));
+        base.OnExit(e);
+    }
+
     protected override IContainerExtension CreateContainerExtension() => new DryIocContainerExtension();
 
     protected override Window CreateShell() => Container.Resolve<MainWindow>();
@@ -44,12 +51,16 @@ public partial class App : PrismApplication
         containerRegistry.RegisterSingleton<SiemensTiaPushOrchestrator>();
         containerRegistry.RegisterSingleton<AiPermissionStore>();
         containerRegistry.RegisterSingleton<AiPermissionOrchestrator>();
+        containerRegistry.RegisterSingleton<McpOrchestrator>();
 
         Container.Resolve<CodeGenerationOrchestrator>().Init();
         Container.Resolve<FileIOOrchestrator>().Init();
         Container.Resolve<DeviceLibraryOrchestrator>().Init();
         Container.Resolve<SiemensTiaPushOrchestrator>().Init();
         Container.Resolve<AiPermissionOrchestrator>().Init();
+        var mcp = Container.Resolve<McpOrchestrator>();
+        mcp.Init();
+        _ = mcp.StartFromConfigAsync();
     }
 
     private static void RegisterSiemensTiaServices(IContainerRegistry containerRegistry)

@@ -241,7 +241,10 @@ function toggleAiChatPanel(show?: boolean): void {
   if (show === false && aiChatIsFloating()) setAiChatFloating(false);
   panel.classList.toggle('show', show !== false);
   setRightPanelTab(show === false ? 'props' : 'ai');
-  if (show !== false) aiPermissionRefreshGrants();
+  if (show !== false) {
+    aiPermissionRefreshGrants();
+    aiMcpRefresh();
+  }
   if (show !== false && !AI_CHAT_STATE.messages.length) {
     aiChatAddMessage('assistant', 'AI proposals appear here for preview. Nothing changes in the project until you press Apply.');
   }
@@ -909,6 +912,67 @@ function aiPermissionsPost(action: 'get' | 'grant' | 'revoke', extra?: Record<st
   return true;
 }
 
+// ---------- MCP server switch (docs/DESIGN_MCP.md) ----------
+interface AiMcpStatus { enabled: boolean; error?: string; exePath?: string; }
+
+const AI_MCP_STATE: { status: AiMcpStatus | null; busy: boolean } = { status: null, busy: false };
+
+function aiMcpPost(action: 'get' | 'enable' | 'disable'): boolean {
+  const host = (window as Window & { chrome?: { webview?: { postMessage?: (message: unknown) => void } } }).chrome;
+  if (!host || !host.webview || typeof host.webview.postMessage !== 'function') return false;
+  host.webview.postMessage({ type: 'MCP_SETTINGS', payload: { action } });
+  return true;
+}
+
+function aiMcpRefresh(): void {
+  if (!aiMcpPost('get')) aiMcpRender(false);
+}
+
+function aiMcpToggle(): void {
+  if (AI_MCP_STATE.busy) return;
+  const enabled = !!(AI_MCP_STATE.status && AI_MCP_STATE.status.enabled);
+  if (!aiMcpPost(enabled ? 'disable' : 'enable')) return;
+  AI_MCP_STATE.busy = true;
+  aiMcpRender(true);
+}
+
+function aiMcpCopyPath(): void {
+  const path = AI_MCP_STATE.status && AI_MCP_STATE.status.exePath;
+  if (!path) return;
+  navigator.clipboard.writeText(path).then(function() { toast('MCP server path copied'); });
+}
+
+function receiveMcpStatus(status: AiMcpStatus): void {
+  AI_MCP_STATE.status = status;
+  AI_MCP_STATE.busy = false;
+  aiMcpRender(true);
+}
+
+function aiMcpRender(inHost: boolean): void {
+  const line = document.getElementById('ai-mcp-status');
+  const toggle = document.getElementById('ai-mcp-toggle') as HTMLButtonElement | null;
+  const copy = document.getElementById('ai-mcp-copy') as HTMLButtonElement | null;
+  const status = AI_MCP_STATE.status;
+  const enabled = !!(status && status.enabled);
+  if (line) {
+    let text = !inHost ? 'MCP: only available in the desktop app.'
+      : !status ? 'MCP: checking...'
+      : enabled ? 'MCP: On. AI clients can connect.'
+      : 'MCP: Off.';
+    if (status && status.error) text += ' ' + status.error;
+    line.textContent = text;
+    line.classList.toggle('warn', !!(status && status.error));
+  }
+  if (toggle) {
+    toggle.textContent = enabled ? 'Turn off' : 'Turn on';
+    toggle.disabled = !inHost || !status || AI_MCP_STATE.busy;
+  }
+  if (copy) {
+    copy.disabled = !(status && status.exePath);
+    copy.title = status && status.exePath ? status.exePath : 'MCP server exe not found next to the app';
+  }
+}
+
 (window as unknown as { setRightPanelTab: typeof setRightPanelTab }).setRightPanelTab = setRightPanelTab;
 (window as unknown as { toggleAiChatPanel: typeof toggleAiChatPanel }).toggleAiChatPanel = toggleAiChatPanel;
 (window as unknown as { aiChatReviewActiveFlow: typeof aiChatReviewActiveFlow }).aiChatReviewActiveFlow = aiChatReviewActiveFlow;
@@ -923,3 +987,6 @@ function aiPermissionsPost(action: 'get' | 'grant' | 'revoke', extra?: Record<st
 (window as unknown as { aiPermissionRevoke: typeof aiPermissionRevoke }).aiPermissionRevoke = aiPermissionRevoke;
 (window as unknown as { aiPermissionRefreshGrants: typeof aiPermissionRefreshGrants }).aiPermissionRefreshGrants = aiPermissionRefreshGrants;
 (window as unknown as { receiveAiGrants: typeof receiveAiGrants }).receiveAiGrants = receiveAiGrants;
+(window as unknown as { aiMcpToggle: typeof aiMcpToggle }).aiMcpToggle = aiMcpToggle;
+(window as unknown as { aiMcpCopyPath: typeof aiMcpCopyPath }).aiMcpCopyPath = aiMcpCopyPath;
+(window as unknown as { receiveMcpStatus: typeof receiveMcpStatus }).receiveMcpStatus = receiveMcpStatus;

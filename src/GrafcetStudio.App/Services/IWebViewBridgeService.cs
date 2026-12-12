@@ -8,6 +8,7 @@ public interface IWebViewBridgeService
     void Init(Microsoft.Web.WebView2.Wpf.WebView2 webView);
     Task SendGeneratedCodeAsync(CodegenOutput output);
     Task SendAiGrantsAsync(string projectId, IReadOnlyList<string> scopes, string? error = null);
+    Task SendMcpStatusAsync(object status);
     Task SendErrorAsync(string source, string message);
     Task LoadProjectDataAsync(string json);
     Task UpdateDiagramStateAsync(string actionsJson);

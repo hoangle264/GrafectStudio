@@ -20,6 +20,12 @@ public class AiPermissionsPayload
     public string Scopes { get; set; } = string.Empty;
 }
 
+public class McpSettingsPayload
+{
+    /// <summary>"get", "enable" or "disable".</summary>
+    public string Action { get; set; } = string.Empty;
+}
+
 public class ExportCodePayload
 {
     public List<CodegenFile> Files { get; set; } = new();

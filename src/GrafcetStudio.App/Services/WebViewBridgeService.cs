@@ -27,6 +27,11 @@ public class WebViewBridgeService : IWebViewBridgeService
         await ExecuteAsync($"receiveAiGrants({payload});");
     }
 
+    public async Task SendMcpStatusAsync(object status)
+    {
+        await ExecuteAsync($"receiveMcpStatus({JsonSerializer.Serialize(status)});");
+    }
+
     public async Task SendErrorAsync(string source, string message)
     {
         var payload = JsonSerializer.Serialize(new { source, message });

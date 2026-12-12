@@ -15,6 +15,9 @@
   <ItemGroup>
     <ProjectReference Include="..\SimaticML\SimaticML.csproj" />
     <ProjectReference Include="..\GrafcetStudio.TiaBridge.Contracts\GrafcetStudio.TiaBridge.Contracts.csproj" />
+    <ProjectReference Include="..\GrafcetStudio.Mcp.Contracts\GrafcetStudio.Mcp.Contracts.csproj" />
+    <!-- Built first and copied to mcp\ (CopyMcpServer.targets); not referenced as an assembly. -->
+    <ProjectReference Include="..\GrafcetStudio.Mcp\GrafcetStudio.Mcp.csproj" ReferenceOutputAssembly="false" Private="false" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.3240.44" />
@@ -36,4 +39,5 @@
       <Link>templates\%(RecursiveDir)%(Filename)%(Extension)</Link>
     </Content>
   </ItemGroup>
+  <Import Project="..\GrafcetStudio.Mcp\CopyMcpServer.targets" />
 </Project>

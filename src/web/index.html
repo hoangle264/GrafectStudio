@@ -409,6 +409,13 @@
                     </div>
                     <div class="ai-settings" id="ai-settings">
                         <div class="ai-settings-grants-row">
+                            <span id="ai-mcp-status">MCP: checking...</span>
+                            <span class="ai-mcp-actions">
+                                <button class="btn" id="ai-mcp-copy" onclick="aiMcpCopyPath()" title="Copy the MCP server path for your AI client's config (docs/MCP_SETUP.md)">Copy path</button>
+                                <button class="btn" id="ai-mcp-toggle" onclick="aiMcpToggle()">Turn on</button>
+                            </span>
+                        </div>
+                        <div class="ai-settings-grants-row">
                             <span id="ai-settings-grants">No data shared with AI yet. You will be asked first.</span>
                             <button class="btn" onclick="aiPermissionRevoke()">Revoke</button>
                         </div>

@@ -915,6 +915,9 @@ textarea.prop-input{resize:vertical;min-height:70px;height:auto;padding:6px 8px;
 .ai-proposal-actions .btn[disabled]{opacity:.45;cursor:not-allowed;filter:grayscale(.4);}
 .ai-settings{border-bottom:1px solid var(--border);padding:6px 8px;background:var(--s2);font-size:var(--fs-xs);}
 .ai-settings-grants-row{display:flex;align-items:center;gap:6px;justify-content:space-between;color:var(--text2);}
+.ai-settings-grants-row + .ai-settings-grants-row{margin-top:4px;}
+.ai-mcp-actions{display:flex;gap:6px;}
+#ai-mcp-status.warn{color:var(--amber);}
 .ai-preview-grid{width:100%;margin-top:6px;}
 .ai-preview-grid th{text-align:left;color:var(--text2);font-weight:600;}
 .ai-edit-form{display:flex;flex-direction:column;gap:6px;margin-top:8px;}

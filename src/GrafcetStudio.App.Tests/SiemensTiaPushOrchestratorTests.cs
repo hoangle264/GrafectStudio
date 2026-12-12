@@ -209,6 +209,7 @@ public class SiemensTiaPushOrchestratorTests
         public void Init(WebView2 webView) { }
         public Task SendGeneratedCodeAsync(CodegenOutput output) => Task.CompletedTask;
         public Task SendAiGrantsAsync(string projectId, IReadOnlyList<string> scopes, string? error = null) => Task.CompletedTask;
+        public Task SendMcpStatusAsync(object status) => Task.CompletedTask;
         public Task SendErrorAsync(string source, string message) => Task.CompletedTask;
         public Task LoadProjectDataAsync(string json) => Task.CompletedTask;
         public Task UpdateDiagramStateAsync(string actionsJson) => Task.CompletedTask;
