@@ -100,7 +100,7 @@ function showGenerateCodeModal(): void {
           </div>
           <div id="asset-paths-body" class="cg-advanced-body">
             <div class="cg-paths-grid">
-              <label>Device Library</label><input id="cg-device-library-path" class="cg-input" value="config/Devices.json" oninput="cgUpdateAssetPathStatus(); cgUpdatePreview()"><button class="btn" onclick="cgBrowseCodegenPath('deviceLibrary')">Browse...</button>
+              <label>Device Library</label><input id="cg-device-library-path" class="cg-input" value="config/Devices.json" oninput="cgUpdateAssetPathStatus(); cgUpdatePreview()"><span class="cg-path-btns"><button class="btn" onclick="cgBrowseCodegenPath('deviceLibrary')">Browse...</button><button class="btn" onclick="dlOpenFromGenerate()" title="Add and edit device types in this device library">Edit…</button></span>
               <label>Template Root</label><input id="cg-template-root-path" class="cg-input" value="templates" oninput="cgUpdateAssetPathStatus(); cgUpdatePreview()" onchange="cgSetTemplateRoot(this.value)"><button class="btn" onclick="cgBrowseCodegenPath('templateRoot')">Browse...</button>
               <label>Output Folder</label><input id="cg-output-root-path" class="cg-input" value="" oninput="cgUpdateAssetPathStatus(); cgUpdatePreview()"><button class="btn" onclick="cgBrowseCodegenPath('outputRoot')">Browse...</button>
             </div>
