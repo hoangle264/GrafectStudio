@@ -19,14 +19,17 @@ Exe nằm ở:
 - Bản portable: `<thư mục app>\mcp\GrafcetStudio.Mcp.exe`
 - Bản build từ mã nguồn: `src\GrafcetStudio.App\bin\Debug\net8.0-windows\mcp\GrafcetStudio.Mcp.exe` (cần .NET 8 runtime)
 
-Các ví dụ dưới đây dùng `C:\GrafcetStudio\mcp\GrafcetStudio.Mcp.exe`; thay bằng đường dẫn vừa copy.
+Các ví dụ dưới đây dùng `C:\GrafcetStudio\mcp\GrafcetStudio.Mcp.exe`. Đây chỉ là ví dụ: phải thay bằng đường dẫn vừa copy, nếu không client sẽ không chạy được exe.
+
+Không cần tự chạy exe trong terminal. Chạy tay thì exe chỉ đứng chờ dữ liệu; client MCP sẽ tự khởi động nó.
 
 ## 2. Cấu hình client
 
 ### Claude Desktop
 
-1. Mở **Settings → Developer → Edit Config**. Lệnh này mở file `claude_desktop_config.json` (thường là `%APPDATA%\Claude\claude_desktop_config.json`).
-2. Thêm `grafcetstudio` vào `mcpServers`. Trong JSON phải viết `\\` thay cho `\`:
+1. Mở **Settings → Developer → Edit Config** để biết file `claude_desktop_config.json` nằm ở đâu. Bản cài thường là `%APPDATA%\Claude\claude_desktop_config.json`; bản cài từ Microsoft Store là `%LOCALAPPDATA%\Claude-Data\claude_<mã>\claude_desktop_config.json`.
+2. Thoát hẳn Claude Desktop **trước khi sửa file**: chuột phải biểu tượng Claude ở khay hệ thống → **Quit**. Đóng cửa sổ thôi thì app vẫn chạy ngầm, và có thể ghi đè file khi thoát, làm mất phần vừa thêm.
+3. Thêm `grafcetstudio` vào `mcpServers`, giữ nguyên các server và phần `preferences` đã có. Trong JSON phải viết `\\` thay cho `\`:
 
 ```json
 {
@@ -38,7 +41,7 @@ Các ví dụ dưới đây dùng `C:\GrafcetStudio\mcp\GrafcetStudio.Mcp.exe`; 
 }
 ```
 
-3. Thoát hẳn Claude Desktop (cả biểu tượng ở khay hệ thống) rồi mở lại.
+4. Lưu file rồi mở lại Claude Desktop. Trong **Settings → Developer**, `grafcetstudio` phải hiện trạng thái running.
 
 ### Claude Code
 
