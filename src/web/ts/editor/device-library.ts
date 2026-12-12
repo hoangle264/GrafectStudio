@@ -415,6 +415,122 @@ namespace GrafcetStudioDeviceLibrary {
       .map(type => type.name);
   }
 
+  // ---- Suggestions from signal names (Add from Struct Data) ---------------------------------------------
+
+  /** A leaf signal of a Struct Data with its PLC data type ("Bool", "Int", ...). */
+  export interface SignalInfo { path: string; dataType: string; }
+
+  export interface Suggestion { commands: Command[]; errorSignal: string; errorIdSignal: string; }
+
+  // First path segment of command outputs and of feedback inputs ("Cmd.CtrlWork", "Status.InCoilA").
+  const COMMAND_GROUPS = ['cmd', 'command', 'ctrl', 'control', 'out', 'output'];
+  const STATUS_GROUPS = ['status', 'sts', 'stat', 'state', 'in', 'input', 'fb', 'feedback'];
+  const ERROR_NAMES = ['error', 'err', 'fault', 'alarm'];
+  const ERROR_ID_NAMES = ['errorid', 'errid', 'errorcode', 'errcode', 'faultcode', 'alarmid', 'alarmcode'];
+  // A bool command that starts the move of a value command (Servo: Cmd.Point := 5, then Cmd.Start).
+  const START_NAMES = ['start', 'exec', 'execute', 'go', 'trigger', 'req', 'request'];
+  // Word prefixes that say what a signal is, not what it is about ("CtrlWork" is about "Work").
+  const ROLE_PREFIX = /^(Interlock|ILock|Control|Ctrl|Command|Cmd|Status|Sts|Is|In|Do|Req)(?=[A-Z0-9_])/;
+  const INTERLOCK_NAME = /ilock|interlock/i;
+
+  const leafOf = (path: string): string => path.split('.').pop() || path;
+  const groupOf = (path: string): string => (path.indexOf('.') > 0 ? path.split('.')[0].toLowerCase() : '');
+  const isBool = (dataType: string): boolean => ['', 'bool', 'bit'].indexOf(lower(dataType)) >= 0;
+  /** What the signal is about, lower case: "CtrlWork" → "work", "ILockHome" → "home", "Homed" → "homed". */
+  const coreOf = (path: string): string => (leafOf(path).replace(ROLE_PREFIX, '') || leafOf(path)).toLowerCase();
+  const sameTopic = (a: string, b: string): boolean => a.length >= 3 && b.length >= 3 && (a.indexOf(b) === 0 || b.indexOf(a) === 0);
+
+  /** Device library data type of a PLC data type: DINT for 32-bit integers, REAL for floats, else INT. */
+  export function libraryDataType(dataType: string): string {
+    const t = lower(dataType);
+    if (t === 'dint' || t === 'udint' || t === 'dword') return 'DINT';
+    if (t === 'real' || t === 'lreal') return 'REAL';
+    return DEFAULT_DATA_TYPE;
+  }
+
+  /**
+   * Pairs each owner with one candidate: first by topic ("Home" with "ILockHome" / "Homed"), then the rest
+   * in order, but only when as many owners as candidates are left (Cylinder: CtrlWork / CtrlHome with
+   * ILockA / ILockB). Anything else stays empty for the user to pick.
+   */
+  function pair(owners: string[], candidates: string[]): Map<string, string> {
+    const result = new Map<string, string>();
+    const free = candidates.slice();
+    owners.forEach(owner => {
+      const hit = free.find(candidate => sameTopic(coreOf(owner), coreOf(candidate)));
+      if (hit) { result.set(owner, hit); free.splice(free.indexOf(hit), 1); }
+    });
+    const left = owners.filter(owner => !result.has(owner));
+    if (left.length === free.length) left.forEach((owner, i) => result.set(owner, free[i]));
+    return result;
+  }
+
+  /**
+   * Commands a Struct Data probably has, read from its signal names: a bool under Cmd/Ctrl/... is a bit
+   * command named by its path (as step actions name it, e.g. "Cmd.CtrlWork"); a number under Cmd is a value
+   * command; interlocks (ILock...) and feedback bools under Status/Sts/... are paired with the commands;
+   * Error / ErrorID become the error signals. Only a suggestion: the user checks it before saving.
+   */
+  export function suggest(signals: SignalInfo[]): Suggestion {
+    const used = new Set<string>();
+    const pick = (test: (signal: SignalInfo) => boolean): string => {
+      const hit = signals.find(signal => !used.has(signal.path) && test(signal));
+      if (hit) used.add(hit.path);
+      return hit ? hit.path : '';
+    };
+    const errorSignal = pick(signal => isBool(signal.dataType) && ERROR_NAMES.indexOf(leafOf(signal.path).toLowerCase()) >= 0);
+    const errorIdSignal = pick(signal => !isBool(signal.dataType) && ERROR_ID_NAMES.indexOf(leafOf(signal.path).toLowerCase()) >= 0);
+
+    const rest = signals.filter(signal => !used.has(signal.path));
+    const interlocks = rest.filter(signal => isBool(signal.dataType) && INTERLOCK_NAME.test(leafOf(signal.path))).map(signal => signal.path);
+    const commandSide = rest.filter(signal => COMMAND_GROUPS.indexOf(groupOf(signal.path)) >= 0 && interlocks.indexOf(signal.path) < 0);
+    const values = commandSide.filter(signal => !isBool(signal.dataType));
+    let drives = commandSide.filter(signal => isBool(signal.dataType)).map(signal => signal.path);
+    const completes = rest.filter(signal => isBool(signal.dataType) && STATUS_GROUPS.indexOf(groupOf(signal.path)) >= 0
+      && interlocks.indexOf(signal.path) < 0).map(signal => signal.path);
+
+    const start = values.length === 1 ? drives.find(drive => START_NAMES.indexOf(coreOf(drive)) >= 0) || '' : '';
+    if (start) drives = drives.filter(drive => drive !== start);
+
+    const owners = drives.concat(values.map(signal => signal.path));
+    const interlockOf = pair(drives, interlocks);
+    const completeOf = pair(owners, completes);
+    const commands = owners.map(owner => {
+      const command = newCommand(owner);
+      const value = values.find(signal => signal.path === owner);
+      if (value) {
+        command.kind = Kind.Value;
+        command.valueSignal = owner;
+        command.dataType = libraryDataType(value.dataType);
+        command.driveSignal = start;
+      } else {
+        command.driveSignal = owner;
+        command.interlock.signal = interlockOf.get(owner) || '';
+      }
+      command.complete.sensor = completeOf.get(owner) || '';
+      return command;
+    });
+    return { commands, errorSignal, errorIdSignal };
+  }
+
+  /** Leaf signals of the project's Struct Data with that name (names ignore case), app-only left out. */
+  export function signalInfo(projectDevices: ProjectDeviceType[], name: string): SignalInfo[] {
+    const list = projectDevices || [];
+    const type = list.find(item => !!item && lower(item.name) === lower(name));
+    return GrafcetStudioStructNesting.flattenSignals(list, type)
+      .filter(signal => !signal.appOnly && !!signal.path)
+      .map(signal => ({ path: signal.path, dataType: String(signal.dataType || '') }));
+  }
+
+  /** A copy of a device for Clone: no deviceId yet, and labels made from the old names are cleared. */
+  export function cloneDevice(device: Device): Device {
+    const copy: Device = JSON.parse(JSON.stringify(device));
+    copy.commands.forEach(command => clearGeneratedLabels(command, device, command.name));
+    copy.deviceId = '';
+    copy.name = '';
+    return copy;
+  }
+
   /** Of the given Struct Data names, those no device of the library uses yet. */
   export function freeStructs(devices: Device[], names: string[]): string[] {
     const used = new Set(devices.map(device => lower(device.deviceId)));

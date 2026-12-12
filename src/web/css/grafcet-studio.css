@@ -1610,4 +1610,14 @@ button.fr-finding:hover{border-color:var(--text3);}
 .dl-table-codes{min-width:0;max-width:780px;}
 .dl-modal .dl-inp.dl-text{font-family:var(--font-ui);}
 .dl-json-note{margin:0 0 8px;}
+.dl-modal{position:relative;}
+.dl-form-bg{position:absolute;inset:0;background:rgba(0,0,0,.45);display:flex;align-items:flex-start;justify-content:center;padding-top:90px;z-index:5;}
+.dl-form{width:460px;background:var(--s2);border:1px solid var(--border2);border-radius:var(--radius-lg);box-shadow:var(--shadow-md);padding:16px 18px;display:flex;flex-direction:column;gap:12px;}
+.dl-form-title{font-size:var(--fs-md);font-weight:600;color:var(--text);}
+.dl-field-wide{width:auto;}
+.dl-check{display:flex;gap:8px;align-items:flex-start;font-size:var(--fs-sm);color:var(--text);line-height:1.4;}
+.dl-modal .dl-check input{width:auto;margin-top:2px;padding:0;}
+.dl-form-actions{display:flex;gap:8px;justify-content:flex-end;}
+.dl-flash{animation:dl-flash 1.4s ease-out;}
+@keyframes dl-flash{0%,40%{box-shadow:0 0 0 3px var(--amber);}100%{box-shadow:0 0 0 0 transparent;}}
 .dl-json{margin:0;padding:12px;background:var(--bg);border:1px solid var(--border);border-radius:var(--radius-sm);font:var(--fs-sm)/1.5 var(--font-mono);color:var(--text);white-space:pre;overflow:auto;}

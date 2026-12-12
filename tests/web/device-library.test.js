@@ -155,3 +155,32 @@ run('row and tab levels', () => {
   const issues = D.validate(devices, structs);
   return [D.rowLevel(issues, 0, 0, 'errorCodeId'), D.rowLevel(issues, 0, 0, 'errorCode') || '-', D.tabLevel(issues, 0, false), D.tabLevel(issues, 0, true)].join(',');
 }, 'OK error,-,error,error');
+
+// ---- Phase 4: suggestions from signal names, clone ----
+const sig = (path, dataType) => ({ path, dataType: dataType || 'Bool' });
+const brief = s => s.commands.map(c => `${c.name}[${c.kind}] d=${c.driveSignal} il=${c.interlock.signal} done=${c.complete.sensor}` +
+  (c.kind === 'value' ? ` v=${c.valueSignal}:${c.dataType}` : '')).join(' ; ') + ` | err=${s.errorSignal}/${s.errorIdSignal}`;
+run('suggest: cylinder pairs in order', () => brief(D.suggest([
+  sig('Cmd.CtrlWork'), sig('Cmd.CtrlHome'), sig('Cmd.ILockA'), sig('Cmd.ILockB'),
+  sig('Status.InCoilA'), sig('Status.InCoilB'), sig('Status.Error'), sig('Status.ErrorID', 'Int')])),
+  'OK Cmd.CtrlWork[bit] d=Cmd.CtrlWork il=Cmd.ILockA done=Status.InCoilA ; Cmd.CtrlHome[bit] d=Cmd.CtrlHome il=Cmd.ILockB done=Status.InCoilB | err=Status.Error/Status.ErrorID');
+run('suggest: pairs by topic, leaves the rest empty', () => brief(D.suggest([
+  sig('Cmd.Home'), sig('Cmd.ILockHome'), sig('Cmd.PointNo', 'Int'), sig('Cmd.MoveAbs'), sig('Status.Homed'), sig('Status.INP')])),
+  'OK Cmd.Home[bit] d=Cmd.Home il=Cmd.ILockHome done=Status.Homed ; Cmd.MoveAbs[bit] d=Cmd.MoveAbs il= done= ; Cmd.PointNo[value] d= il= done= v=Cmd.PointNo:INT | err=/');
+run('suggest: value command takes the Start bit as its drive', () => brief(D.suggest([
+  sig('Cmd.Point', 'DInt'), sig('Cmd.Start'), sig('Cmd.ServoOn'), sig('Sts.InPos')])),
+  'OK Cmd.ServoOn[bit] d=Cmd.ServoOn il= done= ; Cmd.Point[value] d=Cmd.Start il= done= v=Cmd.Point:DINT | err=/');
+run('suggested commands pass the rules', () => {
+  const s = D.suggest(structs.Cylinder.map(p => sig(p, p === 'Status.ErrorID' ? 'Int' : 'Bool')));
+  return D.validate([Object.assign(D.newDevice('Cylinder'), { commands: s.commands, errorSignal: s.errorSignal, errorIdSignal: s.errorIdSignal })], structs).length;
+}, 'OK 0');
+run('signalInfo: nested leaves with types', () => JSON.stringify(D.signalInfo([
+  { id: 't1', name: 'Cyl', signals: [{ id: 's1', name: 'Cmd', dataType: 'CylCmd' }, { id: 's2', name: 'Note', dataType: 'String', appOnly: true }] },
+  { id: 't2', name: 'CylCmd', signals: [{ id: 'a', name: 'CtrlWork', dataType: 'Bool' }] }], 'cyl')), 'OK [{"path":"Cmd.CtrlWork","dataType":"Bool"}]');
+run('clone: no deviceId, generated labels cleared, hand labels kept, deep copy', () => {
+  const device = D.fromFile(sample())[0];
+  device.commands[1].actionLabel = 'Mine';
+  const copy = D.cloneDevice(device);
+  copy.commands[0].driveSignal = 'X';
+  return [copy.deviceId || '-', copy.commands[0].actionLabel || '-', copy.commands[1].actionLabel, device.commands[0].driveSignal, copy.codes.length].join(',');
+}, 'OK -,-,Mine,Cmd.CtrlWork,3');

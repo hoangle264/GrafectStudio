@@ -67,9 +67,29 @@ interface DlState {
   unknownAcked: boolean;
   /** Issues the host sent with a refused save; cleared by the next edit. */
   hostIssues: DlIssue[];
+  /** The "Add device type" form, while it is open. */
+  addForm: { struct: string; suggest: boolean } | null;
 }
 
 let dlState: DlState | null = null;
+/** Issues as listed in the footer, for "goto". */
+let dlShownIssues: DlIssue[] = [];
+/** data-key of the cell to focus (and flash) after the next render. */
+let dlPendingFocus: string | null = null;
+
+// data-key of the cells an issue can point at; dlCommandsHtml / dlErrorsHtml / dlEditorHtml use the same.
+const DL_DEVICE_ID_KEY = 'device-id';
+const DL_ERROR_SIGNAL_KEY = 'error-signal';
+const DL_ERROR_ID_SIGNAL_KEY = 'error-id-signal';
+const DL_COMMAND_KEY_SUFFIX: Record<string, string> = {
+  [GrafcetStudioDeviceLibrary.Field.Command]: 'name',
+  [GrafcetStudioDeviceLibrary.Field.DriveSignal]: 'drive',
+  [GrafcetStudioDeviceLibrary.Field.Interlock]: 'il',
+  [GrafcetStudioDeviceLibrary.Field.Complete]: 'done',
+  [GrafcetStudioDeviceLibrary.Field.ValueSignal]: 'value'
+};
+const dlCommandKey = (commandIndex: number, field: string): string => `c${commandIndex}-${DL_COMMAND_KEY_SUFFIX[field] || field}`;
+const dlCodeKey = (row: number, field: string): string => `e${row}-${field === GrafcetStudioDeviceLibrary.Field.ErrorCode ? 'code' : field === GrafcetStudioDeviceLibrary.Field.ErrorCodeId ? 'id' : 'msg'}`;
 
 /** "Edit…" in the Generate dialog: opens the library named in the Device Library box. */
 function dlOpenFromGenerate(): void {
@@ -86,7 +106,7 @@ async function dlOpen(path: string): Promise<void> {
   dlState = {
     requestId: '', path, loading: true, loadError: '', exists: false, hash: '',
     devices: [], selected: 0, tab: DlTab.Commands, dirty: false, saving: false, savedNote: '', error: '',
-    unknownKeys: [], unknownAcked: false, hostIssues: []
+    unknownKeys: [], unknownAcked: false, hostIssues: [], addForm: null
   };
   dlLoad();
 }
@@ -181,13 +201,77 @@ function dlChanged(): void {
   dlRender();
 }
 
-function dlAddDevice(): void {
+/** Opens the "Add device type" form on the first Struct Data that has no entry yet. */
+function dlOpenAddForm(): void {
   const state = dlState;
   if (!state) return;
   const free = DL.freeStructs(state.devices, dlDeviceStructNames());
-  state.devices.push(DL.newDevice(free[0] || ''));
+  state.addForm = { struct: free[0] || '', suggest: true };
+  dlRender();
+}
+
+/** Signals of the project's Struct Data with that name, for suggestions. */
+function dlSuggestion(struct: string): GrafcetStudioDeviceLibrary.Suggestion | null {
+  return struct ? DL.suggest(DL.signalInfo((project && project.devices) || [], struct)) : null;
+}
+
+function dlAddDevice(): void {
+  const state = dlState;
+  const form = state && state.addForm;
+  if (!state || !form) return;
+  const device = DL.newDevice(form.struct);
+  const suggestion = form.suggest ? dlSuggestion(form.struct) : null;
+  if (suggestion) {
+    device.commands = suggestion.commands;
+    device.errorSignal = suggestion.errorSignal;
+    device.errorIdSignal = suggestion.errorIdSignal;
+  }
+  state.devices.push(device);
   state.selected = state.devices.length - 1;
+  state.tab = DlTab.Commands;
+  state.addForm = null;
+  if (!form.struct) dlPendingFocus = DL_DEVICE_ID_KEY;
   dlChanged();
+}
+
+/** Copies the selected device type; the copy has no deviceId yet, so it is picked first. */
+function dlCloneDevice(): void {
+  const state = dlState;
+  const device = dlCurrent();
+  if (!state || !device) return;
+  state.devices.splice(state.selected + 1, 0, DL.cloneDevice(device));
+  state.selected += 1;
+  state.tab = DlTab.Commands;
+  dlPendingFocus = DL_DEVICE_ID_KEY;
+  dlChanged();
+}
+
+/** Issue → the tab and cell it is about: selects the device, shows the tab, focuses the cell. */
+function dlGoto(issue: DlIssue): void {
+  const state = dlState;
+  if (!state || !state.devices[issue.deviceIndex]) return;
+  const device = state.devices[issue.deviceIndex];
+  state.selected = issue.deviceIndex;
+  const field = issue.field || '';
+  let commandIndex = issue.commandIndex === undefined || issue.commandIndex === null ? -1 : issue.commandIndex;
+  if (commandIndex < 0 && issue.command !== undefined && issue.command !== null) {
+    const name = String(issue.command).trim().toLowerCase();
+    commandIndex = device.commands.findIndex(command => command.name.trim().toLowerCase() === name);
+  }
+  if (field === DL.Field.DeviceId) dlPendingFocus = DL_DEVICE_ID_KEY;
+  else if (field === DL.Field.ErrorSignal || field === DL.Field.ErrorIdSignal) {
+    state.tab = DlTab.Errors;
+    dlPendingFocus = field === DL.Field.ErrorSignal ? DL_ERROR_SIGNAL_KEY : DL_ERROR_ID_SIGNAL_KEY;
+  } else if (field === DL.Field.ErrorCodeId || field === DL.Field.ErrorCode) {
+    state.tab = DlTab.Errors;
+    dlPendingFocus = issue.row === undefined || issue.row === null ? null : dlCodeKey(issue.row, field);
+  } else if (commandIndex >= 0) {
+    state.tab = DlTab.Commands;
+    dlPendingFocus = field ? dlCommandKey(commandIndex, field) : dlCommandKey(commandIndex, DL.Field.Command);
+  } else {
+    state.tab = DlTab.Commands;
+  }
+  dlRender();
 }
 
 async function dlDeleteDevice(): Promise<void> {
@@ -319,6 +403,7 @@ function dlDeviceListHtml(state: DlState, issues: DlIssue[]): string {
       ${rows || '<div class="dl-muted">No device types yet.</div>'}
       <div class="dl-side-actions">
         <button class="btn" data-action="add-device" title="New device type, from a Struct Data that has no entry yet">+ Add</button>
+        <button class="btn" data-action="clone-device" ${state.devices.length ? '' : 'disabled'} title="Copy the selected device type, then pick its Struct Data">Clone</button>
         <button class="btn r" data-action="delete-device" ${state.devices.length ? '' : 'disabled'}>Delete</button>
       </div>
       ${free.length ? `<p class="dl-muted">Struct Data without an entry: ${esc(free.join(', '))}.</p>` : ''}
@@ -334,16 +419,16 @@ function dlCommandsHtml(device: DlDevice, deviceIndex: number, issues: DlIssue[]
     const types = DL.DATA_TYPES.indexOf(dataType) >= 0 ? DL.DATA_TYPES : [dataType].concat(DL.DATA_TYPES);
     const state = command.interlock.requiredState.trim().toUpperCase() === DL.OFF_STATE ? DL.OFF_STATE : DL.DEFAULT_REQUIRED_STATE;
     return `<tr>
-        <td><input class="dl-inp${dlLevelClass(level(DL.Field.Command))}" data-key="c${ci}-name" ${data(DL.Field.Command)} value="${dlAttr(command.name)}" aria-label="Command name"></td>
+        <td><input class="dl-inp${dlLevelClass(level(DL.Field.Command))}" data-key="${dlCommandKey(ci, DL.Field.Command)}" ${data(DL.Field.Command)} value="${dlAttr(command.name)}" aria-label="Command name"></td>
         <td><select class="dl-sel" data-key="c${ci}-kind" ${data(DL_KIND_FIELD)} aria-label="Kind"
           title="Bit: a step action drives the Drive signal. Value: 'Dev.Cmd := value' writes the Value signal.">
           <option value="${DL.Kind.Bit}"${isValue ? '' : ' selected'}>Bit</option><option value="${DL.Kind.Value}"${isValue ? ' selected' : ''}>Value</option></select></td>
-        <td>${dlSignalCell(signals, command.driveSignal, `c${ci}-drive`, data(DL.Field.DriveSignal), level(DL.Field.DriveSignal), 'Drive signal')}</td>
-        <td>${dlSignalCell(signals, command.interlock.signal, `c${ci}-il`, data(DL.Field.Interlock), level(DL.Field.Interlock), 'Interlock signal')}</td>
+        <td>${dlSignalCell(signals, command.driveSignal, dlCommandKey(ci, DL.Field.DriveSignal), data(DL.Field.DriveSignal), level(DL.Field.DriveSignal), 'Drive signal')}</td>
+        <td>${dlSignalCell(signals, command.interlock.signal, dlCommandKey(ci, DL.Field.Interlock), data(DL.Field.Interlock), level(DL.Field.Interlock), 'Interlock signal')}</td>
         <td><button class="dl-state${state === DL.OFF_STATE ? ' off' : ''}" data-action="toggle-state" data-cmd="${ci}"
           title="Interlock required state" ${command.interlock.signal.trim() ? '' : 'disabled'}>${state}</button></td>
-        <td>${dlSignalCell(signals, command.complete.sensor, `c${ci}-done`, data(DL.Field.Complete), level(DL.Field.Complete), 'Complete signal')}</td>
-        <td>${isValue ? dlSignalCell(signals, command.valueSignal, `c${ci}-value`, data(DL.Field.ValueSignal), level(DL.Field.ValueSignal), 'Value signal') : '<span class="dl-none">—</span>'}</td>
+        <td>${dlSignalCell(signals, command.complete.sensor, dlCommandKey(ci, DL.Field.Complete), data(DL.Field.Complete), level(DL.Field.Complete), 'Complete signal')}</td>
+        <td>${isValue ? dlSignalCell(signals, command.valueSignal, dlCommandKey(ci, DL.Field.ValueSignal), data(DL.Field.ValueSignal), level(DL.Field.ValueSignal), 'Value signal') : '<span class="dl-none">—</span>'}</td>
         <td>${isValue ? `<select class="dl-sel" data-key="c${ci}-type" ${data(DL_DATA_TYPE_FIELD)} aria-label="Data type">${types.map(type =>
           `<option value="${dlAttr(type)}"${type === dataType ? ' selected' : ''}>${esc(type)}</option>`).join('')}</select>` : '<span class="dl-none">—</span>'}</td>
         <td><button class="btn dl-icon" data-action="delete-command" data-cmd="${ci}" title="Delete command" aria-label="Delete command">✕</button></td>
@@ -372,18 +457,18 @@ function dlErrorsHtml(device: DlDevice, deviceIndex: number, issues: DlIssue[], 
     const level = (field: string): string => DL.rowLevel(issues, deviceIndex, row, field);
     const data = (field: string): string => `data-code-row="${row}" data-field="${field}"`;
     return `<tr>
-        <td><input class="dl-inp${dlLevelClass(level(DL.Field.ErrorCodeId))}" data-key="e${row}-id" ${data(DL.Field.ErrorCodeId)} value="${dlAttr(code.id)}" placeholder="e.g. ExtendNG" aria-label="Error id"></td>
-        <td><input class="dl-inp${dlLevelClass(level(DL.Field.ErrorCode))}" data-key="e${row}-code" ${data(DL.Field.ErrorCode)} value="${dlAttr(code.code)}" inputmode="numeric" aria-label="Error code"></td>
-        <td><input class="dl-inp dl-text" data-key="e${row}-msg" ${data(DL_MESSAGE_FIELD)} value="${dlAttr(code.message)}" aria-label="Message"></td>
+        <td><input class="dl-inp${dlLevelClass(level(DL.Field.ErrorCodeId))}" data-key="${dlCodeKey(row, DL.Field.ErrorCodeId)}" ${data(DL.Field.ErrorCodeId)} value="${dlAttr(code.id)}" placeholder="e.g. ExtendNG" aria-label="Error id"></td>
+        <td><input class="dl-inp${dlLevelClass(level(DL.Field.ErrorCode))}" data-key="${dlCodeKey(row, DL.Field.ErrorCode)}" ${data(DL.Field.ErrorCode)} value="${dlAttr(code.code)}" inputmode="numeric" aria-label="Error code"></td>
+        <td><input class="dl-inp dl-text" data-key="${dlCodeKey(row, DL_MESSAGE_FIELD)}" ${data(DL_MESSAGE_FIELD)} value="${dlAttr(code.message)}" aria-label="Message"></td>
         <td><button class="btn dl-icon" data-action="delete-code" data-code-row="${row}" title="Delete error" aria-label="Delete error">✕</button></td>
       </tr>`;
   }).join('');
   return `
     <div class="dl-top dl-top-flat">
       <label class="dl-field">Error signal (BOOL)
-        ${dlSignalCell(signals, device.errorSignal, 'error-signal', `data-device-field="${DL.Field.ErrorSignal}"`, deviceLevel(DL.Field.ErrorSignal), 'Error signal')}</label>
+        ${dlSignalCell(signals, device.errorSignal, DL_ERROR_SIGNAL_KEY, `data-device-field="${DL.Field.ErrorSignal}"`, deviceLevel(DL.Field.ErrorSignal), 'Error signal')}</label>
       <label class="dl-field">ErrorID signal
-        ${dlSignalCell(signals, device.errorIdSignal, 'error-id-signal', `data-device-field="${DL.Field.ErrorIdSignal}"`, deviceLevel(DL.Field.ErrorIdSignal), 'ErrorID signal')}</label>
+        ${dlSignalCell(signals, device.errorIdSignal, DL_ERROR_ID_SIGNAL_KEY, `data-device-field="${DL.Field.ErrorIdSignal}"`, deviceLevel(DL.Field.ErrorIdSignal), 'ErrorID signal')}</label>
     </div>
     <table class="dl-table dl-table-codes">
       <thead><tr><th style="width:26%">Id</th><th style="width:12%">Code</th><th style="width:56%">Message</th><th style="width:6%"></th></tr></thead>
@@ -416,7 +501,7 @@ function dlEditorHtml(state: DlState, issues: DlIssue[], structs: GrafcetStudioD
     <div class="dl-main">
       <div class="dl-top">
         <label class="dl-field">Struct Data (deviceId)
-          <input class="dl-inp${dlLevelClass(DL.fieldLevel(issues, index, null, DL.Field.DeviceId))}" list="dl-structs" data-key="device-id"
+          <input class="dl-inp${dlLevelClass(DL.fieldLevel(issues, index, null, DL.Field.DeviceId))}" list="dl-structs" data-key="${DL_DEVICE_ID_KEY}"
             data-device-field="deviceId" value="${dlAttr(device.deviceId)}">
           <datalist id="dl-structs">${structNames.map(name => `<option value="${dlAttr(name)}"></option>`).join('')}</datalist>
         </label>
@@ -436,11 +521,47 @@ function dlEditorHtml(state: DlState, issues: DlIssue[], structs: GrafcetStudioD
     </div>`;
 }
 
+function dlAddFormHtml(state: DlState): string {
+  const form = state.addForm;
+  if (!form) return '';
+  const free = DL.freeStructs(state.devices, dlDeviceStructNames());
+  const suggestion = form.suggest ? dlSuggestion(form.struct) : null;
+  let note = 'An empty device type; pick its Struct Data and add commands.';
+  if (form.struct && !form.suggest) note = 'An empty device type for this Struct Data.';
+  if (suggestion) {
+    const names = suggestion.commands.map(command => command.name);
+    const errors = suggestion.errorSignal || suggestion.errorIdSignal
+      ? ` Error signals: ${suggestion.errorSignal || '—'} / ${suggestion.errorIdSignal || '—'}.` : '';
+    note = names.length
+      ? `Suggests ${names.length} command(s) from the signal names: ${names.join(', ')}.${errors} Check them before saving.`
+      : `No commands could be read from the signal names.${errors}`;
+  }
+  return `
+    <div class="dl-form-bg">
+      <div class="dl-form" role="dialog" aria-label="Add device type">
+        <div class="dl-form-title">Add device type</div>
+        <label class="dl-field dl-field-wide">Struct Data
+          <select class="dl-sel" data-form-field="struct">
+            ${free.map(name => `<option value="${dlAttr(name)}"${name === form.struct ? ' selected' : ''}>${esc(name)}</option>`).join('')}
+            <option value=""${form.struct ? '' : ' selected'}>(none, pick later)</option>
+          </select></label>
+        <label class="dl-check"><input type="checkbox" data-form-field="suggest"${form.suggest ? ' checked' : ''}${form.struct ? '' : ' disabled'}>
+          Suggest commands from the signal names (Cmd… drives, ILock… interlocks, Status… feedback, Error / ErrorID)</label>
+        <p class="dl-muted">${esc(note)}</p>
+        <div class="dl-form-actions">
+          <button class="btn" data-action="add-cancel">Cancel</button>
+          <button class="btn g" data-action="add-confirm">Add</button>
+        </div>
+      </div>
+    </div>`;
+}
+
 function dlFooterHtml(state: DlState, issues: DlIssue[]): string {
-  const list = issues.map(issue => {
+  dlShownIssues = issues;
+  const list = issues.map((issue, i) => {
     const device = state.devices[issue.deviceIndex];
     const name = (device && device.deviceId.trim()) || issue.deviceId || '(no deviceId)';
-    return `<button class="dl-issue${dlLevelClass(issue.level)}" data-action="pick" data-index="${issue.deviceIndex}">
+    return `<button class="dl-issue${dlLevelClass(issue.level)}" data-action="goto" data-issue="${i}" title="Show this">
         <span class="dl-dot${dlLevelClass(issue.level)}"></span><b>${esc(name)}</b><span>${esc(issue.message)}</span></button>`;
   }).join('');
   const blocked = DL.hasErrors(issues);
@@ -490,6 +611,7 @@ function dlRender(): void {
       </div>
       ${state.error ? `<div class="fr-error"><span>⛔ Not saved. ${esc(state.error)}</span><button class="btn" data-action="error-ok">OK</button></div>` : ''}
       ${body}
+      ${!state.loading && !state.loadError ? dlAddFormHtml(state) : ''}
     </div>`;
 
   const bodyEl = el.querySelector('.dl-body') as HTMLElement | null;
@@ -501,6 +623,15 @@ function dlRender(): void {
       if (caret && typeof again.setSelectionRange === 'function' && again.tagName === 'INPUT') {
         try { again.setSelectionRange(caret[0], caret[1]); } catch (e) { /* not a text box */ }
       }
+    }
+  }
+  if (dlPendingFocus) {
+    const cell = el.querySelector(`[data-key="${dlPendingFocus}"]`) as HTMLElement | null;
+    dlPendingFocus = null;
+    if (cell) {
+      cell.focus();
+      cell.classList.add('dl-flash');
+      if (typeof cell.scrollIntoView === 'function') cell.scrollIntoView({ block: 'nearest' });
     }
   }
 }
@@ -520,7 +651,15 @@ function dlOnClick(event: Event): void {
     case 'save': void dlSave(); break;
     case 'error-ok': state.error = ''; dlRender(); break;
     case 'pick': state.selected = Number(target.getAttribute('data-index')) || 0; dlRender(); break;
-    case 'add-device': dlAddDevice(); break;
+    case 'add-device': dlOpenAddForm(); break;
+    case 'add-confirm': dlAddDevice(); break;
+    case 'add-cancel': state.addForm = null; dlRender(); break;
+    case 'clone-device': dlCloneDevice(); break;
+    case 'goto': {
+      const issue = dlShownIssues[Number(target.getAttribute('data-issue'))];
+      if (issue) dlGoto(issue);
+      break;
+    }
     case 'tab': state.tab = (target.getAttribute('data-tab') as DlTab) || DlTab.Commands; dlRender(); break;
     case 'add-code':
       if (device) { dlAddErrorCode(device); dlChanged(); }
@@ -550,13 +689,20 @@ function dlOnClick(event: Event): void {
 /** Text boxes: the model follows every keystroke so the checks stay live; the box keeps its focus. */
 function dlOnInput(event: Event): void {
   const target = event.target as HTMLInputElement;
-  if (target.tagName !== 'INPUT') return;
+  if (target.tagName !== 'INPUT' || target.hasAttribute('data-form-field')) return;
   dlApply(target);
 }
 
 /** Lists: applied when a signal is picked. */
 function dlOnChange(event: Event): void {
   const target = event.target as HTMLSelectElement;
+  const formField = target.getAttribute('data-form-field');
+  if (formField && dlState && dlState.addForm) {
+    if (formField === 'struct') dlState.addForm.struct = target.value;
+    else if (formField === 'suggest') dlState.addForm.suggest = (target as unknown as HTMLInputElement).checked;
+    dlRender();
+    return;
+  }
   if (target.tagName !== 'SELECT') return;
   dlApply(target);
 }
