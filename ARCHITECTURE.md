@@ -4,11 +4,11 @@
 ```text
 WPF Window (.NET 8, WebView2)
  ├─ Web UI (src/web)                 HTML + CSS + TypeScript → JS (classic script)
- │    canvas SVG, bảng biến, tree, AI chat, modal sinh code
+ │    canvas SVG, bảng biến, tree, khung Xem trước đề xuất AI, modal sinh code
  └─ C# Core (src/GrafcetStudio.App)  Prism + DryIoc, IEventAggregator
       ├─ Generators (ICodeGenerator, tra theo Platform)
       ├─ TemplateManager (Handlebars.Net) + TemplateLoader
-      ├─ AI (IAiCompletionService: Mock / Gemini)
+      ├─ AI: AiContractGuard, AiPermissionStore, AiAuditLog (MCP: docs/DESIGN_MCP.md)
       ├─ File I/O, ConfigService
       └─ Siemens TIA push (Bridge / Reflection / Unavailable)
 src/SimaticML                         dựng XML Siemens (FC, FB, DB, UDT)
@@ -20,7 +20,7 @@ src/GrafcetStudio.TiaBridge.Contracts model dùng chung App ↔ Bridge
 ## Phân chia trách nhiệm
 **Web (`src/web`)**: toàn bộ giao diện, soạn sơ đồ, lưu `localStorage`, dựng payload sinh code (`payload.ts`), tính địa chỉ step, làm sạch context cho AI, xem trước/Apply đề xuất AI.
 
-**C# (`src/GrafcetStudio.App`)**: sinh code, render template, gọi AI, hộp thoại file native, đẩy XML vào TIA. Địa chỉ step do web tính, C# chỉ đọc (thiếu là báo lỗi).
+**C# (`src/GrafcetStudio.App`)**: sinh code, render template, lưu quyền AI, hộp thoại file native, đẩy XML vào TIA. Địa chỉ step do web tính, C# chỉ đọc (thiếu là báo lỗi).
 
 ## Nền tảng sinh code
 | Platform | Generator | Đầu ra |
@@ -28,7 +28,6 @@ src/GrafcetStudio.TiaBridge.Contracts model dùng chung App ↔ Bridge
 | `Keyence` | `MultiFileGenerator` (+ `KeyenceGenerator`, Error, System, Orchestrator, DeviceManager, MapIO) | `.mnm` |
 | `siemens-lad` | `SiemensLadDslGenerator` | XML FC (template `.hbs` dạng text → SimaticML) |
 | `siemens-db` | `SiemensDbUdtGenerator` | XML UDT/DB |
-| `abb-rapid` | `AbbRapidGenerator` | `.mod`, teach list, prompt log (cần AI thật) |
 | `runtime-plan` | `RuntimePlanGenerator` | JSON debug |
 
 Template Handlebars nằm ở `templates/`, nạp bởi `TemplateLoader` theo tên chuẩn (unitAuto, unitOrigin, step-body, devices/*.hbs...). Đầu ra Keyence dạng `điều kiện -> INST đích` được `MnemonicEmitter` đổi thành mnemonic.
@@ -39,27 +38,26 @@ Template Handlebars nằm ở `templates/`, nạp bởi `TemplateLoader` theo t�
 | type | Việc |
 |---|---|
 | `GENERATE_CODE` | sinh code theo payload |
-| `AI_REQUEST` | yêu cầu AI (có thể stream) |
+| `AI_PERMISSIONS` | đọc / cấp / thu hồi quyền chia sẻ dữ liệu với AI theo project |
 | `SAVE_FILE` / `OPEN_FILE` | lưu/mở project |
 | `EXPORT_CODE` | xuất file hoặc ZIP |
 | `BROWSE_CODEGEN_PATH` | chọn đường dẫn device library / template / output |
 | `READ_TEMPLATE_FILE` | đọc template cho Template Editor |
 | `PUSH_SIEMENS_LAD` | sinh XML và đẩy vào TIA |
 
-**C# → Web** (`ExecuteScriptAsync`): `receiveGeneratedCode`, `receiveError`, `receiveAiChunk`, `receiveAiStreamEvent`, `loadProjectData`, `updateDiagramState`, `receiveCodegenPath`, `receiveSavedPaths`, `receiveTemplateFile`, `receiveSiemensTiaPushResult`.
+**C# → Web** (`ExecuteScriptAsync`): `receiveGeneratedCode`, `receiveError`, `receiveAiGrants`, `loadProjectData`, `updateDiagramState`, `receiveCodegenPath`, `receiveSavedPaths`, `receiveTemplateFile`, `receiveSiemensTiaPushResult`.
 
 Đổi tên callback hoặc `type` phải sửa cả hai phía.
 
 ## Luồng AI
+App không còn gọi API AI (đã bỏ Gemini). AI ngoài sẽ kết nối qua MCP, kế hoạch ở [docs/DESIGN_MCP.md](docs/DESIGN_MCP.md):
 ```text
-UI (chọn intent) → ContextBuilder → Sanitizer (whitelist, bỏ path/secret)
-→ AI_REQUEST → AiContractGuard (làm sạch lần 2 ở host)
-→ IAiCompletionService (Mock | Gemini, có stream)
-→ parser + validator → xem trước (dry-run) → Apply
+Client MCP → GrafcetStudio.Mcp.exe (stdio) → named pipe → app → WebView
+đề xuất → parser + validator → xem trước (dry-run) → Apply
 ```
-- AI chỉ đề xuất, không tự sửa project.
-- Intent: create-variable, clone-variable, map-io, create-flow, create-structure (map-io chưa có Apply).
-- API key chỉ ở host qua biến môi trường (`GRAFCETSTUDIO_AI_MODE`, `GEMINI_API_KEY`...). Lưu key qua UI bằng DPAPI chưa làm (TD-001).
+- AI chỉ đề xuất, không tự sửa project. Đọc dữ liệu phải qua thẻ xin quyền theo từng loại dữ liệu.
+- Intent: create-variable, clone-variable, map-io, create-flow, create-structure.
+- Hiện còn: khung Xem trước/Apply/Undo, thẻ xin quyền, nút Review flow (kiểm tra offline). Phần MCP chưa làm (P2–P4).
 
 ## Đẩy vào TIA Portal
 `SiemensTiaPushOrchestrator` sinh XML rồi gọi `ISiemensTiaProjectService`:
@@ -79,6 +77,6 @@ UI (chọn intent) → ContextBuilder → Sanitizer (whitelist, bỏ path/secret
 | Template | Handlebars.Net |
 | Parser biểu thức | Sprache |
 | Test | xUnit |
-| AI | Gemini (qua `GeminiAiCompletionService`) |
+| AI | MCP server (đang làm, docs/DESIGN_MCP.md) |
 
 Xem thêm [docs/README.md](docs/README.md).

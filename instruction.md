@@ -56,7 +56,7 @@ Tính trong `payload.ts` (`resolveStepAddress`), C# chỉ đọc.
 - Biến `MacroPort` trùng tên MacroStep là tùy chọn; nếu có thì phải đúng format.
 
 ## 7. Sinh code (modal)
-`showGenerateCodeModal()` có các target: `Keyence`, `siemens-lad`, `siemens-db`, `abb-rapid`.
+`showGenerateCodeModal()` có các target: `Keyence`, `siemens-lad`, `siemens-db`.
 1. Chọn Unit (hoặc "Send all").
 2. `cgBuildCSharpPayload` → `GENERATE_CODE` (hoặc `PUSH_SIEMENS_LAD` nếu bật Push to TIA).
 3. C# trả về `receiveGeneratedCode` → hiển thị nhiều file, copy/tải/ZIP.
