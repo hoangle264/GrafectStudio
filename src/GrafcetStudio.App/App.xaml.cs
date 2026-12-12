@@ -1,3 +1,4 @@
+using GrafcetStudio.App.DeviceLibrary;
 using GrafcetStudio.App.Generators;
 using GrafcetStudio.App.Generators.Robot;
 using GrafcetStudio.App.Generators.Siemens;
@@ -64,6 +65,8 @@ public partial class App : PrismApplication
         containerRegistry.RegisterSingleton<ConfigService>();
         containerRegistry.RegisterSingleton<CodeGenerationOrchestrator>();
         containerRegistry.RegisterSingleton<FileIOOrchestrator>();
+        containerRegistry.RegisterSingleton<IDeviceLibraryService, DeviceLibraryService>();
+        containerRegistry.RegisterSingleton<DeviceLibraryOrchestrator>();
         containerRegistry.RegisterSingleton<SiemensTiaPushOrchestrator>();
         RegisterAiServices(containerRegistry);
         containerRegistry.RegisterSingleton<AiRequestOrchestrator>();
@@ -72,6 +75,7 @@ public partial class App : PrismApplication
 
         Container.Resolve<CodeGenerationOrchestrator>().Init();
         Container.Resolve<FileIOOrchestrator>().Init();
+        Container.Resolve<DeviceLibraryOrchestrator>().Init();
         Container.Resolve<SiemensTiaPushOrchestrator>().Init();
         Container.Resolve<AiRequestOrchestrator>();
         Container.Resolve<AiSettingsOrchestrator>();

@@ -516,7 +516,6 @@ public static class GeneratorContextBuilder
     {
         if (string.IsNullOrWhiteSpace(path) || !File.Exists(path)) return new DeviceLibraryRoot();
 
-        var json = File.ReadAllText(path);
-        return JsonSerializer.Deserialize<DeviceLibraryRoot>(json) ?? new DeviceLibraryRoot();
+        return GrafcetStudio.App.DeviceLibrary.DeviceLibraryFile.Read(path);
     }
 }
