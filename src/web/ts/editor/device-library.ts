@@ -187,6 +187,60 @@ namespace GrafcetStudioDeviceLibrary {
     };
   }
 
+  const or = (value: string | null | undefined, fallback: string): string => (value && value.trim() ? value : fallback);
+
+  /**
+   * What Save writes for one device, as DeviceLibraryFile.ToJsonNode (C#) writes it: values trimmed, empty
+   * labels generated, requiredState ON by default, no empty interlock / complete, error only with codes.
+   */
+  export function preview(device: Device): Record<string, unknown> {
+    const file = toFile([device]).devices![0]!;
+    const display = or(file.name, text(file.deviceId));
+    const named: Device = Object.assign({}, device, { name: display });
+    const commands: Record<string, unknown> = {};
+    Object.keys(file.commands || {}).forEach(name => {
+      const command = (file.commands || {})[name]!;
+      const label = defaultActionLabel(named, name);
+      const node: Record<string, unknown> = { actionLabel: or(command.actionLabel, label) };
+      if (text(command.driveSignal)) node.driveSignal = text(command.driveSignal);
+      if (text(command.valueSignal) || text(command.dataType)) {
+        node.valueSignal = text(command.valueSignal);
+        node.dataType = text(command.dataType);
+      }
+      if (command.interlock && text(command.interlock.signal)) {
+        node.interlock = {
+          signal: text(command.interlock.signal),
+          label: or(command.interlock.label, label + ' Interlock'),
+          requiredState: or(command.interlock.requiredState, DEFAULT_REQUIRED_STATE)
+        };
+      }
+      if (command.complete && text(command.complete.sensor)) {
+        const complete: Record<string, unknown> = {
+          sensor: text(command.complete.sensor),
+          sensorLabel: or(command.complete.sensorLabel, label + ' Complete')
+        };
+        if (command.complete.value !== null && command.complete.value !== undefined) complete.value = command.complete.value;
+        node.complete = complete;
+      }
+      commands[text(name)] = node;
+    });
+    const out: Record<string, unknown> = { deviceId: text(file.deviceId), name: display, commands };
+    const error = file.error;
+    if (error && error.codes && error.codes.length) {
+      out.error = {
+        errorSignal: text(error.errorSignal),
+        errorIdSignal: text(error.errorIdSignal),
+        codes: error.codes.map(code => ({ id: text(code.id), code: code.code === undefined ? null : code.code, message: code.message || '' }))
+      };
+    }
+    return out;
+  }
+
+  /** Code for a new error row: the largest code of the device + 1 (1 for the first). */
+  export function nextErrorCode(device: Device): number {
+    return device.codes.reduce((max, code) => Math.max(max, parseCode(code.code) ?? 0), 0) + 1;
+  }
+
   /** "<Name> <Command>" with the command's first letter upper-cased (DeviceLibraryFile.DefaultActionLabel). */
   export function defaultActionLabel(device: Device, commandName: string): string {
     const name = text(device.name) || text(device.deviceId);
@@ -329,6 +383,22 @@ namespace GrafcetStudioDeviceLibrary {
   export function fieldLevel(issues: Issue[], deviceIndex: number, commandIndex: number | null, field: string): string {
     const own = issues.filter(issue => issue.deviceIndex === deviceIndex && issue.field === field
       && (commandIndex === null ? issue.commandIndex === undefined || issue.commandIndex === null : issue.commandIndex === commandIndex));
+    if (own.some(issue => issue.level === Level.Error)) return Level.Error;
+    return own.length ? Level.Warning : '';
+  }
+
+  /** Worst level of the issues on one row of the error codes table. */
+  export function rowLevel(issues: Issue[], deviceIndex: number, row: number, field: string): string {
+    const own = issues.filter(issue => issue.deviceIndex === deviceIndex && issue.row === row && issue.field === field);
+    if (own.some(issue => issue.level === Level.Error)) return Level.Error;
+    return own.length ? Level.Warning : '';
+  }
+
+  /** Worst level of the issues that belong to a tab: the commands, or the error signals and codes. */
+  export function tabLevel(issues: Issue[], deviceIndex: number, errorsTab: boolean): string {
+    const errorFields: string[] = [Field.ErrorSignal, Field.ErrorIdSignal, Field.ErrorCodeId, Field.ErrorCode];
+    const own = issues.filter(issue => issue.deviceIndex === deviceIndex && !!issue.field
+      && (errorsTab ? errorFields.indexOf(issue.field) >= 0 : issue.commandIndex !== undefined && issue.commandIndex !== null));
     if (own.some(issue => issue.level === Level.Error)) return Level.Error;
     return own.length ? Level.Warning : '';
   }

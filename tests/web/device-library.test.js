@@ -131,3 +131,27 @@ run('device struct names leave out members and system structs', () => D.deviceSt
   { id: 't2', name: 'CylCmd', signals: [{ id: 'a', name: 'CtrlWork', dataType: 'Bool' }] },
   { id: 't3', name: 'Unit Station', signals: [] }
 ]).join(','), 'OK Cylinder');
+
+// Same canonical form for both sides: keys sorted, nothing dropped (the preview must equal the file exactly).
+const canon = value => Array.isArray(value) ? value.map(canon)
+  : value && typeof value === 'object' ? Object.keys(value).sort().reduce((o, k) => (o[k] = canon(value[k]), o), {}) : value;
+run('preview of each sample device is that device exactly', () =>
+  D.fromFile(sample()).every((device, i) => JSON.stringify(canon(D.preview(device))) === JSON.stringify(canon(sample().devices[i]))), 'OK true');
+run('preview fills labels and state, leaves out empty parts', () => JSON.stringify(D.preview(Object.assign(D.newDevice('Cylinder'), {
+  name: '', errorSignal: 'Status.Error',
+  commands: [cmd(' extend ', { driveSignal: ' Cmd.CtrlWork ', interlock: { signal: 'Cmd.ILockA', label: '', requiredState: '' }, complete: { sensor: 'Status.InCoilA', sensorLabel: '', value: null } })]
+}))), 'OK {"deviceId":"Cylinder","name":"Cylinder","commands":{"extend":{"actionLabel":"Cylinder Extend","driveSignal":"Cmd.CtrlWork",' +
+  '"interlock":{"signal":"Cmd.ILockA","label":"Cylinder Extend Interlock","requiredState":"ON"},"complete":{"sensor":"Status.InCoilA","sensorLabel":"Cylinder Extend Complete"}}}}');
+run('preview of a value command', () => JSON.stringify(D.preview(Object.assign(D.newDevice('Servo'), {
+  commands: [cmd('move', { kind: 'value', valueSignal: 'Cmd.PointNo', dataType: 'DINT', actionLabel: 'Go' })] })).commands.move),
+  'OK {"actionLabel":"Go","valueSignal":"Cmd.PointNo","dataType":"DINT"}');
+run('preview writes codes as numbers', () => JSON.stringify(D.preview(Object.assign(D.newDevice('Cylinder'), {
+  errorSignal: 'Status.Error', errorIdSignal: 'Status.ErrorID', codes: [{ id: 'A', code: '7', message: 'm' }] })).error.codes),
+  'OK [{"id":"A","code":7,"message":"m"}]');
+run('next error code', () => [D.nextErrorCode(D.newDevice('X')), D.nextErrorCode(D.fromFile(sample())[0]),
+  D.nextErrorCode(Object.assign(D.newDevice('X'), { codes: [{ id: 'a', code: 'x', message: '' }, { id: 'b', code: '4', message: '' }] }))].join(','), 'OK 1,4,5');
+run('row and tab levels', () => {
+  const devices = cylinder([cmd('extend')], { codes: [{ id: '', code: '1', message: '' }] });
+  const issues = D.validate(devices, structs);
+  return [D.rowLevel(issues, 0, 0, 'errorCodeId'), D.rowLevel(issues, 0, 0, 'errorCode') || '-', D.tabLevel(issues, 0, false), D.tabLevel(issues, 0, true)].join(',');
+}, 'OK error,-,error,error');

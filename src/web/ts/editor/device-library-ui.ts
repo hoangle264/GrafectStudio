@@ -13,7 +13,12 @@ const DL = GrafcetStudioDeviceLibrary;
 const DL_MODAL_ID = 'modal-device-library';
 const DL_PATH_INPUT_ID = 'cg-device-library-path';
 
-const enum DlTab { Commands = 'commands' }
+const enum DlTab { Commands = 'commands', Errors = 'errors', Json = 'json' }
+
+// Edited values that are not issue fields (DL.Field names those).
+const DL_KIND_FIELD = 'kind';
+const DL_DATA_TYPE_FIELD = 'dataType';
+const DL_MESSAGE_FIELD = 'message';
 
 interface DlLoadedMessage {
   requestId: string;
@@ -219,6 +224,17 @@ function dlSetSignal(command: DlCommand, field: string, value: string): void {
   if (field === DL.Field.DriveSignal) command.driveSignal = value;
   else if (field === DL.Field.Interlock) command.interlock.signal = value;
   else if (field === DL.Field.Complete) command.complete.sensor = value;
+  else if (field === DL.Field.ValueSignal) command.valueSignal = value;
+}
+
+/** Bit / Value. A value command starts as INT; its value signal and type stay in the form while it is a bit command. */
+function dlSetKind(command: DlCommand, value: string): void {
+  command.kind = value === DL.Kind.Value ? DL.Kind.Value : DL.Kind.Bit;
+  if (command.kind === DL.Kind.Value && !command.dataType.trim()) command.dataType = DL.DEFAULT_DATA_TYPE;
+}
+
+function dlAddErrorCode(device: DlDevice): void {
+  device.codes.push({ id: '', code: String(DL.nextErrorCode(device)), message: '' });
 }
 
 async function dlConfirmDiscard(): Promise<boolean> {
@@ -314,15 +330,22 @@ function dlCommandsHtml(device: DlDevice, deviceIndex: number, issues: DlIssue[]
     const level = (field: string): string => DL.fieldLevel(issues, deviceIndex, ci, field);
     const data = (field: string): string => `data-cmd="${ci}" data-field="${field}"`;
     const isValue = command.kind === DL.Kind.Value;
+    const dataType = command.dataType.trim() || DL.DEFAULT_DATA_TYPE;
+    const types = DL.DATA_TYPES.indexOf(dataType) >= 0 ? DL.DATA_TYPES : [dataType].concat(DL.DATA_TYPES);
     const state = command.interlock.requiredState.trim().toUpperCase() === DL.OFF_STATE ? DL.OFF_STATE : DL.DEFAULT_REQUIRED_STATE;
     return `<tr>
         <td><input class="dl-inp${dlLevelClass(level(DL.Field.Command))}" data-key="c${ci}-name" ${data(DL.Field.Command)} value="${dlAttr(command.name)}" aria-label="Command name"></td>
-        <td class="dl-kind" title="${isValue ? 'Value command: edited in the next version of this editor' : 'Bit command'}">${isValue ? 'Value' : 'Bit'}</td>
+        <td><select class="dl-sel" data-key="c${ci}-kind" ${data(DL_KIND_FIELD)} aria-label="Kind"
+          title="Bit: a step action drives the Drive signal. Value: 'Dev.Cmd := value' writes the Value signal.">
+          <option value="${DL.Kind.Bit}"${isValue ? '' : ' selected'}>Bit</option><option value="${DL.Kind.Value}"${isValue ? ' selected' : ''}>Value</option></select></td>
         <td>${dlSignalCell(signals, command.driveSignal, `c${ci}-drive`, data(DL.Field.DriveSignal), level(DL.Field.DriveSignal), 'Drive signal')}</td>
         <td>${dlSignalCell(signals, command.interlock.signal, `c${ci}-il`, data(DL.Field.Interlock), level(DL.Field.Interlock), 'Interlock signal')}</td>
         <td><button class="dl-state${state === DL.OFF_STATE ? ' off' : ''}" data-action="toggle-state" data-cmd="${ci}"
           title="Interlock required state" ${command.interlock.signal.trim() ? '' : 'disabled'}>${state}</button></td>
         <td>${dlSignalCell(signals, command.complete.sensor, `c${ci}-done`, data(DL.Field.Complete), level(DL.Field.Complete), 'Complete signal')}</td>
+        <td>${isValue ? dlSignalCell(signals, command.valueSignal, `c${ci}-value`, data(DL.Field.ValueSignal), level(DL.Field.ValueSignal), 'Value signal') : '<span class="dl-none">—</span>'}</td>
+        <td>${isValue ? `<select class="dl-sel" data-key="c${ci}-type" ${data(DL_DATA_TYPE_FIELD)} aria-label="Data type">${types.map(type =>
+          `<option value="${dlAttr(type)}"${type === dataType ? ' selected' : ''}>${esc(type)}</option>`).join('')}</select>` : '<span class="dl-none">—</span>'}</td>
         <td><button class="btn dl-icon" data-action="delete-command" data-cmd="${ci}" title="Delete command" aria-label="Delete command">✕</button></td>
       </tr>`;
   }).join('');
@@ -330,16 +353,57 @@ function dlCommandsHtml(device: DlDevice, deviceIndex: number, issues: DlIssue[]
   return `
     <table class="dl-table">
       <thead><tr>
-        <th style="width:14%">Command</th><th style="width:7%">Kind</th><th style="width:22%">Drive</th>
-        <th style="width:22%">Interlock</th><th style="width:7%">State</th><th style="width:22%">Complete</th><th style="width:6%"></th>
+        <th style="width:11%">Command</th><th style="width:8%">Kind</th><th style="width:17%">Drive</th>
+        <th style="width:17%">Interlock</th><th style="width:6%">State</th><th style="width:17%">Complete</th>
+        <th style="width:13%">Value signal</th><th style="width:7%">Type</th><th style="width:4%"></th>
       </tr></thead>
-      <tbody>${rows || '<tr><td colspan="7" class="dl-muted">No commands yet.</td></tr>'}</tbody>
+      <tbody>${rows || '<tr><td colspan="9" class="dl-muted">No commands yet.</td></tr>'}</tbody>
     </table>
     <div class="dl-under">
       <button class="btn" data-action="add-command">+ Add command</button>
       <span class="dl-muted">${signals ? 'Signals come from the Struct Data.' : 'No Struct Data of this name in the project: type the signal paths.'}
         Empty labels are generated on Save: “${esc(example)}”.</span>
     </div>`;
+}
+
+function dlErrorsHtml(device: DlDevice, deviceIndex: number, issues: DlIssue[], signals: string[] | null): string {
+  const deviceLevel = (field: string): string => DL.fieldLevel(issues, deviceIndex, null, field);
+  const rows = device.codes.map((code, row) => {
+    const level = (field: string): string => DL.rowLevel(issues, deviceIndex, row, field);
+    const data = (field: string): string => `data-code-row="${row}" data-field="${field}"`;
+    return `<tr>
+        <td><input class="dl-inp${dlLevelClass(level(DL.Field.ErrorCodeId))}" data-key="e${row}-id" ${data(DL.Field.ErrorCodeId)} value="${dlAttr(code.id)}" placeholder="e.g. ExtendNG" aria-label="Error id"></td>
+        <td><input class="dl-inp${dlLevelClass(level(DL.Field.ErrorCode))}" data-key="e${row}-code" ${data(DL.Field.ErrorCode)} value="${dlAttr(code.code)}" inputmode="numeric" aria-label="Error code"></td>
+        <td><input class="dl-inp dl-text" data-key="e${row}-msg" ${data(DL_MESSAGE_FIELD)} value="${dlAttr(code.message)}" aria-label="Message"></td>
+        <td><button class="btn dl-icon" data-action="delete-code" data-code-row="${row}" title="Delete error" aria-label="Delete error">✕</button></td>
+      </tr>`;
+  }).join('');
+  return `
+    <div class="dl-top dl-top-flat">
+      <label class="dl-field">Error signal (BOOL)
+        ${dlSignalCell(signals, device.errorSignal, 'error-signal', `data-device-field="${DL.Field.ErrorSignal}"`, deviceLevel(DL.Field.ErrorSignal), 'Error signal')}</label>
+      <label class="dl-field">ErrorID signal
+        ${dlSignalCell(signals, device.errorIdSignal, 'error-id-signal', `data-device-field="${DL.Field.ErrorIdSignal}"`, deviceLevel(DL.Field.ErrorIdSignal), 'ErrorID signal')}</label>
+    </div>
+    <table class="dl-table dl-table-codes">
+      <thead><tr><th style="width:26%">Id</th><th style="width:12%">Code</th><th style="width:56%">Message</th><th style="width:6%"></th></tr></thead>
+      <tbody>${rows || '<tr><td colspan="4" class="dl-muted">No errors. Alarms in Error.mnm pick one of these by Id.</td></tr>'}</tbody>
+    </table>
+    <div class="dl-under">
+      <button class="btn" data-action="add-code">+ Add error</button>
+      <span class="dl-muted">Code is the ErrorID value; a new row takes the largest code + 1. Without errors nothing is written under "error".</span>
+    </div>`;
+}
+
+function dlJsonHtml(device: DlDevice): string {
+  return `
+    <p class="dl-muted dl-json-note">What Save writes for this device (read-only).</p>
+    <pre class="dl-json">${esc(JSON.stringify(DL.preview(device), null, 2))}</pre>`;
+}
+
+function dlTabButton(state: DlState, tab: DlTab, label: string, level: string, count: number | null): string {
+  return `<button class="dl-tab${state.tab === tab ? ' on' : ''}" role="tab" data-action="tab" data-tab="${tab}">
+      ${level ? `<span class="dl-dot${dlLevelClass(level)}"></span>` : ''}${esc(label)}${count === null ? '' : ` <span class="dl-tab-count">${count}</span>`}</button>`;
 }
 
 function dlEditorHtml(state: DlState, issues: DlIssue[], structs: GrafcetStudioDeviceLibrary.StructSignals): string {
@@ -362,8 +426,13 @@ function dlEditorHtml(state: DlState, issues: DlIssue[], structs: GrafcetStudioD
         <span class="dlg-spacer"></span>
         <span class="dl-muted">${signals ? `${signals.length} signals in Struct Data` : 'No Struct Data with this name in the project'}</span>
       </div>
-      <div class="dl-tabs" role="tablist"><button class="dl-tab on" role="tab">Commands</button></div>
-      <div class="dl-body">${dlCommandsHtml(device, index, issues, signals)}</div>
+      <div class="dl-tabs" role="tablist">
+        ${dlTabButton(state, DlTab.Commands, 'Commands', DL.tabLevel(issues, index, false), device.commands.length)}
+        ${dlTabButton(state, DlTab.Errors, 'Errors', DL.tabLevel(issues, index, true), device.codes.length)}
+        ${dlTabButton(state, DlTab.Json, 'JSON preview', '', null)}
+      </div>
+      <div class="dl-body">${state.tab === DlTab.Errors ? dlErrorsHtml(device, index, issues, signals)
+        : state.tab === DlTab.Json ? dlJsonHtml(device) : dlCommandsHtml(device, index, issues, signals)}</div>
     </div>`;
 }
 
@@ -452,6 +521,15 @@ function dlOnClick(event: Event): void {
     case 'error-ok': state.error = ''; dlRender(); break;
     case 'pick': state.selected = Number(target.getAttribute('data-index')) || 0; dlRender(); break;
     case 'add-device': dlAddDevice(); break;
+    case 'tab': state.tab = (target.getAttribute('data-tab') as DlTab) || DlTab.Commands; dlRender(); break;
+    case 'add-code':
+      if (device) { dlAddErrorCode(device); dlChanged(); }
+      break;
+    case 'delete-code': {
+      const row = Number(target.getAttribute('data-code-row'));
+      if (device && !isNaN(row) && device.codes[row]) { device.codes.splice(row, 1); dlChanged(); }
+      break;
+    }
     case 'delete-device': void dlDeleteDevice(); break;
     case 'add-command':
       if (device) { device.commands.push(DL.newCommand()); dlChanged(); }
@@ -487,13 +565,26 @@ function dlApply(target: HTMLInputElement | HTMLSelectElement): void {
   const device = dlCurrent();
   if (!device) return;
   const deviceField = target.getAttribute('data-device-field');
+  const codeRow = target.getAttribute('data-code-row');
   if (deviceField === 'deviceId') dlSetDeviceId(device, target.value);
   else if (deviceField === 'name') dlSetDeviceName(device, target.value);
-  else {
+  else if (deviceField === DL.Field.ErrorSignal) device.errorSignal = target.value;
+  else if (deviceField === DL.Field.ErrorIdSignal) device.errorIdSignal = target.value;
+  else if (codeRow !== null) {
+    const code = device.codes[Number(codeRow)];
+    const field = target.getAttribute('data-field');
+    if (!code) return;
+    if (field === DL.Field.ErrorCodeId) code.id = target.value;
+    else if (field === DL.Field.ErrorCode) code.code = target.value;
+    else if (field === DL_MESSAGE_FIELD) code.message = target.value;
+    else return;
+  } else {
     const command = device.commands[Number(target.getAttribute('data-cmd'))];
     const field = target.getAttribute('data-field') || '';
     if (!command || !field) return;
     if (field === DL.Field.Command) dlSetCommandName(device, command, target.value);
+    else if (field === DL_KIND_FIELD) dlSetKind(command, target.value);
+    else if (field === DL_DATA_TYPE_FIELD) command.dataType = target.value;
     else dlSetSignal(command, field, target.value);
   }
   dlChanged();
