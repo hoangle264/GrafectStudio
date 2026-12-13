@@ -305,10 +305,13 @@ function fitView() {
   const minX=Math.min(...all.map(a=>a.x))-40, minY=Math.min(...all.map(a=>a.y))-40;
   const maxX=Math.max(...all.map(a=>a.x+a.w))+80, maxY=Math.max(...all.map(a=>a.y+a.h))+60;
   const wrap=document.getElementById('canvas-wrap');
-  const W=wrap.clientWidth-40, H=wrap.clientHeight-40;
+  // Keep the diagram below the floating toolbars at the top of the canvas
+  let top=0;
+  wrap.querySelectorAll('.float-toolbar').forEach(tb=>{ if(tb.offsetParent) top=Math.max(top,tb.offsetTop+tb.offsetHeight); });
+  const W=wrap.clientWidth-40, H=wrap.clientHeight-40-top;
   viewScale=Math.min(W/(maxX-minX),H/(maxY-minY),2);
   viewX=W/2-((minX+maxX)/2)*viewScale+20;
-  viewY=H/2-((minY+maxY)/2)*viewScale+20;
+  viewY=top+H/2-((minY+maxY)/2)*viewScale+20;
   applyView();
 }
 function onWheel(e){

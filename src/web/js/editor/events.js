@@ -707,6 +707,8 @@ const miniMap = () => {
     ...state.transitions.map(({ x, y }) => ({ x, y, w: TW, h: TH })),
     ...state.parallels.map(({ x, y, width }) => ({ x, y, w: width, h: PH * 2 + 4 })),
   ];
+  // Nothing to show on an empty diagram: hide the box instead of an empty dark frame
+  ms.parentElement?.classList.toggle('is-hidden', !all.length);
   if (!all.length) return;
 
   const minX = Math.min(...all.map(({ x }) => x));

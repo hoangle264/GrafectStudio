@@ -246,7 +246,7 @@ function renderGlobalVarTable(): void {
       ? `<td class="gvt-tog"><span class="gvt-tog-inner"> <span>${isExpanded?'▼':'▶'}</span> <span class="gvt-tog-count">${sigList.length} address${sigList.length!==1?'es':''}</span> </span></td>`
       : `<td class="gvt-tog"><input type="text" class="vt-cell addr" value="${esc2(v.address || '')}" placeholder="%MX0.0"${ro}></td>`;
     html.push(`<tr class="${sigList.length ? 'vt-dev-instance' : ''}" data-gvt="${rowIdx}">`
-      + `<td class="vt-rownum"><button onclick="gvtDeleteVar('${entry.source}', '${String(entry.key).replace(/'/g, '\\&#39;')}')" title="Delete" class="gvt-del-btn${ro ? ' is-hidden' : ''}">X</button></td>`
+      + `<td class="vt-rownum"><button onclick="gvtDeleteVar('${entry.source}', '${String(entry.key).replace(/'/g, '\\&#39;')}')" title="Delete" class="gvt-del-btn${ro ? ' is-hidden' : ''}">✕</button></td>`
       + `<td><input class="vt-cell lbl" value="${esc2(v.label||'')}" onchange="gvtEditVar('${entry.source}','${entry.key}','label',this.value)"${ro}></td>`
       + `<td>${gvtTypeSelectHtml(structOptions, v)}</td>`
       + togCell

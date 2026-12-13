@@ -45,7 +45,7 @@ function renderTabs(): void {
       const tab = document.createElement('div');
       tab.className = 'tab' + (activeDiagramId===t.id?' active':'');
       tab.dataset.id = t.id;
-      tab.innerHTML = `<span class="tab-name">Structure: ${esc2(dev?.name||'Unknown')}</span><button class="tab-close" onclick="closeTab('${t.id}',event)">x</button>`;
+      tab.innerHTML = `<span class="tab-name">Structure: ${esc2(dev?.name||'Unknown')}</span><button class="tab-close" onclick="closeTab('${t.id}',event)" title="Close">✕</button>`;
       tab.addEventListener('click', e=>{ if(!(e.target as HTMLElement).classList.contains('tab-close')) openStructTab(devId); });
       bar.appendChild(tab);
       return;
@@ -54,7 +54,7 @@ function renderTabs(): void {
       const tab = document.createElement('div');
       tab.className = 'tab' + (activeDiagramId===IO_MAPPING_TAB_ID?' active':'');
       tab.dataset.id = IO_MAPPING_TAB_ID;
-      tab.innerHTML = `<span class="tab-name">IO Mapping</span><button class="tab-close" onclick="closeTab('${IO_MAPPING_TAB_ID}',event)">x</button>`;
+      tab.innerHTML = `<span class="tab-name">IO Mapping</span><button class="tab-close" onclick="closeTab('${IO_MAPPING_TAB_ID}',event)" title="Close">✕</button>`;
       tab.addEventListener('click', e=>{ if(!(e.target as HTMLElement).classList.contains('tab-close')) openIOMappingTab(); });
       bar.appendChild(tab);
       return;
@@ -64,7 +64,7 @@ function renderTabs(): void {
     const tab = document.createElement('div');
     tab.className = 'tab' + (t.id===activeDiagramId?' active':'');
     tab.dataset.id = t.id;
-    tab.innerHTML = `<span class="tab-name">${diag.name}</span>${diag.mode?`<span class="tab-mode">[${diag.mode}]</span>`:''}<button class="tab-close" onclick="closeTab('${t.id}',event)">x</button>`;
+    tab.innerHTML = `<span class="tab-name">${diag.name}</span>${diag.mode?`<span class="tab-mode">[${diag.mode}]</span>`:''}<button class="tab-close" onclick="closeTab('${t.id}',event)" title="Close">✕</button>`;
     tab.addEventListener('click', e=>{ if(!(e.target as HTMLElement).classList.contains('tab-close')) openTab(t.id); });
     tab.addEventListener('dblclick', e=>{ if(!(e.target as HTMLElement).classList.contains('tab-close')) renameCurrentDiagram(t.id); });
     bar.appendChild(tab);
@@ -198,9 +198,12 @@ function renderTree(): void {
   if(orphans.length){
     const orphanHead = document.createElement('div');
     orphanHead.className='tree-orphan-head';
-    orphanHead.textContent='- UNASSIGNED';
+    orphanHead.textContent='UNASSIGNED';
     body.appendChild(orphanHead);
-    orphans.forEach(d=>body.appendChild(makeDiagItem(d)));
+    const orphanList = document.createElement('div');
+    orphanList.className='tree-orphans';
+    orphans.forEach(d=>orphanList.appendChild(makeDiagItem(d)));
+    body.appendChild(orphanList);
   }
 
   const projectNameEl = document.getElementById('project-name-display');
