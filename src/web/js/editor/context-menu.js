@@ -31,6 +31,11 @@
     if (e.key === 'Escape') hideContextMenu();
   }
 
+  // Something already follows the element: adding means inserting into the flow.
+  function _hasNext(id) {
+    return state.connections.some(c => c.from === id);
+  }
+
   // ── Build menu items for a step ──
   function _buildStepItems(step) {
     const items = [];
@@ -50,11 +55,9 @@
       items.push({ separator: true });
     }
 
-    items.push({
-      icon: '⤓',
-      label: 'Add Transition + Step below (N)',
-      action: () => quickAppend(step.id)
-    });
+    items.push(_hasNext(step.id)
+      ? { icon: '⤵', label: 'Insert Step after (Shift+N)', action: () => insertStepAfter(step.id) }
+      : { icon: '⤓', label: 'Add Transition + Step below (N)', action: () => quickAppend(step.id) });
 
     items.push({
       icon: '✏',
@@ -83,11 +86,9 @@
   // ── Build menu items for a transition ──
   function _buildTransitionItems(transition) {
     return [
-      {
-        icon: '⤓',
-        label: 'Add Step below (N)',
-        action: () => quickAppend(transition.id)
-      },
+      _hasNext(transition.id)
+        ? { icon: '⤵', label: 'Insert Step after (Shift+N)', action: () => insertStepAfter(transition.id) }
+        : { icon: '⤓', label: 'Add Step below (N)', action: () => quickAppend(transition.id) },
       {
         icon: '✏',
         label: 'Properties',
