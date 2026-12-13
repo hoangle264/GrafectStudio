@@ -131,6 +131,7 @@ function frOnWorkbookChanged(path: string, hash?: string): void {
 }
 
 function receiveFlowRelations(message: FrMessage): void {
+  if (typeof mcpOnFlowRelations === 'function' && mcpOnFlowRelations(message)) return;
   if (message && frCanvasRequestId && message.requestId === frCanvasRequestId) {
     frCanvasRequestId = '';
     frSetCanvasModel(message.path, message.model || null);

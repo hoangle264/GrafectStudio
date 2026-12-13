@@ -9,6 +9,10 @@ public interface IWebViewBridgeService
     Task SendGeneratedCodeAsync(CodegenOutput output);
     Task SendAiGrantsAsync(string projectId, IReadOnlyList<string> scopes, string? error = null);
     Task SendMcpStatusAsync(object status);
+    /// <summary>Hands an MCP tool call to the editor page (mcpHandleToolRequest); the answer comes back as MCP_TOOL_RESULT.</summary>
+    Task SendMcpToolRequestAsync(string requestJson);
+    /// <summary>The MCP call with this id was abandoned (timeout); the page closes its permission prompt.</summary>
+    Task SendMcpToolCancelAsync(string id);
     Task SendErrorAsync(string source, string message);
     Task LoadProjectDataAsync(string json);
     Task UpdateDiagramStateAsync(string actionsJson);

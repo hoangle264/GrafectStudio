@@ -85,6 +85,11 @@
     return trimmed;
   }
 
+  /** Text that may leave the app: trimmed, or undefined when empty or when it looks like a path or a secret. */
+  export function safeText(value: unknown): string | undefined {
+    return safeString(value);
+  }
+
   function safeNullableString(value: unknown): string | null | undefined {
     if (value === undefined) return undefined;
     if (value === null) return null;
@@ -161,6 +166,7 @@
     assignString(result, 'kind', raw.kind);
     assignString(result, 'dataType', raw.dataType);
     assignString(result, 'source', raw.source || raw._source);
+    assignString(result, 'comment', raw.comment);
     if (!result.label || !result.format) return null;
     return result as unknown as GrafcetStudioProject.ProjectVariable;
   }
@@ -215,8 +221,13 @@
     assignString(result, 'boolAddressMode', raw.boolAddressMode);
     if (isFiniteNumber(raw.baseMr)) result.baseMr = raw.baseMr;
     else if (raw.baseMr === null) result.baseMr = null;
+    else assignString(result, 'baseMr', raw.baseMr);
     assignString(result, 'activeWord', raw.activeWord);
     assignString(result, 'completeWord', raw.completeWord);
+    assignString(result, 'diagramType', raw.diagramType);
+    assignString(result, 'category', raw.category);
+    assignString(result, 'description', raw.description);
+    assignBoolean(result, 'excludeFromCodegen', raw.excludeFromCodegen);
     if (!result.id && !result.name && !result.mode) return null;
     return result as GrafcetStudioProject.DiagramInfo;
   }

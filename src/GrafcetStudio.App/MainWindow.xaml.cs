@@ -167,6 +167,15 @@ public partial class MainWindow : Window
             case "MCP_SETTINGS":
                 _eventAggregator.GetEvent<McpSettingsRequestedEvent>().Publish(new McpSettingsPayload { Action = GetOptionalString(payload, "action") });
                 break;
+            case "MCP_TOOL_RESULT":
+                _eventAggregator.GetEvent<McpToolResultEvent>().Publish(new McpToolResultPayload
+                {
+                    Id = GetOptionalString(payload, "id"),
+                    Ok = payload.ValueKind == JsonValueKind.Object && payload.TryGetProperty("ok", out var okElement) && okElement.ValueKind == JsonValueKind.True,
+                    ResultJson = payload.ValueKind == JsonValueKind.Object && payload.TryGetProperty("result", out var resultElement) ? resultElement.GetRawText() : string.Empty,
+                    Error = GetOptionalString(payload, "error")
+                });
+                break;
             case "SAVE_FILE":
                 {
                     var projectJson = payload.GetProperty("projectJson").GetString() ?? string.Empty;

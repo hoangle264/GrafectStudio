@@ -1,7 +1,10 @@
 using System.IO;
 using System.Reflection;
 using System.Text.Json.Nodes;
+using System.Text;
+using Application = System.Windows.Application;
 using GrafcetStudio.App.Events;
+using GrafcetStudio.App.Services.Ai;
 using GrafcetStudio.Mcp.Contracts;
 using Prism.Events;
 
@@ -15,25 +18,63 @@ public class McpOrchestrator
 {
     public static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(30);
 
+    /// <summary>
+    /// Tools answered by the editor page may wait for the user to allow sharing (the page gives up after 45 s);
+    /// this stays under the 60 s the MCP server exe waits for the app.
+    /// </summary>
+    public static readonly TimeSpan PageToolTimeout = TimeSpan.FromSeconds(55);
+
     private readonly IEventAggregator _events;
     private readonly IWebViewBridgeService _bridge;
     private readonly ConfigService _config;
     private readonly McpPipeServer _server;
+    private readonly McpPageToolBridge _page;
     private string? _lastError;
 
-    public McpOrchestrator(IEventAggregator events, IWebViewBridgeService bridge, ConfigService config)
+    public McpOrchestrator(IEventAggregator events, IWebViewBridgeService bridge, ConfigService config, CodegenRunner codegen)
     {
         _events = events;
         _bridge = bridge;
         _config = config;
+        _page = new McpPageToolBridge(
+            json => OnUiThreadAsync(() => _bridge.SendMcpToolRequestAsync(json)),
+            id => OnUiThreadAsync(() => _bridge.SendMcpToolCancelAsync(id)));
+        var codegenTools = new McpCodegenTools(_page.CallAsync, codegen);
+
         var dispatcher = new McpRequestDispatcher(RequestTimeout)
             .Register(McpPipeMethods.GetStatus, (_, _) => Task.FromResult<JsonNode?>(BuildStatus()));
+        foreach (var tool in McpPipeMethods.PageTools)
+        {
+            dispatcher.Register(tool, Audited(tool, (args, ct) => _page.CallAsync(tool, args, ct)), PageToolTimeout);
+        }
+        dispatcher.Register(McpPipeMethods.GeneratePreview, Audited(McpPipeMethods.GeneratePreview, codegenTools.GeneratePreviewAsync), PageToolTimeout);
+        dispatcher.Register(McpPipeMethods.ValidateProject, Audited(McpPipeMethods.ValidateProject, codegenTools.ValidateProjectAsync), PageToolTimeout);
         _server = new McpPipeServer(McpPipeProtocol.DefaultPipeName(), dispatcher.DispatchAsync);
     }
 
     public void Init()
     {
         _events.GetEvent<McpSettingsRequestedEvent>().Subscribe(async payload => await HandleAsync(payload));
+        _events.GetEvent<McpToolResultEvent>().Subscribe(result => _page.Complete(result.Id, result.Ok, result.ResultJson, result.Error));
+    }
+
+    /// <summary>Notes in the local AI audit log that project data went to the MCP client: which tool and how much, not what.</summary>
+    private static McpRequestDispatcher.Handler Audited(string tool, McpRequestDispatcher.Handler handler)
+    {
+        return async (args, cancellationToken) =>
+        {
+            var result = await handler(args, cancellationToken).ConfigureAwait(false);
+            AiAuditLog.RecordToolCall(tool, Encoding.UTF8.GetByteCount(result?.ToJsonString() ?? string.Empty));
+            return result;
+        };
+    }
+
+    /// <summary>WebView2 must be called from the UI thread; pipe requests arrive on the thread pool.</summary>
+    private static Task OnUiThreadAsync(Func<Task> action)
+    {
+        var dispatcher = Application.Current?.Dispatcher;
+        if (dispatcher is null || dispatcher.HasShutdownStarted) throw new McpToolErrorException("GrafcetStudio is closing.");
+        return dispatcher.InvokeAsync(action).Task.Unwrap();
     }
 
     /// <summary>Starts the pipe if the user turned MCP on in an earlier session.</summary>

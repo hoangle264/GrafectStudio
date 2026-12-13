@@ -16,18 +16,34 @@ public static class AiAuditLog
 
     public static void Record(SanitizedAiRequest request, string provider, string model, string? path = null)
     {
+        Append(JsonSerializer.Serialize(new
+        {
+            time = DateTimeOffset.Now.ToString("O"),
+            provider,
+            model,
+            requestId = request.Id,
+            intent = request.Intent,
+            contextKeys = ReadContextKeys(request.Json),
+            bytes = Encoding.UTF8.GetByteCount(request.Json)
+        }), path);
+    }
+
+    /// <summary>An MCP tool answer that carried project data to the AI client: the tool name and its size only.</summary>
+    public static void RecordToolCall(string tool, int bytes, string? path = null)
+    {
+        Append(JsonSerializer.Serialize(new
+        {
+            time = DateTimeOffset.Now.ToString("O"),
+            provider = "mcp",
+            tool,
+            bytes
+        }), path);
+    }
+
+    private static void Append(string line, string? path)
+    {
         try
         {
-            var line = JsonSerializer.Serialize(new
-            {
-                time = DateTimeOffset.Now.ToString("O"),
-                provider,
-                model,
-                requestId = request.Id,
-                intent = request.Intent,
-                contextKeys = ReadContextKeys(request.Json),
-                bytes = Encoding.UTF8.GetByteCount(request.Json)
-            });
             var target = path ?? DefaultPath;
             lock (Sync)
             {

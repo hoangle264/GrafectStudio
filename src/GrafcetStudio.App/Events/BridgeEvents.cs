@@ -14,6 +14,10 @@ public class McpSettingsRequestedEvent : PubSubEvent<McpSettingsPayload>
 {
 }
 
+public class McpToolResultEvent : PubSubEvent<McpToolResultPayload>
+{
+}
+
 public class SaveFileRequestedEvent : PubSubEvent<string>
 {
 }

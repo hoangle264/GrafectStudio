@@ -64,7 +64,8 @@ interface AiPermissionRequest {
   preview: unknown;
   scopes: string[];
   missing: string[];
-  status: 'pending' | AiPermissionChoice;
+  /** expired: the AI client stopped waiting before the user answered; nothing was sent. */
+  status: 'pending' | 'expired' | AiPermissionChoice;
   onAllow: () => void;
   onDeny: () => void;
 }
@@ -82,6 +83,7 @@ const AI_PERMISSION_STATE: {
 };
 
 const AI_SCOPE_LABELS: Record<string, string> = {
+  project: 'Project summary and PLC settings',
   variable: 'Variables',
   unit: 'Units',
   diagram: 'Diagram info',
@@ -704,48 +706,6 @@ function aiChatSaveEdit(proposalId: string): void {
   aiChatRender();
 }
 
-/** Read tools and the permission scope each one needs; the MCP read tools (docs/DESIGN_MCP.md, P3) reuse them. */
-const AI_READ_TOOLS: Record<string, { scope: string; label: string }> = {
-  list_diagrams: { scope: 'diagram', label: 'list diagrams' },
-  get_diagram: { scope: 'step', label: 'read a diagram' },
-  list_variables: { scope: 'variable', label: 'read variables' },
-  get_io_mapping: { scope: 'io', label: 'read the IO mapping' },
-  list_device_types: { scope: 'structure', label: 'list device types' },
-  list_units: { scope: 'unit', label: 'list units' }
-};
-
-/** Sanitized, read-only view of the project for one tool; never returns raw project objects. */
-function aiReadToolData(name: string, args: Record<string, unknown>): unknown {
-  const sanitizer = GrafcetStudioAISanitizer.api;
-  const read = function(raw: unknown, scope: GrafcetStudioAISanitizer.AiContextScope, maxItems: number) {
-    return sanitizer.sanitizeAiContext(raw, { scopes: [scope], maxItems });
-  };
-  switch (name) {
-    case 'list_diagrams': return read(project, 'diagram', 500).diagrams || [];
-    case 'list_variables': return read(project, 'variable', 1000).variables || [];
-    case 'get_io_mapping': return read(project, 'io', 2000).ioMapping || { physicalIOs: [], entries: [] };
-    case 'list_device_types': return read(project, 'structure', 500).existingStructures || [];
-    case 'list_units': return read(project, 'unit', 500).units || [];
-    case 'get_diagram': {
-      const diagramId = aiChatText(args.diagramId, '');
-      const meta = (project.diagrams || []).find(function(d) { return d.id === diagramId; });
-      if (!meta) return { error: 'No diagram with id ' + diagramId + '. Call list_diagrams first.' };
-      if (activeDiagramId === diagramId && typeof flushState === 'function') flushState();
-      const stored = typeof loadDiagramData === 'function' ? loadDiagramData(diagramId) : null;
-      const content = read(stored || {}, 'step', 2000);
-      return {
-        diagram: sanitizer.sanitizeDiagram(meta),
-        steps: content.steps || [],
-        transitions: content.transitions || [],
-        connections: content.connections || [],
-        structuralFindings: aiFlowReviewRun(diagramId).findings,
-        conventions: 'Empty transition condition is valid (true, or wait for the previous step to complete). The last step implicitly loops back to the initial step. An empty structuralFindings list means the app found no structural problem.'
-      };
-    }
-  }
-  return null;
-}
-
 /** Every label an action or condition may legitimately reference in this diagram. */
 function aiFlowReviewKnownVariables(diagramState: { vars?: Array<{ label?: string }> } | null): string[] {
   const labels: string[] = [];
@@ -815,10 +775,20 @@ function aiPermissionMissingScopes(scopes: string[]): string[] {
   });
 }
 
-function aiPermissionAsk(title: string, preview: unknown, scopes: string[], missing: string[], onAllow: () => void, onDeny: () => void): void {
+/** Shows a permission card in the AI panel; returns its id. */
+function aiPermissionAsk(title: string, preview: unknown, scopes: string[], missing: string[], onAllow: () => void, onDeny: () => void): string {
   const id = 'ai-perm-' + Date.now() + '-' + Math.random().toString(36).slice(2, 7);
   AI_PERMISSION_STATE.requests[id] = { id, title, preview, scopes, missing, status: 'pending', onAllow, onDeny };
   aiChatAddMessage('assistant', 'Permission required.', { permissionId: id });
+  return id;
+}
+
+/** The AI client stopped waiting: the card can no longer be answered and nothing is sent. */
+function aiPermissionExpire(id: string): void {
+  const item = AI_PERMISSION_STATE.requests[id];
+  if (!item || item.status !== 'pending') return;
+  item.status = 'expired';
+  aiChatRender();
 }
 
 function aiPermissionRenderCard(item: AiPermissionRequest): string {
@@ -835,7 +805,8 @@ function aiPermissionRenderCard(item: AiPermissionRequest): string {
     once: 'Allowed once. Sent to AI.',
     session: 'Allowed for this session. Sent to AI.',
     project: 'Allowed for this project. Sent to AI.',
-    deny: 'Denied. Nothing was sent.'
+    deny: 'Denied. Nothing was sent.',
+    expired: 'The AI stopped waiting. Nothing was sent; it can ask again.'
   };
   return '<div class="ai-proposal-head"><span class="ai-proposal-title">' + aiChatEscape(item.title) + '</span></div>' +
     '<div class="ai-proposal-summary">This request will send the following to the AI client (' + aiChatEscape(size) + '):</div>' +
@@ -895,6 +866,7 @@ function receiveAiGrants(payload: { projectId: string; scopes: string[]; error?:
   AI_PERMISSION_STATE.projectId = payload.projectId;
   AI_PERMISSION_STATE.projectScopes = Array.isArray(payload.scopes) ? payload.scopes.slice() : [];
   aiPermissionRenderGrants(payload.error);
+  if (typeof mcpGrantsArrived === 'function') mcpGrantsArrived();
 }
 
 function aiPermissionRenderGrants(error?: string): void {

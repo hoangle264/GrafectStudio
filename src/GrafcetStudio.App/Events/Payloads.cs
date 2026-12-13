@@ -26,6 +26,16 @@ public class McpSettingsPayload
     public string Action { get; set; } = string.Empty;
 }
 
+/// <summary>The editor page's answer to an MCP tool call (MCP_TOOL_RESULT).</summary>
+public class McpToolResultPayload
+{
+    public string Id { get; set; } = string.Empty;
+    public bool Ok { get; set; }
+    /// <summary>The result as raw JSON; empty when the call failed.</summary>
+    public string ResultJson { get; set; } = string.Empty;
+    public string Error { get; set; } = string.Empty;
+}
+
 public class ExportCodePayload
 {
     public List<CodegenFile> Files { get; set; } = new();

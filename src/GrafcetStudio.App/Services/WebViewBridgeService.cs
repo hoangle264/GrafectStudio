@@ -32,6 +32,16 @@ public class WebViewBridgeService : IWebViewBridgeService
         await ExecuteAsync($"receiveMcpStatus({JsonSerializer.Serialize(status)});");
     }
 
+    public async Task SendMcpToolRequestAsync(string requestJson)
+    {
+        await ExecuteAsync($"mcpHandleToolRequest({requestJson});");
+    }
+
+    public async Task SendMcpToolCancelAsync(string id)
+    {
+        await ExecuteAsync($"mcpCancelToolRequest({JsonSerializer.Serialize(id)});");
+    }
+
     public async Task SendErrorAsync(string source, string message)
     {
         var payload = JsonSerializer.Serialize(new { source, message });
