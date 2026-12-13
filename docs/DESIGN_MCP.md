@@ -116,6 +116,8 @@ Giữ lại, vì MCP sẽ dùng:
 - `AiContractGuard` (kiểm tra đề xuất), `AiPermissionStore` (xin quyền), `AiAuditLog`.
 - Phía web: `ai/contracts.ts`, `parser.ts`, `sanitizer.ts`, `apply.ts`, `flow-review.ts`, và khung Xem trước/Apply.
 
+Sau P4 (13/12/2026), những thứ trong danh sách trên mà MCP rốt cuộc không dùng đã được xoá: `AiContractGuard` (kiểm tra request gửi Gemini; đề xuất được kiểm tra ở trang web), `AiIntegrationSecurityValidation`, `AiAuditLog.Record` bản cho request Gemini, và `ai/context-builder.ts` (dựng request cho khung chat).
+
 Lưu ý: sau P1, app tạm thời không có AI cho đến khi xong P3.
 
 ### P2 – Khung MCP

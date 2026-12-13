@@ -8,7 +8,7 @@ WPF Window (.NET 8, WebView2)
  └─ C# Core (src/GrafcetStudio.App)  Prism + DryIoc, IEventAggregator
       ├─ Generators (ICodeGenerator, tra theo Platform)
       ├─ TemplateManager (Handlebars.Net) + TemplateLoader
-      ├─ AI: AiContractGuard, AiPermissionStore, AiAuditLog (MCP: docs/DESIGN_MCP.md)
+      ├─ AI: AiPermissionStore, AiAuditLog, Mcp/* (docs/DESIGN_MCP.md)
       ├─ File I/O, ConfigService
       └─ Siemens TIA push (Bridge / Reflection / Unavailable)
 src/SimaticML                         dựng XML Siemens (FC, FB, DB, UDT)
