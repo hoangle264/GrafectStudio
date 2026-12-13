@@ -20,7 +20,10 @@ builder.Services
             "if the user denies it, do not retry the same call, explain what you needed instead. " +
             "To change the project, call submit_proposal: GrafcetStudio checks the proposal and shows it to the user, " +
             "and only the user's Apply changes the project. Nothing is ever saved to disk, written to Excel or sent to a PLC by these tools. " +
-            "Read the current data first (list_diagrams, get_diagram, list_variables, get_flow_relations) so ids, step numbers and rows are right.";
+            "Read the current data first (list_diagrams, get_diagram, list_variables, get_flow_relations) so ids, step numbers and rows are right.\n\n" +
+            "Diagrams follow this app's conventions, which differ from textbook GRAFCET (IEC 60848) on purpose. " +
+            "When you review or change a diagram, judge it by these rules and never report them as problems:\n" +
+            Conventions.Text();
     })
     .WithStdioServerTransport()
     .WithTools<StatusTools>()

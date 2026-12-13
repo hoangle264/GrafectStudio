@@ -141,7 +141,34 @@ public class McpServerTests
         Assert.True(text.Contains("GrafcetStudio is not running") || text.Contains("MCP server is turned off"), text);
     }
 
-    private static async Task<McpClient> StartMcpServerExeAsync(string pipeName)
+    [Fact]
+    public async Task McpServerExe_SendsTheConventions_WithTheUsersNotes()
+    {
+        var notes = Path.Combine(Path.GetTempPath(), "gs-ai-conventions-" + Guid.NewGuid().ToString("N") + ".md");
+        File.WriteAllText(notes, "- Step 0 is always the homing step.");
+        try
+        {
+            await using var client = await StartMcpServerExeAsync(NewPipeName(), notes);
+
+            var tools = await client.ListToolsAsync();
+            var result = await client.CallToolAsync("get_conventions", new Dictionary<string, object?>());
+
+            Assert.Contains(tools, tool => tool.Name == "get_conventions");
+            Assert.NotEqual(true, result.IsError);
+            var text = Assert.IsType<TextContentBlock>(Assert.Single(result.Content)).Text;
+            Assert.Contains("returns to the initial step", text);
+            Assert.Contains("Step 0 is always the homing step.", text);
+            // The client gets the same rules at connect time, before any tool call.
+            Assert.Contains("returns to the initial step", client.ServerInstructions);
+            Assert.Contains("Step 0 is always the homing step.", client.ServerInstructions);
+        }
+        finally
+        {
+            File.Delete(notes);
+        }
+    }
+
+    private static async Task<McpClient> StartMcpServerExeAsync(string pipeName, string? conventionsPath = null)
     {
         var dll = Path.Combine(AppContext.BaseDirectory, "mcp", "GrafcetStudio.Mcp.dll");
         if (!File.Exists(dll)) dll = Path.Combine(AppContext.BaseDirectory, "GrafcetStudio.Mcp.dll");
@@ -152,7 +179,12 @@ public class McpServerTests
             Name = "grafcetstudio-test",
             Command = "dotnet",
             Arguments = new[] { dll },
-            EnvironmentVariables = new Dictionary<string, string?> { [McpPipeProtocol.PipeNameEnvironmentVariable] = pipeName }
+            EnvironmentVariables = new Dictionary<string, string?>
+            {
+                [McpPipeProtocol.PipeNameEnvironmentVariable] = pipeName,
+                // A missing file: the machine's own notes never leak into the tests.
+                ["GRAFCETSTUDIO_AI_CONVENTIONS"] = conventionsPath ?? Path.Combine(Path.GetTempPath(), "gs-no-conventions.md")
+            }
         });
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         return await McpClient.CreateAsync(transport, cancellationToken: timeout.Token);
