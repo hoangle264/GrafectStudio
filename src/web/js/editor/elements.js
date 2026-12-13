@@ -82,6 +82,128 @@ function quickAppend(srcId){
   afterChange(); updateProps();
   return newStep.id;
 }
+// ═══════════════════════════════════════════════════════════
+//  INSERT STEP — put a Step (with its Transition) in the middle of a flow,
+//  push what follows down and renumber the steps after it. One undo entry.
+//   After transition T:  T → S_new → T_new → (T's old targets)
+//   After step S:        S → T → B becomes S → T → S_new → T_new → B
+//                        (S keeps its own exit condition). When S branches
+//                        (several ways out, or an AND split) the new pair goes
+//                        right under S: S → T_new → S_new → (S's old targets).
+//  Nothing below the element yet → same as quickAppend.
+// ═══════════════════════════════════════════════════════════
+function insertStepAfter(srcId){
+  srcId = srcId || (selIds.size===1 ? [...selIds][0] : null);
+  let type = srcId && getElType(srcId);
+  if(type!=='step' && type!=='transition'){ toast('⚠ Select one step or transition to insert after'); return null; }
+  let outs=state.connections.filter(c=>c.from===srcId);
+  if(type==='step' && outs.length===1 && getElType(outs[0].to)==='transition'){
+    srcId=outs[0].to; type='transition';
+    outs=state.connections.filter(c=>c.from===srcId);
+  }
+  if(!outs.length) return quickAppend(srcId);
+
+  const src=type==='step' ? state.steps.find(x=>x.id===srcId) : state.transitions.find(x=>x.id===srcId);
+  const downstream=_insDownstream(outs, src.y);
+  const base=_insBase(_insStepBefore(srcId, type, downstream), downstream);
+  const relWarn=_insRelationsWarning(base.num);
+
+  // New pair, laid out like quickAppend; everything downstream moves by what the pair takes.
+  let newStep, newTrans, delta;
+  if(type==='transition'){
+    const cx=src.x+TW/2;
+    newStep=_qaPushStep(cx, src.y+TH+QA_GAP, false);
+    newTrans=_qaPushTrans(cx, newStep.y+SH+QA_GAP);
+    delta=newTrans.y-src.y;
+    outs.forEach(c=>{ c.from=newTrans.id; });
+    _qaPushConn(src.id,newStep.id); _qaPushConn(newStep.id,newTrans.id);
+  } else {
+    const cx=src.x+SW/2;
+    newTrans=_qaPushTrans(cx, src.y+SH+QA_GAP);
+    newStep=_qaPushStep(cx, newTrans.y+TH+QA_GAP, false);
+    delta=newStep.y-src.y;
+    outs.forEach(c=>{ c.from=newStep.id; });
+    _qaPushConn(src.id,newTrans.id); _qaPushConn(newTrans.id,newStep.id);
+  }
+  downstream.forEach(el=>{ el.y+=delta; });
+
+  const shifted=_insRenumber(newStep, base);
+  selIds.clear(); selIds.add(newStep.id);
+  afterChange(); updateProps();
+  toast(`✓ Inserted step ${newStep.number}`+(shifted ? `, renumbered ${shifted} step${shifted>1?'s':''} after it` : '')
+    + (relWarn ? '. '+relWarn : ''), relWarn ? {kind:'warn'} : undefined);
+  return newStep.id;
+}
+// Elements reached from the outgoing connections that sit below the source (a jump back up stops the walk).
+function _insDownstream(outs, srcY){
+  const byId=id=>state.steps.find(x=>x.id===id)||state.transitions.find(x=>x.id===id)||state.parallels.find(x=>x.id===id);
+  const seen=new Set(), found=[];
+  const queue=outs.map(c=>c.to);
+  while(queue.length){
+    const id=queue.shift();
+    if(seen.has(id)) continue;
+    seen.add(id);
+    const el=byId(id);
+    if(!el || el.y<=srcY) continue;
+    found.push(el);
+    state.connections.forEach(c=>{ if(c.from===id) queue.push(c.to); });
+  }
+  return found;
+}
+// The step the new one follows: the source step, or the step(s) leading into the source transition
+// (through an AND join too); the highest number wins. null when there is none.
+function _insStepBefore(srcId, type, downstream){
+  if(type==='step') return state.steps.find(x=>x.id===srcId);
+  const into=id=>state.connections.filter(c=>c.to===id).map(c=>c.from);
+  let ids=into(srcId);
+  ids=ids.concat(...ids.filter(id=>getElType(id)==='parallel').map(into));
+  const moved=new Set(downstream);
+  const steps=state.steps.filter(s=>ids.includes(s.id) && !moved.has(s));
+  if(!steps.length) return null;
+  return steps.reduce((a,b)=>(Number(b.number)||0)>(Number(a.number)||0) ? b : a);
+}
+// Number and value the new step comes right after: those of the step before it; with none, just under
+// the first step that follows; with neither, after the last step.
+function _insBase(before, downstream){
+  if(before) return {num:Number(before.number)||0, val:getStepValue(before)};
+  const next=state.steps.filter(s=>downstream.includes(s));
+  if(next.length){
+    const first=next.reduce((a,b)=>(Number(b.number)||0)<(Number(a.number)||0) ? b : a);
+    return {num:Math.max(0,(Number(first.number)||0)-1), val:Math.max(0,getStepValue(first)-10)};
+  }
+  return {num:Math.max(0, ...state.steps.map(s=>Number(s.number)||0)), val:Math.max(0, ...state.steps.map(getStepValue))};
+}
+// New step gets the number (and, in Numeric mode, the value) right after base; every step numbered
+// past it moves up by one (valued past it: by 10). Returns how many existing steps changed number.
+function _insRenumber(newStep, base){
+  const others=state.steps.filter(s=>s!==newStep);
+  const baseNum=base.num, baseVal=base.val;
+  const numeric=isNumericFlow();
+  // Values are read before any number changes: an unset value follows the number.
+  const values=numeric ? new Map(others.map(s=>[s, getStepValue(s)])) : null;
+  let shifted=0;
+  others.forEach(s=>{
+    if((Number(s.number)||0)>baseNum){ s.number=(Number(s.number)||0)+1; shifted++; }
+    if(!numeric) return;
+    const v=values.get(s), nv=v>baseVal ? v+10 : v;
+    if(Number.isInteger(s.stepValue) && s.stepValue>0 || nv!==Math.max(1, s.number||1)*10) s.stepValue=nv;
+  });
+  newStep.number=baseNum+1;
+  if(numeric && baseVal+10!==newStep.number*10) newStep.stepValue=baseVal+10;
+  const maxNumber=Math.max(0, ...state.steps.map(s=>Number(s.number)||0));
+  if(nextStepNum<=maxNumber) nextStepNum=maxNumber+1;
+  return shifted;
+}
+// Wait points in the linked workbook name steps by number: say so when some of them are about to move.
+function _insRelationsWarning(baseNum){
+  if(typeof frCanvasMarks!=='function') return '';
+  let marks=null;
+  try { marks=frCanvasMarks(activeDiagramId); } catch(e) { marks=null; }
+  if(!marks) return '';
+  const moved=[...new Set([...(marks.waits||[]), ...(marks.waitedOn||[])].map(m=>Number(m.step)).filter(n=>n>baseNum))].sort((a,b)=>a-b);
+  if(!moved.length) return '';
+  return `Flow Relations use step${moved.length>1?'s':''} ${moved.join(', ')} of this flow: they are now ${moved.map(n=>n+1).join(', ')}, update the Relations sheet`;
+}
 // Build a straight flow: N steps joined by N-1 transitions, placed below existing content.
 function addLinearFlow(count){
   count=Math.floor(Number(count));
