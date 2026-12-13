@@ -41,7 +41,7 @@ function showGenerateCodeModal(): void {
           <span class="cg-stepper-item" data-step="2" onclick="cgGoStep(2)"><span class="cg-stepper-num">2</span>Scope</span>
           <span class="cg-stepper-item" data-step="3"><span class="cg-stepper-num">3</span>Result</span>
         </div>
-        <button class="btn cg-close" onclick="closeModal('modal-codegen')" title="Close">X</button>
+        <button class="btn cg-close" onclick="closeModal('modal-codegen')" title="Close">✕</button>
       </div>
 
       <!-- Step 1: Target -->

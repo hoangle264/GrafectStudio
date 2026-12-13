@@ -220,14 +220,12 @@ function setRightPanelTab(tab: string): void {
   }
   const mode = tab === 'ai' ? 'ai' : 'props';
   const panel = document.getElementById('right-panel');
-  const title = document.getElementById('rpanel-head-title');
   const propsTab = document.getElementById('right-tab-props');
   const aiTab = document.getElementById('right-tab-ai');
   if (panel) {
     panel.classList.toggle('right-panel-tab-ai', mode === 'ai');
     panel.classList.toggle('right-panel-tab-props', mode !== 'ai');
   }
-  if (title) title.textContent = mode === 'ai' ? 'AI PREVIEW' : 'PROPERTIES';
   if (propsTab) {
     propsTab.classList.toggle('active', mode !== 'ai');
     propsTab.setAttribute('aria-selected', mode !== 'ai' ? 'true' : 'false');

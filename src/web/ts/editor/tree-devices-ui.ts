@@ -276,7 +276,6 @@ function makeMissingSystemStructRow(name: string): HTMLElement {
     <span class="tree-dev-toggle"></span>
     <span class="tree-dev-dot"></span>
     <span class="tree-dev-type-name">${esc2(name)}</span>
-    <span class="tree-dev-type-tag is-system">System</span>
     <span class="tree-dev-type-meta">not created</span>`;
   head.addEventListener('click', () => createSystemStruct(name));
   return head;
@@ -310,7 +309,7 @@ function makeDevTypeRow(dev: DevDeviceType, systemHint?: string): HTMLElement {
     <span class="tree-dev-dot"></span>
     <span class="tree-dev-type-name">${esc2(dev.name)}</span>
     ${systemHint
-      ? '<span class="tree-dev-type-tag is-system">System</span>'
+      ? ''
       : `<span class="tree-dev-type-tag" title="${esc2(cat.name)}">${esc2(cat.name)}</span>`}
     <span class="tree-dev-type-meta">${(dev.signals||[]).length} sig</span>
     <div class="tree-dev-type-acts">
