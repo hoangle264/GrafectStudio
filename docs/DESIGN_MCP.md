@@ -1,6 +1,6 @@
 # Kế hoạch: thay AI gọi API (Gemini) bằng MCP
 
-Ngày chốt: 12/12/2026. P1 (dọn dẹp) xong trên nhánh `chore/mcp-p1-cleanup`. P2 (khung MCP) xong trên nhánh `feat/mcp-p2-skeleton`, hướng dẫn cấu hình ở [MCP_SETUP.md](MCP_SETUP.md). P3 (tool đọc và kiểm tra) xong trên nhánh `feat/mcp-p3-read-tools`. P4 chưa viết code.
+Ngày chốt: 12/12/2026. P1 (dọn dẹp) xong trên nhánh `chore/mcp-p1-cleanup`. P2 (khung MCP) xong trên nhánh `feat/mcp-p2-skeleton`, hướng dẫn cấu hình ở [MCP_SETUP.md](MCP_SETUP.md). P3 (tool đọc và kiểm tra) xong trên nhánh `feat/mcp-p3-read-tools`. P4 (đề xuất) xong trên nhánh `feat/mcp-p4-proposals`.
 
 ## 1. Mục tiêu
 
@@ -149,6 +149,16 @@ Lưu ý: sau P1, app tạm thời không có AI cho đến khi xong P3.
 ### P4 – Đề xuất
 - `submit_proposal`, `get_proposal_status`, nối vào Xem trước/Apply.
 - Thêm intent `create-diagram` và `edit-flow-relations`. Sửa `create-flow` để chỉ ghi vào sơ đồ đã có.
+
+Đã làm (13/12/2026):
+- Exe: `ProposalTools` với `submit_proposal` (tool duy nhất không read-only, không destructive; mô tả tool ghi đủ dữ liệu của 7 intent) và `get_proposal_status`. Hai method đi qua `McpPageToolBridge` như tool đọc.
+- Trang `editor/mcp-proposals.ts`: AI chỉ gửi `intent`, `data`, `summary`; app tự đặt id (`mcp-…`), status và schemaVersion. Đề xuất qua parser, contract và dry-run; sai thì trả lỗi cho AI và không hiện gì. Đúng thì hiện ở khung AI Preview (tự mở) và trả `proposalId`. `get_proposal_status` chỉ trả lời cho đề xuất gửi qua MCP trong phiên này: `pending`, `applying`, `applied`, `undone`, `discarded`.
+- Hai tool này không hiện thẻ xin quyền: đề xuất tự hiện cho người dùng, và không có gì đổi trước khi bấm Apply. Lỗi kiểm tra có thể nhắc tên đã có trong project (ví dụ "đã có sơ đồ tên Main").
+- `create-diagram`: tạo sơ đồ rỗng (meta giống nút thêm sơ đồ trong cây, baseMr theo luật của cây). Kiểm tra: unit có thật, tên hợp lệ và không trùng trong unit; Macro không có caller; MacroStep cần caller là step loại macro chưa gắn, nằm trong sơ đồ Macro cùng unit, và đúng một biến cùng tên có format `MacroPort`. Apply gắn `macroFlowId` vào step gọi.
+- `create-flow`: chỉ thêm vào sơ đồ đã có (`flow.id`), không bao giờ tạo sơ đồ. Id node và số step phải mới; connection được nối vào step/transition đã có. Node mới đặt ở cột bên phải. Biến lạ trong action/điều kiện là lỗi; phát hiện mới khác của review hiện thành cảnh báo "Review: …". Sửa luôn lỗi cũ: Apply trước đây ghi đè step đã lưu bằng `state` trong meta.
+- `edit-flow-relations` (`ai/flow-relations-ops.ts`, thuần, có test): áp thao tác lên các dòng Relations vừa đọc bằng đúng các hàm sửa của trang Flow Relations (`addRelation`, `editCondition` tách dòng dùng chung, `removeTargets`). Kiểm tra flow, source, dòng có đúng flow, không thêm trùng, không đổi Case; rồi host chạy `CHECK_FLOW_RELATIONS` và lỗi theo step. Lỗi mới (so với file hiện tại) thì từ chối; cảnh báo mới thì kèm theo.
+- **Khác kế hoạch:** các dòng thêm/sửa/xoá được tô màu ngay trong thẻ đề xuất (bảng trước → sau), không tô trong trang Flow Relations. Apply mở trang Flow Relations với thay đổi là bản nháp chưa lưu (`frOpenDraft`); nếu file đã đổi kể từ lúc kiểm tra (hash khác) hoặc trang đang có sửa chưa lưu thì từ chối. Ghi Excel vẫn là nút Save của người dùng. Không có Undo cho loại này (bỏ bản nháp trong trang Flow Relations là đủ).
+- Test: `McpProposalToolsTests` (qua exe thật) và `tests/web/mcp-proposals.test.js` (contract, create-diagram, create-flow, thao tác Flow Relations).
 
 Mỗi giai đoạn làm trên nhánh riêng, mở PR, và chỉ xong khi qua `npm run typecheck`, `npm run build`, `dotnet test`.
 

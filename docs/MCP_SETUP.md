@@ -2,7 +2,7 @@
 
 GrafcetStudio có một MCP server nhỏ là `GrafcetStudio.Mcp.exe`. Client MCP (Claude Desktop, Claude Code, Cursor, VS Code…) tự chạy exe này. Exe nói chuyện với app GrafcetStudio đang mở qua named pipe của Windows: không mở cổng mạng, và chỉ tài khoản Windows đang dùng mới kết nối được. Thiết kế đầy đủ ở [DESIGN_MCP.md](DESIGN_MCP.md).
 
-Các tool hiện có (chỉ đọc, không tool nào sửa hay lưu project):
+Các tool hiện có. Tool đọc không sửa gì; tool đề xuất chỉ đưa đề xuất vào khung AI Preview, project chỉ đổi khi bạn bấm **Apply**. Không tool nào lưu file, ghi Excel hay đẩy code vào PLC/TIA Portal.
 
 | Tool | Việc |
 |---|---|
@@ -13,8 +13,12 @@ Các tool hiện có (chỉ đọc, không tool nào sửa hay lưu project):
 | `get_flow_relations` | Flow Relations của workbook Excel đã liên kết |
 | `review_diagram`, `validate_project` | Rà lỗi một sơ đồ; chạy các bước kiểm tra của Generate cho cả project |
 | `generate_preview` | Sinh code `keyence` hoặc `siemens-lad` của một unit để AI đọc. Không ghi file. |
+| `submit_proposal` | Đề xuất một thay đổi: tạo biến, nhân bản biến, gán IO, tạo kiểu thiết bị, tạo sơ đồ rỗng, thêm step/transition vào sơ đồ đã có, sửa Flow Relations. App kiểm tra rồi hiện ở khung AI Preview. |
+| `get_proposal_status` | Cho AI biết đề xuất đang chờ, đã Apply hay đã bị bỏ. |
 
 Lần đầu AI đọc một loại dữ liệu, khung AI Preview hiện thẻ xin quyền kèm đúng dữ liệu sẽ gửi. Chọn **Allow once**, **Allow this session**, **Allow for this project** hoặc **Deny**. Nếu không trả lời trong 45 giây, AI nhận lỗi và có thể hỏi lại. Nút **Revoke** thu hồi mọi quyền đã cấp.
+
+Đề xuất của AI hiện thành thẻ trong khung AI Preview, có **Apply**, **Edit**, **Discard** và **Undo** sau khi Apply. Đề xuất sửa Flow Relations hiện bảng các dòng thêm (xanh), sửa (vàng), xoá (đỏ); **Apply** mở trang Flow Relations với thay đổi là bản nháp, bạn xem lại rồi bấm **Save to Excel** mới ghi vào file.
 
 ## 1. Bật MCP trong app
 

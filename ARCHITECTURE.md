@@ -60,8 +60,8 @@ Client MCP → GrafcetStudio.Mcp.exe (stdio) → named pipe → app → WebView
 đề xuất → parser + validator → xem trước (dry-run) → Apply
 ```
 - AI chỉ đề xuất, không tự sửa project. Đọc dữ liệu phải qua thẻ xin quyền theo từng loại dữ liệu.
-- Intent: create-variable, clone-variable, map-io, create-flow, create-structure.
-- Hiện có: khung Xem trước/Apply/Undo, thẻ xin quyền, nút Review flow (kiểm tra offline), MCP server (bật trong khung AI Preview, cấu hình client ở [docs/MCP_SETUP.md](docs/MCP_SETUP.md)) với `get_status`, 9 tool đọc, `review_diagram`, `validate_project` và `generate_preview`; mỗi loại dữ liệu hỏi quyền lần đầu. Tool đề xuất chưa làm (P4).
+- Intent: create-variable, clone-variable, map-io, create-structure, create-diagram (sơ đồ rỗng), create-flow (chỉ thêm vào sơ đồ đã có), edit-flow-relations (Apply mở trang Flow Relations với bản nháp, Save mới ghi Excel).
+- Hiện có: khung Xem trước/Apply/Undo, thẻ xin quyền, nút Review flow (kiểm tra offline), MCP server (bật trong khung AI Preview, cấu hình client ở [docs/MCP_SETUP.md](docs/MCP_SETUP.md)) với `get_status`, 9 tool đọc, `review_diagram`, `validate_project`, `generate_preview`, `submit_proposal` và `get_proposal_status`; mỗi loại dữ liệu hỏi quyền lần đầu, đề xuất hiện ở khung AI Preview và chỉ Apply mới sửa project.
 
 ## Đẩy vào TIA Portal
 `SiemensTiaPushOrchestrator` sinh XML rồi gọi `ISiemensTiaProjectService`:
@@ -81,6 +81,6 @@ Client MCP → GrafcetStudio.Mcp.exe (stdio) → named pipe → app → WebView
 | Template | Handlebars.Net |
 | Parser biểu thức | Sprache |
 | Test | xUnit |
-| AI | MCP server (đang làm, docs/DESIGN_MCP.md) |
+| AI | MCP server (docs/DESIGN_MCP.md) |
 
 Xem thêm [docs/README.md](docs/README.md).
