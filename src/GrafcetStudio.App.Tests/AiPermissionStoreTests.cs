@@ -23,6 +23,12 @@ public class AiPermissionStoreTests : IDisposable
     }
 
     [Fact]
+    public void Grant_KeepsTheGeneratedCodeScope()
+    {
+        Assert.Equal(new[] { "code" }, new AiPermissionStore(_dir).Grant("p", new[] { "code" }));
+    }
+
+    [Fact]
     public void Grant_MergesWithoutDuplicates()
     {
         var store = new AiPermissionStore(_dir);

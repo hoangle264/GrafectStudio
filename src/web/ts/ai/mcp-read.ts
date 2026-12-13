@@ -8,6 +8,12 @@ namespace GrafcetStudioMcpRead {
   /** Every kind of project data a tool can share; validate_project and generate_preview need all of them. */
   export const ALL_DATA_SCOPES = ['project', 'unit', 'diagram', 'step', 'variable', 'io', 'structure'];
 
+  /** The generated PLC code. A permission of its own: allowing every kind of project data never lets the AI read the code. */
+  export const CODE_SCOPE = 'code';
+
+  /** Every scope a tool may ask for. */
+  export const KNOWN_SCOPES = ALL_DATA_SCOPES.concat([CODE_SCOPE]);
+
   export interface ToolSpec {
     /** Permission scopes the user must allow (see AI_SCOPE_LABELS). */
     scopes: string[];
@@ -27,7 +33,7 @@ namespace GrafcetStudioMcpRead {
     get_flow_relations: { scopes: ['diagram'], title: 'AI wants the Flow Relations' },
     review_diagram: { scopes: ['step'], title: 'AI wants the review of a diagram' },
     validate_project: { scopes: ALL_DATA_SCOPES, title: 'AI wants to check the whole project' },
-    generate_preview: { scopes: ALL_DATA_SCOPES, title: 'AI wants to preview the generated code' },
+    generate_preview: { scopes: ALL_DATA_SCOPES.concat([CODE_SCOPE]), title: 'AI wants to read the generated code' },
     // No permission card: the proposal itself is shown in the AI Preview panel, and nothing changes until Apply.
     submit_proposal: { scopes: [], title: 'AI proposes a change' },
     get_proposal_status: { scopes: [], title: 'AI asks what happened to its proposal' }
@@ -218,6 +224,6 @@ namespace GrafcetStudioMcpRead {
   }
 
   export const api = {
-    ALL_DATA_SCOPES, TOOLS, argString, projectSummary, units, diagrams, findDiagram, variables, ioMapping, deviceTypes, plcConfig, flowRelations
+    ALL_DATA_SCOPES, CODE_SCOPE, KNOWN_SCOPES, TOOLS, argString, projectSummary, units, diagrams, findDiagram, variables, ioMapping, deviceTypes, plcConfig, flowRelations
   };
 }

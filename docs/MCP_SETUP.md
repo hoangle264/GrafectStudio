@@ -13,7 +13,7 @@ Các tool hiện có. Tool đọc không sửa gì; tool đề xuất chỉ đư
 | `list_variables`, `get_io_mapping`, `list_device_types` | Biến, gán IO, kiểu thiết bị |
 | `get_flow_relations` | Flow Relations của workbook Excel đã liên kết |
 | `review_diagram`, `validate_project` | Rà lỗi một sơ đồ; chạy các bước kiểm tra của Generate cho cả project |
-| `generate_preview` | Sinh code `keyence` hoặc `siemens-lad` của một unit để AI đọc. Không ghi file. |
+| `generate_preview` | Sinh code `keyence` hoặc `siemens-lad` của một unit để AI đọc. Không ghi file. Cần quyền riêng **Generated PLC code**: cho phép mọi dữ liệu project khác vẫn không cho đọc code. |
 | `submit_proposal` | Đề xuất một thay đổi: tạo biến, nhân bản biến, gán IO, tạo kiểu thiết bị, tạo sơ đồ rỗng, thêm step/transition vào sơ đồ đã có, sửa Flow Relations. App kiểm tra rồi hiện ở khung AI Preview. |
 | `get_proposal_status` | Cho AI biết đề xuất đang chờ, đã Apply hay đã bị bỏ. |
 

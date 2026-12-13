@@ -91,7 +91,7 @@ public sealed class ProjectTools
         => CallAsync(McpPipeMethods.ValidateProject, Args(("platform", platform)), cancellationToken);
 
     [McpServerTool(Name = McpPipeMethods.GeneratePreview, ReadOnly = true, Idempotent = true, OpenWorld = false)]
-    [Description("Generates the PLC code of one unit and returns it for reading. No file is written and nothing is sent to a PLC or TIA Portal. Large output is cut; ask for one file to read it whole." + ConventionsNote + PermissionNote)]
+    [Description("Generates the PLC code of one unit and returns it for reading. No file is written and nothing is sent to a PLC or TIA Portal. Large output is cut; ask for one file to read it whole. The generated code has a permission of its own (\"Generated PLC code\"): the user may allow the project data and still deny the code; then do not retry, review the diagrams instead." + ConventionsNote + PermissionNote)]
     public Task<string> GeneratePreview(
         [Description("Target platform: \"keyence\" (Keyence mnemonic list) or \"siemens-lad\" (Siemens LAD SimaticML).")] string platform,
         [Description("Unit id from list_units. Omit for the first unit.")] string? unitId = null,
