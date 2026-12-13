@@ -293,10 +293,39 @@ public static partial class VariableWorkbookWriter
         var nested = sheet.Range("A2:E" + LastRow).AddConditionalFormat().WhenIsTrue($"AND($C2<>\"\",COUNTIF({lists},$C2)=0)");
         nested.Fill.SetBackgroundColor(StructRowFill);
         nested.Font.SetBold();
-        // Alternate shading per struct so neighbouring structs are easy to tell apart.
-        sheet.Range("A2:E" + LastRow).AddConditionalFormat()
-            .WhenIsTrue($"AND($A2<>\"\",MOD(SUMPRODUCT(($A$2:$A2<>\"\")/COUNTIF($A$2:$A2,$A$2:$A2&\"\")),2)=0)")
-            .Fill.SetBackgroundColor(BandFill);
+        ShadeStructBands(sheet);
+    }
+
+    /// <summary>
+    /// Alternate shading per struct on StructData, so neighbouring structs are easy to tell apart: every second
+    /// struct (counted by distinct StructName, top down) gets <see cref="BandFill"/> as a plain cell fill. The app
+    /// knows where each struct starts, so Excel has nothing to recalculate. Older exports did this with a
+    /// conditional format (SUMPRODUCT/COUNTIF over a growing range, billions of counts, Excel froze); that rule
+    /// is removed here. Cells with a fill of the user's own are left alone. Rows added in Excel are not shaded
+    /// until the app next writes the file.
+    /// </summary>
+    internal static void ShadeStructBands(IXLWorksheet sheet)
+    {
+        sheet.ConditionalFormats.Remove(format => format.ConditionalFormatType == XLConditionalFormatType.Expression
+            && format.Values.Values.Any(formula => formula.Value is { } text && text.Contains("SUMPRODUCT", StringComparison.OrdinalIgnoreCase)));
+
+        var columns = WorkbookFormat.StructDataHeaders.Count;
+        var lastRow = sheet.LastRowUsed()?.RowNumber() ?? 1;
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        for (var row = 2; row <= lastRow; row++)
+        {
+            var name = sheet.Cell(row, 1).GetString().Trim();
+            if (name.Length > 0) seen.Add(name);
+            var shaded = name.Length > 0 && seen.Count % 2 == 0;
+            for (var column = 1; column <= columns; column++)
+            {
+                var fill = sheet.Cell(row, column).Style.Fill;
+                var ours = fill.PatternType == XLFillPatternValues.None || fill.BackgroundColor.Equals(BandFill);
+                if (!ours) continue;
+                if (shaded) fill.BackgroundColor = BandFill;
+                else if (fill.PatternType != XLFillPatternValues.None) fill.BackgroundColor = XLColor.NoColor;
+            }
+        }
     }
 
     private static void WriteStructView(

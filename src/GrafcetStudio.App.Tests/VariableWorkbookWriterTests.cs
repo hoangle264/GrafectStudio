@@ -78,6 +78,71 @@ public class VariableWorkbookWriterTests
     }
 
     [Fact]
+    public void StructData_IsShadedPerStructWithCellFills_NotAFormula()
+    {
+        var model = Template();
+        using var workbook = VariableWorkbookWriter.Build(model);
+        var sheet = workbook.Worksheet("StructData");
+
+        Assert.DoesNotContain(sheet.ConditionalFormats.SelectMany(f => f.Values.Values),
+            v => v.Value.Contains("SUMPRODUCT", StringComparison.OrdinalIgnoreCase));
+        var band = XLColor.FromHtml("#EDF3FA");
+        var row = 2;
+        for (var i = 0; i < model.Structs.Count; i++)
+        {
+            foreach (var _ in model.Structs[i].Signals)
+            {
+                for (var column = 1; column <= 5; column++)
+                    Assert.Equal(i % 2 == 1, sheet.Cell(row, column).Style.Fill.BackgroundColor.Equals(band));
+                row++;
+            }
+        }
+        Assert.Equal(XLFillPatternValues.None, sheet.Cell(row, 1).Style.Fill.PatternType);
+    }
+
+    [Fact]
+    public void Rewrite_DropsTheOldShadingFormula_AndShadesNewRows()
+    {
+        using var input = new MemoryStream();
+        using (var old = new XLWorkbook())
+        {
+            var sheet = old.AddWorksheet("StructData");
+            sheet.Cell(1, 1).Value = "StructName";
+            sheet.Cell(2, 1).Value = "A";
+            sheet.Cell(2, 2).Value = "X";
+            sheet.Cell(3, 1).Value = FlowRelationsFormat.FlowStructName;
+            sheet.Cell(3, 2).Value = "Active";
+            sheet.Range("A2:E2998").AddConditionalFormat()
+                .WhenIsTrue("AND($A2<>\"\",MOD(SUMPRODUCT(($A$2:$A2<>\"\")/COUNTIF($A$2:$A2,$A$2:$A2&\"\")),2)=0)")
+                .Fill.SetBackgroundColor(XLColor.FromHtml("#EDF3FA"));
+            old.SaveAs(input);
+        }
+        var folder = Path.Combine(Path.GetTempPath(), $"shade-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(folder);
+        var path = Path.Combine(folder, "vars.xlsx");
+        File.WriteAllBytes(path, input.ToArray());
+        try
+        {
+            // Any Sync write goes through the same rewrite; this one appends the Flow step members to StructData.
+            FlowRelationsWriter.AddFlowStepMembers(path, string.Empty, DateTime.Now);
+
+            using var back = new XLWorkbook(path);
+            var sheet = back.Worksheet("StructData");
+            Assert.Empty(sheet.ConditionalFormats);
+            var band = XLColor.FromHtml("#EDF3FA");
+            var lastRow = sheet.LastRowUsed()!.RowNumber();
+            Assert.True(lastRow > 3);
+            Assert.False(sheet.Cell(2, 1).Style.Fill.BackgroundColor.Equals(band));
+            for (var row = 3; row <= lastRow; row++)
+                Assert.True(sheet.Cell(row, 5).Style.Fill.BackgroundColor.Equals(band), $"row {row}");
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
+    [Fact]
     public void DuplicateMarks_LookAcrossEveryAddressSheet()
     {
         using var workbook = VariableWorkbookWriter.Build(Template());
