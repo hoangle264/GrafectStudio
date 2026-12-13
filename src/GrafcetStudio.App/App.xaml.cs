@@ -44,6 +44,7 @@ public partial class App : PrismApplication
         containerRegistry.RegisterInstance<IHandlebars>(Handlebars.Create());
         containerRegistry.RegisterSingleton<TemplateManager>();
         containerRegistry.RegisterSingleton<ConfigService>();
+        containerRegistry.RegisterSingleton<CodegenRunner>();
         containerRegistry.RegisterSingleton<CodeGenerationOrchestrator>();
         containerRegistry.RegisterSingleton<FileIOOrchestrator>();
         containerRegistry.RegisterSingleton<IDeviceLibraryService, DeviceLibraryService>();
