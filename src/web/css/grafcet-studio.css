@@ -907,6 +907,13 @@ textarea.prop-input{resize:vertical;min-height:70px;height:auto;padding:6px 8px;
 .ai-preview-table{width:100%;border-collapse:collapse;margin-top:6px;font-family:var(--font-mono);font-size:var(--fs-xs);}
 .ai-preview-table td{border-top:1px solid var(--border);padding:4px 3px;vertical-align:top;}
 .ai-preview-table td:first-child{width:74px;color:var(--text3);}
+.ai-fr-wrap{overflow-x:auto;}
+.ai-fr-table th{text-align:left;font-weight:600;color:var(--text3);padding:3px;white-space:nowrap;}
+.ai-fr-table td:first-child{width:auto;white-space:nowrap;}
+.ai-fr-table tr.ai-fr-add td{background:color-mix(in srgb,var(--green) 14%,transparent);}
+.ai-fr-table tr.ai-fr-update td{background:color-mix(in srgb,var(--amber) 14%,transparent);}
+.ai-fr-table tr.ai-fr-delete td{background:color-mix(in srgb,var(--red) 14%,transparent);text-decoration:line-through;}
+.ai-fr-old{color:var(--text3);text-decoration:line-through;}
 .ai-preview-json{white-space:pre-wrap;max-height:130px;overflow:auto;background:var(--s2);border:1px solid var(--border);border-radius:var(--radius);padding:6px;font-size:var(--fs-xs);color:var(--text2);}
 .ai-message-list{margin:6px 0 0 0;padding-left:16px;color:var(--text2);}
 .ai-message-list.ai-errors{color:var(--red);}

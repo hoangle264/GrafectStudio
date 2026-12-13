@@ -37,7 +37,9 @@
     'clone-variable': ['variable', 'unit', 'diagram'],
     'map-io': ['variable', 'io'],
     'create-flow': ['variable', 'unit', 'diagram', 'step', 'io'],
-    'create-structure': ['structure']
+    'create-structure': ['structure'],
+    'create-diagram': ['unit', 'diagram', 'variable'],
+    'edit-flow-relations': ['diagram']
   };
 
   function isRecord(value: unknown): value is Record<string, unknown> {

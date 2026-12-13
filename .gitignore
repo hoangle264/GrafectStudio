@@ -110,6 +110,8 @@ src/web/js/editor/flow-relations-ui.js
 src/web/js/codegen/output-diff.js
 src/web/js/ai/mcp-read.js
 src/web/js/editor/mcp-tools.js
+src/web/js/editor/mcp-proposals.js
+src/web/js/ai/flow-relations-ops.js
 src/web/js/editor/device-library.js
 src/web/js/editor/device-library-ui.js
 # Generated icons

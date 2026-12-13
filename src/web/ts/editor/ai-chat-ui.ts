@@ -287,6 +287,7 @@ function aiChatMakeApplyContext(): GrafcetStudioAIApply.ApplyContext {
     saveProject: typeof saveProject === "function" ? saveProject : undefined,
     renderTree: typeof renderTree === "function" ? renderTree : undefined,
     renderGlobalVarTable: typeof renderGlobalVarTable === "function" ? renderGlobalVarTable : undefined,
+    findNextAvailableBaseMr: typeof findNextAvailableBaseMr === 'function' ? findNextAvailableBaseMr : undefined,
     refresh: function() {
       if (typeof syncStructDataFromProjectData === 'function') syncStructDataFromProjectData();
       if (typeof syncVariableSignalAddressesFromDeviceTypes === 'function') syncVariableSignalAddressesFromDeviceTypes();
@@ -372,6 +373,8 @@ function aiChatRenderPreview(proposal: AiChatProposal): string {
   if (proposal.intent === 'map-io') return aiChatRenderMapIOPreview(data as unknown as GrafcetStudioAIContracts.MapIOProposalData);
   if (proposal.intent === 'create-structure') return aiChatRenderStructurePreview(data as unknown as GrafcetStudioAIContracts.CreateStructureProposalData);
   if (proposal.intent === 'create-flow') return aiChatRenderFlowPreview(data as unknown as GrafcetStudioAIContracts.CreateFlowProposalData);
+  if (proposal.intent === 'create-diagram') return aiChatRenderDiagramPreview(data as unknown as GrafcetStudioAIContracts.CreateDiagramProposalData);
+  if (proposal.intent === 'edit-flow-relations') return aiFlowRelationsPreviewHtml(proposal);
   return '<pre class="ai-preview-json">' + aiChatEscape(JSON.stringify(data, null, 2)) + '</pre>';
 }
 
@@ -423,9 +426,26 @@ function aiChatRenderFlowPreview(data: GrafcetStudioAIContracts.CreateFlowPropos
   const transitionRows = (flow.transitions || []).map(function(t) {
     return [ends(t.id, false) + ' -> ' + ends(t.id, true), t.condition || '(always)'];
   });
-  return aiChatRenderRows([['Flow', flow.name || flow.id], ['Mode', flow.mode]]) +
+  const target = (project.diagrams || []).find(function(d) { return d.id === flow.id; })
+    || (project.diagrams || []).find(function(d) { return !!flow.name && String(d.name || '').toLowerCase() === String(flow.name).toLowerCase(); });
+  return aiChatRenderRows([['Adds to diagram', target ? target.name : (flow.name || flow.id) + ' (not found)']]) +
     aiChatRenderTable(['Step', 'Label', 'Actions'], stepRows) +
     aiChatRenderTable(['Transition', 'Condition'], transitionRows);
+}
+
+function aiChatRenderDiagramPreview(data: GrafcetStudioAIContracts.CreateDiagramProposalData): string {
+  const unit = (project.units || []).find(function(u) { return u.id === data.unitId; });
+  const rows: Array<[string, unknown]> = [
+    ['Name', data.name],
+    ['Unit', unit ? unit.name : data.unitId],
+    ['Type', data.diagramType],
+    ['Mode', data.mode || 'Auto']
+  ];
+  if (data.caller) {
+    const caller = (project.diagrams || []).find(function(d) { return d.id === data.caller!.diagramId; });
+    rows.push(['Called by', (caller ? caller.name : data.caller.diagramId) + ', step ' + (data.caller.stepNumber != null ? data.caller.stepNumber : data.caller.stepId)]);
+  }
+  return aiChatRenderRows(rows) + '<div class="ai-proposal-summary">An empty diagram is created; steps are added by a create-flow proposal.</div>';
 }
 
 // ---------- Form editing ----------
@@ -506,7 +526,8 @@ function aiChatRenderList(items: unknown[] | undefined, className: string): stri
 }
 
 function aiChatCanApply(record: AiChatProposalRecord | null): boolean {
-  return !!record && !!record.preview && record.preview.ok && record.proposal.status === 'validated';
+  if (!record || !record.preview || !record.preview.ok || record.proposal.status !== 'validated') return false;
+  return record.proposal.intent !== 'edit-flow-relations' || aiFlowRelationsReady(record.proposal.id);
 }
 
 function aiChatRenderProposal(record: AiChatProposalRecord): string {
@@ -514,6 +535,8 @@ function aiChatRenderProposal(record: AiChatProposalRecord): string {
   const preview = record.preview || { ok: false, errors: ['Preview was not run.'], warnings: [] };
   const appliedOrDiscarded = proposal.status === 'applied' || proposal.status === 'discarded';
   const canApply = aiChatCanApply(record) && !appliedOrDiscarded;
+  // Flow Relations edits were checked against the workbook as read when they arrived: ask the AI for a new one instead.
+  const canEdit = !appliedOrDiscarded && proposal.intent !== 'edit-flow-relations';
   const form = record.editing && !record.editJson ? aiChatRenderEditForm(proposal) : '';
   const editBox = record.editing
     ? (form
@@ -535,7 +558,7 @@ function aiChatRenderProposal(record: AiChatProposalRecord): string {
     '<div class="ai-proposal-actions">' +
       '<button class="btn a" onclick="aiChatApplyProposal(\'' + aiChatEscape(proposal.id) + '\')" ' + (canApply ? '' : 'disabled') + '>Apply</button>' +
       '<button class="btn r" onclick="aiChatDiscardProposal(\'' + aiChatEscape(proposal.id) + '\')" ' + (appliedOrDiscarded ? 'disabled' : '') + '>Discard</button>' +
-      '<button class="btn" onclick="aiChatEditProposal(\'' + aiChatEscape(proposal.id) + '\')" ' + (appliedOrDiscarded ? 'disabled' : '') + '>Edit</button>' +
+      '<button class="btn" onclick="aiChatEditProposal(\'' + aiChatEscape(proposal.id) + '\')" ' + (canEdit ? '' : 'disabled') + '>Edit</button>' +
       (record.undo && !record.undone ? '<button class="btn" onclick="aiChatUndoProposal(\'' + aiChatEscape(proposal.id) + '\')">Undo</button>' : '') +
     '</div>' + editBox;
 }
@@ -625,6 +648,11 @@ function aiChatApplyProposal(proposalId: string): void {
     aiChatRender();
     return;
   }
+  if (record.proposal.intent === 'edit-flow-relations') {
+    record.preview = aiFlowRelationsApply(record.proposal);
+    aiChatRender();
+    return;
+  }
   try {
     const before = aiChatTakeSnapshot();
     const result = aiChatBridge()!.applyLayer.applyProposal(record.proposal, { context: aiChatMakeApplyContext() });
@@ -708,14 +736,7 @@ function aiChatSaveEdit(proposalId: string): void {
 
 /** Every label an action or condition may legitimately reference in this diagram. */
 function aiFlowReviewKnownVariables(diagramState: { vars?: Array<{ label?: string }> } | null): string[] {
-  const labels: string[] = [];
-  const add = function(label: unknown) { const text = aiChatText(label, ''); if (text) labels.push(text); };
-  const buckets = project.variables || { imported: [], user: [] };
-  ([] as Array<{ label?: string }>).concat(buckets.imported || [], buckets.user || [], (project.excelVars || []) as Array<{ label?: string }>)
-    .forEach(function(v) { add(v && v.label); });
-  Object.keys(project.unitConfig || {}).forEach(function(key) { const cfg = (project.unitConfig as Record<string, { label?: string }>)[key]; add((cfg && cfg.label) || key); });
-  ((diagramState && diagramState.vars) || []).forEach(function(v) { add(v && v.label); });
-  return labels;
+  return GrafcetStudioAIApply.knownVariableLabels(project, diagramState);
 }
 
 function aiFlowReviewRun(diagramId: string): { name: string; findings: GrafcetStudioFlowReview.Finding[] } {
@@ -746,22 +767,6 @@ function aiChatReviewActiveFlow(): void {
   const review = aiFlowReviewRun(activeDiagramId);
   aiChatAddMessage('user', 'Review flow "' + review.name + '"');
   aiChatAddMessage('assistant', 'Structural check of "' + review.name + '":\n' + GrafcetStudioFlowReview.formatFindings(review.findings), { error: review.findings.some(function(f) { return f.severity === 'error'; }) });
-}
-
-/**
- * Runs the same parser, validator and dry-run as any proposal; errors go back to the AI so it can fix them.
- * The MCP submit_proposal tool (docs/DESIGN_MCP.md, P4) calls this.
- */
-function aiSubmitProposal(proposalJson: string): Record<string, unknown> {
-  const bridge = aiChatBridge();
-  if (!bridge) return { accepted: false, errors: ['AI bridge is not available.'] };
-  const parsed = bridge.proposalParser.parseAiProposalResponse(proposalJson);
-  if (!parsed.ok || !parsed.value) return { accepted: false, errors: parsed.errors.length ? parsed.errors : ['Proposal JSON is invalid.'] };
-  const normalized = bridge.proposalParser.normalizeAiProposal(aiChatClone(parsed.value));
-  const preview = aiChatValidatePreview(normalized);
-  if (!preview.ok) return { accepted: false, errors: preview.errors };
-  aiChatAddProposal(normalized, proposalJson);
-  return { accepted: true, done: true, warnings: preview.warnings };
 }
 
 function aiPermissionCurrentProjectId(): string {

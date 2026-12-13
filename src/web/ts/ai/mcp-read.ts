@@ -27,7 +27,10 @@ namespace GrafcetStudioMcpRead {
     get_flow_relations: { scopes: ['diagram'], title: 'AI wants the Flow Relations' },
     review_diagram: { scopes: ['step'], title: 'AI wants the review of a diagram' },
     validate_project: { scopes: ALL_DATA_SCOPES, title: 'AI wants to check the whole project' },
-    generate_preview: { scopes: ALL_DATA_SCOPES, title: 'AI wants to preview the generated code' }
+    generate_preview: { scopes: ALL_DATA_SCOPES, title: 'AI wants to preview the generated code' },
+    // No permission card: the proposal itself is shown in the AI Preview panel, and nothing changes until Apply.
+    submit_proposal: { scopes: [], title: 'AI proposes a change' },
+    get_proposal_status: { scopes: [], title: 'AI asks what happened to its proposal' }
   };
 
   const MAX_ITEMS = 5000;

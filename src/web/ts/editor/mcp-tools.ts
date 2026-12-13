@@ -3,7 +3,7 @@
 // MCP read tools, page side (docs/DESIGN_MCP.md, P3). The host hands each tool call to mcpHandleToolRequest and waits
 // for the MCP_TOOL_RESULT message. Data is read first (a wrong id fails before anything is shown), then the user is
 // asked in the AI panel unless the kind of data was already allowed, and only then does the answer leave the page.
-// Nothing here changes the project: no save, no file, no proposal.
+// Nothing here changes the project: no save, no file. Proposals (mcp-proposals.ts) only reach the AI Preview panel.
 
 interface McpToolRequest { id: string; tool: string; args?: Record<string, unknown>; }
 
@@ -78,6 +78,8 @@ async function mcpCompute(tool: string, args: Record<string, unknown>): Promise<
     case 'get_flow_relations': return { result: await mcpFlowRelations(args) };
     case 'generate_preview': return mcpCodegenInput(args);
     case 'validate_project': return mcpValidateInput(args);
+    case 'submit_proposal': return { result: await mcpSubmitProposal(args) };
+    case 'get_proposal_status': return { result: mcpProposalStatus(args) };
   }
   throw new Error('Tool "' + tool + '" is not handled by the page.');
 }
