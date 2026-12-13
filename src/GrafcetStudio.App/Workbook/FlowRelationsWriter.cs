@@ -77,6 +77,9 @@ public static class FlowRelationsWriter
         using (var workbook = new XLWorkbook(input))
         {
             edit(workbook);
+            // StructData rows may have been added; this also drops the slow shading rule of older exports.
+            if (workbook.TryGetWorksheet(WorkbookFormat.StructDataSheet, out var structData))
+                VariableWorkbookWriter.ShadeStructBands(structData);
             using var memory = new MemoryStream();
             workbook.SaveAs(memory);
             output = memory.ToArray();

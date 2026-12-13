@@ -90,8 +90,13 @@ namespace GrafcetStudioTemplateEditor {
       .replace(/'/g, '&#39;');
   }
 
+  /** The text between {{ and }} without whitespace control ({{~#if x~}}, {{/if~}}), which is not part of the name. */
+  function expressionBody(inner: string): string {
+    return inner.trim().replace(/^~/, '').replace(/~$/, '').trim();
+  }
+
   function classForExpression(expression: string): string {
-    const inner = expression.slice(2, -2).trim();
+    const inner = expressionBody(expression.slice(2, -2));
     if (inner.startsWith('!')) return 'hbs-comment';
     if (/^#(each|if|unless|with)\b/.test(inner)) return 'hbs-block';
     if (/^\/(each|if|unless|with)$/.test(inner)) return 'hbs-block-end';
@@ -146,7 +151,7 @@ namespace GrafcetStudioTemplateEditor {
         break;
       }
 
-      const inner = match[1].trim();
+      const inner = expressionBody(match[1]);
       const open = inner.match(/^#(each|if|unless|with)\b/);
       const close = inner.match(/^\/(each|if|unless|with)$/);
       if (inner === 'else' || /^else\s/.test(inner)) {
