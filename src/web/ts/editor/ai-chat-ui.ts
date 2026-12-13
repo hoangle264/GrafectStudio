@@ -89,7 +89,8 @@ const AI_SCOPE_LABELS: Record<string, string> = {
   diagram: 'Diagram info',
   step: 'Steps, transitions and connections',
   io: 'IO mapping',
-  structure: 'Device structures'
+  structure: 'Device structures',
+  code: 'Generated PLC code'
 };
 
 function aiChatBridge(): GrafcetStudioAIBridge.AiBridgeApi | null {

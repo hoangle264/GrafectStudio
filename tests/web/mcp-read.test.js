@@ -88,5 +88,6 @@ run('flow relations, all', () => { const r = M.flowRelations(model, issues, {});
 run('flow relations scrub paths', () => JSON.stringify(M.flowRelations(model, issues, {})).indexOf('notes.txt') < 0, 'OK true');
 run('unknown flow lists the codes', () => M.flowRelations(model, issues, { flow: 'F9' }), /ERR No flow with code "F9".*F1, F2, F3/);
 
-run('every tool has scopes the app knows', () => Object.keys(M.TOOLS).every(t => M.TOOLS[t].scopes.every(s => M.ALL_DATA_SCOPES.indexOf(s) >= 0)), 'OK true');
-run('codegen tools need every kind of data', () => M.TOOLS.generate_preview.scopes.length + ',' + M.TOOLS.validate_project.scopes.length, 'OK 7,7');
+run('every tool has scopes the app knows', () => Object.keys(M.TOOLS).every(t => M.TOOLS[t].scopes.every(s => M.KNOWN_SCOPES.indexOf(s) >= 0)), 'OK true');
+run('codegen tools need every kind of data', () => M.TOOLS.generate_preview.scopes.length + ',' + M.TOOLS.validate_project.scopes.length, 'OK 8,7');
+run('only generate_preview reads the generated code', () => Object.keys(M.TOOLS).filter(t => M.TOOLS[t].scopes.indexOf(M.CODE_SCOPE) >= 0).join(','), 'OK generate_preview');

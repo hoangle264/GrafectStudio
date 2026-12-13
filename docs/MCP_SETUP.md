@@ -7,18 +7,25 @@ Các tool hiện có. Tool đọc không sửa gì; tool đề xuất chỉ đư
 | Tool | Việc |
 |---|---|
 | `get_status` | Kiểm tra đã kết nối được chưa. Không gửi dữ liệu project. |
+| `get_conventions` | Quy ước riêng của app (vd. step cuối tự quay về step đầu, không vẽ nối) cộng ghi chú của bạn. Không gửi dữ liệu project. |
 | `get_project_summary`, `get_plc_config` | Tóm tắt project; loại PLC và chế độ địa chỉ của từng sơ đồ (không gửi IP/port) |
 | `list_units`, `list_diagrams`, `get_diagram` | Unit, danh sách sơ đồ, nội dung một sơ đồ |
 | `list_variables`, `get_io_mapping`, `list_device_types` | Biến, gán IO, kiểu thiết bị |
 | `get_flow_relations` | Flow Relations của workbook Excel đã liên kết |
 | `review_diagram`, `validate_project` | Rà lỗi một sơ đồ; chạy các bước kiểm tra của Generate cho cả project |
-| `generate_preview` | Sinh code `keyence` hoặc `siemens-lad` của một unit để AI đọc. Không ghi file. |
+| `generate_preview` | Sinh code `keyence` hoặc `siemens-lad` của một unit để AI đọc. Không ghi file. Cần quyền riêng **Generated PLC code**: cho phép mọi dữ liệu project khác vẫn không cho đọc code. |
 | `submit_proposal` | Đề xuất một thay đổi: tạo biến, nhân bản biến, gán IO, tạo kiểu thiết bị, tạo sơ đồ rỗng, thêm step/transition vào sơ đồ đã có, sửa Flow Relations. App kiểm tra rồi hiện ở khung AI Preview. |
 | `get_proposal_status` | Cho AI biết đề xuất đang chờ, đã Apply hay đã bị bỏ. |
 
 Lần đầu AI đọc một loại dữ liệu, khung AI Preview hiện thẻ xin quyền kèm đúng dữ liệu sẽ gửi. Chọn **Allow once**, **Allow this session**, **Allow for this project** hoặc **Deny**. Nếu không trả lời trong 45 giây, AI nhận lỗi và có thể hỏi lại. Nút **Revoke** thu hồi mọi quyền đã cấp.
 
 Đề xuất của AI hiện thành thẻ trong khung AI Preview, có **Apply**, **Edit**, **Discard** và **Undo** sau khi Apply. Đề xuất sửa Flow Relations hiện bảng các dòng thêm (xanh), sửa (vàng), xoá (đỏ); **Apply** mở trang Flow Relations với thay đổi là bản nháp, bạn xem lại rồi bấm **Save to Excel** mới ghi vào file.
+
+### Quy ước của app
+
+Sơ đồ trong GrafcetStudio cố ý khác GRAFCET sách vở ở vài chỗ (step cuối tự quay về step đầu, transition trống là hợp lệ, CASE 10/20/30…). MCP server gửi danh sách quy ước này cho AI ngay lúc kết nối (server instructions) và qua tool `get_conventions`, để AI không báo những chỗ đó là lỗi. Danh sách có sẵn nằm ở `src/GrafcetStudio.Mcp/Conventions.cs`.
+
+Muốn thêm quy ước của riêng bạn thì ghi vào file `%APPDATA%\GrafcetStudio\ai-conventions.md`, mỗi quy ước một dòng gạch đầu dòng. Quy ước của bạn được ưu tiên hơn danh sách có sẵn. Không cần build lại: `get_conventions` đọc file ở mỗi lần gọi, còn server instructions đọc lúc client khởi động MCP server, nên khởi động lại client (hoặc `/mcp` reconnect) để AI thấy ngay từ đầu.
 
 ## 1. Bật MCP trong app
 
