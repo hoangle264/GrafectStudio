@@ -2,7 +2,19 @@
 
 GrafcetStudio có một MCP server nhỏ là `GrafcetStudio.Mcp.exe`. Client MCP (Claude Desktop, Claude Code, Cursor, VS Code…) tự chạy exe này. Exe nói chuyện với app GrafcetStudio đang mở qua named pipe của Windows: không mở cổng mạng, và chỉ tài khoản Windows đang dùng mới kết nối được. Thiết kế đầy đủ ở [DESIGN_MCP.md](DESIGN_MCP.md).
 
-Hiện tại (P2) chỉ có tool `get_status`, dùng để kiểm tra đã kết nối được hay chưa. Tool này không gửi dữ liệu project nào.
+Các tool hiện có (chỉ đọc, không tool nào sửa hay lưu project):
+
+| Tool | Việc |
+|---|---|
+| `get_status` | Kiểm tra đã kết nối được chưa. Không gửi dữ liệu project. |
+| `get_project_summary`, `get_plc_config` | Tóm tắt project; loại PLC và chế độ địa chỉ của từng sơ đồ (không gửi IP/port) |
+| `list_units`, `list_diagrams`, `get_diagram` | Unit, danh sách sơ đồ, nội dung một sơ đồ |
+| `list_variables`, `get_io_mapping`, `list_device_types` | Biến, gán IO, kiểu thiết bị |
+| `get_flow_relations` | Flow Relations của workbook Excel đã liên kết |
+| `review_diagram`, `validate_project` | Rà lỗi một sơ đồ; chạy các bước kiểm tra của Generate cho cả project |
+| `generate_preview` | Sinh code `keyence` hoặc `siemens-lad` của một unit để AI đọc. Không ghi file. |
+
+Lần đầu AI đọc một loại dữ liệu, khung AI Preview hiện thẻ xin quyền kèm đúng dữ liệu sẽ gửi. Chọn **Allow once**, **Allow this session**, **Allow for this project** hoặc **Deny**. Nếu không trả lời trong 45 giây, AI nhận lỗi và có thể hỏi lại. Nút **Revoke** thu hồi mọi quyền đã cấp.
 
 ## 1. Bật MCP trong app
 
@@ -70,3 +82,5 @@ Hỏi AI: "Gọi get_status của grafcetstudio". Kết quả mong đợi:
 
 - Biến môi trường `GRAFCETSTUDIO_MCP_PIPE` đổi tên pipe ở cả app lẫn exe. Chỉ dùng cho test hoặc khi chạy hai bản build cạnh nhau.
 - Exe ghi log ra stderr. stdout dành riêng cho giao thức MCP.
+- Mỗi lần tool trả dữ liệu, app ghi tên tool và số byte vào `%APPDATA%\GrafcetStudio\ai_audit.log` (không ghi nội dung).
+- Sau khi cập nhật app, thoát hẳn client MCP rồi mở lại để nó nạp danh sách tool mới.

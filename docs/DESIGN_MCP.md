@@ -1,6 +1,6 @@
 # Kế hoạch: thay AI gọi API (Gemini) bằng MCP
 
-Ngày chốt: 12/12/2026. P1 (dọn dẹp) xong trên nhánh `chore/mcp-p1-cleanup`. P2 (khung MCP) xong trên nhánh `feat/mcp-p2-skeleton`, hướng dẫn cấu hình ở [MCP_SETUP.md](MCP_SETUP.md). P3–P4 chưa viết code.
+Ngày chốt: 12/12/2026. P1 (dọn dẹp) xong trên nhánh `chore/mcp-p1-cleanup`. P2 (khung MCP) xong trên nhánh `feat/mcp-p2-skeleton`, hướng dẫn cấu hình ở [MCP_SETUP.md](MCP_SETUP.md). P3 (tool đọc và kiểm tra) xong trên nhánh `feat/mcp-p3-read-tools`. P4 chưa viết code.
 
 ## 1. Mục tiêu
 
@@ -51,7 +51,7 @@ Client MCP  --stdio-->  GrafcetStudio.Mcp.exe (exe nhỏ đi kèm app)
 
 | Tool | Tác dụng |
 |---|---|
-| `generate_preview(platform)` | Sinh code `keyence`, `siemens-lad`, `siemens-db` hoặc `runtime-plan` và trả nội dung về cho AI đọc |
+| `generate_preview(platform)` | Sinh code `keyence` hoặc `siemens-lad` và trả nội dung về cho AI đọc. (Khi làm P3, app chỉ còn hai generator này: `siemens-db` đã bỏ khi gộp struct Flow, `runtime-plan` không được đăng ký.) |
 
 ### 3.4 Đề xuất
 
@@ -135,6 +135,16 @@ Lưu ý: sau P1, app tạm thời không có AI cho đến khi xong P3.
 ### P3 – Tool đọc và kiểm tra
 - 9 tool đọc ở mục 3.1, có hỏi quyền.
 - `review_diagram`, `validate_project`, `generate_preview`.
+
+Đã làm (13/12/2026):
+- Exe: `ProjectTools` với 12 tool, tất cả đánh dấu read-only. Mỗi tool gọi method pipe cùng tên.
+- App: `McpPageToolBridge` gửi tool call xuống WebView (`mcpHandleToolRequest`, chạy trên luồng UI qua `Dispatcher.InvokeAsync`) và chờ message `MCP_TOOL_RESULT`. Tool cần trang web có timeout 55 s (trang tự bỏ chờ quyền sau 45 s, exe chờ app 60 s); hết giờ thì app gọi `mcpCancelToolRequest` để thẻ xin quyền chuyển sang "AI đã thôi chờ".
+- `generate_preview` / `validate_project`: trang dựng payload giống nút Generate (không gọi `saveProject`), rồi `McpCodegenTools` chạy generator và các checker trong C# qua `CodegenRunner` (tách từ `CodeGenerationOrchestrator`). Không ghi file, không lưu đường dẫn. Payload chứa đường dẫn template/output nên không bao giờ gửi lại cho AI; đường dẫn trong thông báo lỗi bị thay bằng `<path>`.
+- Trang: `ai/mcp-read.ts` (dữ liệu của từng tool, qua sanitizer; bỏ IP/port của PLC) và `editor/mcp-tools.ts` (đọc dữ liệu, hỏi quyền, trả kết quả). Đọc dữ liệu trước rồi mới hỏi quyền, nên id sai báo lỗi mà không hiện thẻ. Quyền "cho project này" đã lưu được đọc từ host trước lần hỏi đầu.
+- Phạm vi quyền mới `project` (tóm tắt project, cấu hình PLC). `validate_project` và `generate_preview` cần đủ 7 phạm vi.
+- `get_flow_relations` đọc workbook đã liên kết qua `READ_FLOW_RELATIONS` như trang Flow Relations, gộp thêm lỗi theo step (check 17/18). Không có workbook liên kết thì báo lỗi, không mở hộp chọn file.
+- Nhật ký `ai_audit.log` ghi mỗi lần tool trả dữ liệu: tên tool và số byte, không ghi nội dung.
+- Test: `McpReadToolsTests` (bridge, dispatcher, codegen tools, end-to-end qua exe) và `tests/web/mcp-read.test.js`.
 
 ### P4 – Đề xuất
 - `submit_proposal`, `get_proposal_status`, nối vào Xem trước/Apply.

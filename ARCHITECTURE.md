@@ -42,6 +42,7 @@ Template Handlebars nằm ở `templates/`, nạp bởi `TemplateLoader` theo t�
 | `GENERATE_CODE` | sinh code theo payload |
 | `AI_PERMISSIONS` | đọc / cấp / thu hồi quyền chia sẻ dữ liệu với AI theo project |
 | `MCP_SETTINGS` | đọc trạng thái / bật / tắt MCP server |
+| `MCP_TOOL_RESULT` | trả lời một tool call MCP mà host đã gửi xuống bằng `mcpHandleToolRequest` |
 | `SAVE_FILE` / `OPEN_FILE` | lưu/mở project |
 | `EXPORT_CODE` | xuất file hoặc ZIP |
 | `BROWSE_CODEGEN_PATH` | chọn đường dẫn device library / template / output |
@@ -60,7 +61,7 @@ Client MCP → GrafcetStudio.Mcp.exe (stdio) → named pipe → app → WebView
 ```
 - AI chỉ đề xuất, không tự sửa project. Đọc dữ liệu phải qua thẻ xin quyền theo từng loại dữ liệu.
 - Intent: create-variable, clone-variable, map-io, create-flow, create-structure.
-- Hiện có: khung Xem trước/Apply/Undo, thẻ xin quyền, nút Review flow (kiểm tra offline), MCP server với tool `get_status` (bật trong khung AI Preview, cấu hình client ở [docs/MCP_SETUP.md](docs/MCP_SETUP.md)). Tool đọc và đề xuất chưa làm (P3–P4).
+- Hiện có: khung Xem trước/Apply/Undo, thẻ xin quyền, nút Review flow (kiểm tra offline), MCP server (bật trong khung AI Preview, cấu hình client ở [docs/MCP_SETUP.md](docs/MCP_SETUP.md)) với `get_status`, 9 tool đọc, `review_diagram`, `validate_project` và `generate_preview`; mỗi loại dữ liệu hỏi quyền lần đầu. Tool đề xuất chưa làm (P4).
 
 ## Đẩy vào TIA Portal
 `SiemensTiaPushOrchestrator` sinh XML rồi gọi `ISiemensTiaProjectService`:
