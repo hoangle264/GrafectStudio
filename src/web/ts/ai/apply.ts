@@ -18,6 +18,8 @@
     renderGlobalVarTable?: () => void;
     refresh?: () => void;
     syncVariableSignalAddressesFromDeviceTypes?: () => boolean;
+    /** Free step base address for a new diagram of this unit (the tree's own rule); 100 when absent. */
+    findNextAvailableBaseMr?: (unitId: string | null, diagramId: string) => string | number;
   }
 
   export interface ApplyOptions { dryRun?: boolean; context?: ApplyContext; }
@@ -33,7 +35,7 @@
   declare function renderTree(): void;
   declare function renderGlobalVarTable(): void;
   declare function saveDiagramData(id: string, state?: DiagramState, nextId?: number, nextStepNum?: number, viewX?: number, viewY?: number, viewScale?: number): void;
-  declare function loadDiagramData(id: string): { nextId?: number; nextStepNum?: number; viewX?: number; viewY?: number; viewScale?: number } | null;
+  declare function loadDiagramData(id: string): { state?: DiagramState; nextId?: number; nextStepNum?: number; viewX?: number; viewY?: number; viewScale?: number } | null;
   declare function syncVariableSignalAddressesFromDeviceTypes(): boolean;
 
   const appliedProposalIds: Record<string, true> = Object.create(null);
@@ -229,14 +231,6 @@
     if (!Array.isArray(projectState.diagrams)) projectState.diagrams = [];
     return projectState.diagrams;
   }
-  function ensureDiagramState(diagram: DiagramMeta): DiagramState {
-    const holder = diagram as unknown as { state?: DiagramState };
-    if (!holder.state || typeof holder.state !== 'object') holder.state = { steps: [], transitions: [], connections: [] };
-    if (!Array.isArray(holder.state.steps)) holder.state.steps = [];
-    if (!Array.isArray(holder.state.transitions)) holder.state.transitions = [];
-    if (!Array.isArray(holder.state.connections)) holder.state.connections = [];
-    return holder.state;
-  }
   function syncDiagramStorage(diagramId: string, state: DiagramState): void {
     if (typeof saveDiagramData !== 'function') return;
     const existing = typeof loadDiagramData === 'function' ? loadDiagramData(diagramId) : null;
@@ -244,22 +238,46 @@
       diagramId,
       state,
       existing && typeof existing.nextId === 'number' ? existing.nextId : 1,
-      existing && typeof existing.nextStepNum === 'number' ? existing.nextStepNum : 1,
+      Math.max(existing && typeof existing.nextStepNum === 'number' ? existing.nextStepNum : 1,
+        (state.steps || []).reduce(function(max, step) { return Math.max(max, Number(step.number) || 0); }, 0) + 1),
       existing && typeof existing.viewX === 'number' ? existing.viewX : 60,
       existing && typeof existing.viewY === 'number' ? existing.viewY : 40,
       existing && typeof existing.viewScale === 'number' ? existing.viewScale : 1
     );
   }
-  function resolveFlowTarget(projectState: Project, proposal: AiProposal, flow: GrafcetStudioAIContracts.AiFlowProposal): DiagramMeta {
-    const flowId = trimString(flow.id);
-    const flowName = trimString(flow.name);
-    const diagrams = ensureProjectDiagrams(projectState);
-    const existing = diagrams.find(function(diagram) { return !!diagram && ((flowId && diagram.id === flowId) || (flowName && trimString(diagram.name).toLowerCase() === flowName.toLowerCase())); });
-    if (existing) return existing;
-    const diagramId = flowId || ('ai-flow-' + sanitizeIdPart(proposal.id));
-    const diagram: DiagramMeta = { id: diagramId, name: flowName || diagramId, mode: flow.mode || 'Manual', diagramType: 'Grafcet' };
-    diagrams.push(diagram);
-    return diagram;
+  /** The diagram a proposal names: by id, else by a name no other diagram has. Never creates one. */
+  function findDiagram(projectState: Project, id: unknown, name?: unknown): DiagramMeta | null {
+    const diagrams = Array.isArray(projectState.diagrams) ? projectState.diagrams : [];
+    const wantedId = trimString(id);
+    if (wantedId) {
+      const byId = diagrams.find(function(d) { return !!d && d.id === wantedId; });
+      if (byId) return byId;
+    }
+    const wantedName = trimString(name) || wantedId;
+    if (!wantedName) return null;
+    const byName = diagrams.filter(function(d) { return !!d && trimString(d.name).toLowerCase() === wantedName.toLowerCase(); });
+    return byName.length === 1 ? byName[0] : null;
+  }
+  /** A copy of the diagram as stored (the canvas writes there), with every list present. */
+  function storedDiagramState(diagramId: string): DiagramState & { parallels: Array<{ id: string }>; vars: Array<{ label?: string }> } {
+    const data = typeof loadDiagramData === 'function' ? loadDiagramData(diagramId) : null;
+    const state = (data && data.state ? JSON.parse(JSON.stringify(data.state)) : {}) as DiagramState & { parallels?: Array<{ id: string }>; vars?: Array<{ label?: string }> };
+    if (!Array.isArray(state.steps)) state.steps = [];
+    if (!Array.isArray(state.transitions)) state.transitions = [];
+    if (!Array.isArray(state.connections)) state.connections = [];
+    if (!Array.isArray(state.parallels)) state.parallels = [];
+    if (!Array.isArray(state.vars)) state.vars = [];
+    return state as DiagramState & { parallels: Array<{ id: string }>; vars: Array<{ label?: string }> };
+  }
+  /** Every label an action or condition may reference in a diagram: project variables, unit configs, the diagram's own vars. */
+  export function knownVariableLabels(projectState: Project, diagramState: { vars?: Array<{ label?: string }> } | null): string[] {
+    const labels: string[] = [];
+    const add = function(label: unknown) { const text = trimString(label); if (text) labels.push(text); };
+    forEachVariable(projectState, function(v) { add(v.label); });
+    const unitConfig = (projectState.unitConfig || {}) as Record<string, { label?: string }>;
+    Object.keys(unitConfig).forEach(function(key) { add((unitConfig[key] && unitConfig[key].label) || key); });
+    ((diagramState && diagramState.vars) || []).forEach(function(v) { add(v && v.label); });
+    return labels;
   }
   function cloneStep(step: Step): Step { return JSON.parse(JSON.stringify(step)) as Step; }
   function cloneTransition(transition: Transition): Transition { return JSON.parse(JSON.stringify(transition)) as Transition; }
@@ -312,12 +330,14 @@
     if (!variable && typeof raw.expression === 'string') variable = raw.expression.split('=')[0].trim();
     if (!variable) return null;
     const qualifier = trimString(raw.qualifier) as GrafcetStudioProject.ActionQualifier;
-    return {
+    const result: GrafcetStudioProject.StepAction = {
       qualifier: qualifier || 'N',
       variable,
       address: raw.address == null ? '' : trimString(raw.address),
       timeMs: Number(raw.timeMs || raw.time || 0)
     };
+    if (raw.value != null && trimString(raw.value) !== '') result.value = trimString(raw.value);
+    return result;
   }
 
   type FlowLayoutNode = { kind: "step" | "transition"; node: GrafcetStudioProject.Step | GrafcetStudioProject.Transition; id: string };
@@ -383,11 +403,14 @@
 
   function materializeFlowLayout(state: DiagramState, flow: GrafcetStudioAIContracts.AiFlowProposal): void {
     const orderedNodes = orderFlowLayoutNodes(flow);
+    const existingX = (state.steps as Array<{ x?: number }>).concat(state.transitions as Array<{ x?: number }>)
+      .map(function(node) { return Number(node.x); }).filter(function(x) { return Number.isFinite(x); });
+    const column = existingX.length ? Math.max.apply(null, existingX) + 260 : 160;
     let nextStepNumber = state.steps.reduce(function(max, step) { return Math.max(max, Number(step.number) || 0); }, 0);
     let stepIndex = 0;
     orderedNodes.forEach(function(item, index) {
       const node = item.node as { x?: number; y?: number };
-      if (typeof node.x !== 'number' || !Number.isFinite(node.x)) node.x = 160;
+      if (typeof node.x !== 'number' || !Number.isFinite(node.x)) node.x = column;
       if (typeof node.y !== 'number' || !Number.isFinite(node.y)) node.y = getFlowNodeY(index);
       if (item.kind === 'step') {
         const step = item.node as GrafcetStudioProject.Step;
@@ -402,63 +425,219 @@
     if (!Array.isArray(baseState.vars)) baseState.vars = [];
   }
 
-  function validateCreateFlowPreconditions(proposal: AiProposal): ApplyResult {
+  /** Findings of the review that the proposal adds; a finding the diagram already had is not the proposal's. */
+  function reviewAddedFindings(before: DiagramState & { parallels: Array<{ id: string }> }, after: DiagramState & { parallels: Array<{ id: string }> }, known: string[]): GrafcetStudioFlowReview.Finding[] {
+    if (typeof GrafcetStudioFlowReview === 'undefined') return [];
+    const run = function(state: DiagramState & { parallels: Array<{ id: string }> }) {
+      return GrafcetStudioFlowReview.reviewDiagram({ steps: state.steps, transitions: state.transitions, connections: state.connections, parallels: state.parallels, knownVariables: known });
+    };
+    const had: Record<string, number> = Object.create(null);
+    run(before).forEach(function(f) { had[f.message] = (had[f.message] || 0) + 1; });
+    return run(after).filter(function(f) {
+      if (had[f.message]) { had[f.message] -= 1; return false; }
+      return true;
+    });
+  }
+
+  /** The target diagram's stored state with the proposal's nodes added (positions, numbers and actions filled in). */
+  function mergeFlowIntoDiagram(target: DiagramMeta, flow: GrafcetStudioAIContracts.AiFlowProposal): { before: ReturnType<typeof storedDiagramState>; after: ReturnType<typeof storedDiagramState> } {
+    const before = storedDiagramState(target.id);
+    const after = storedDiagramState(target.id);
+    const added = JSON.parse(JSON.stringify(flow)) as GrafcetStudioAIContracts.AiFlowProposal;
+    materializeFlowLayout(after, added);
+    after.steps = after.steps.concat((added.steps || []).map(cloneStep));
+    after.transitions = after.transitions.concat((added.transitions || []).map(cloneTransition));
+    after.connections = after.connections.concat(((added.connections || []) as Connection[]).map(cloneConnection));
+    return { before, after };
+  }
+
+  function validateCreateFlowPreconditions(proposal: AiProposal, context: ApplyContext): ApplyResult {
     const data = proposal.data as GrafcetStudioAIContracts.CreateFlowProposalData;
     const flow = data.flow;
     const errors: string[] = [];
     const warnings: string[] = [];
+    const projectState = context.getProject();
+    const target = findDiagram(projectState, flow.id, flow.name);
+    if (!target) {
+      return fail(proposal.id, true, ['Diagram "' + (trimString(flow.id) || trimString(flow.name)) + '" does not exist. create-flow only adds to an existing diagram: '
+        + 'set flow.id to an id from list_diagrams, or create the diagram first with create-diagram.']);
+    }
+    const existing = storedDiagramState(target.id);
+    const existingIds: Record<string, true> = Object.create(null);
+    existing.steps.forEach(function(s) { existingIds[trimString(s.id)] = true; });
+    existing.transitions.forEach(function(t) { existingIds[trimString(t.id)] = true; });
+    existing.parallels.forEach(function(p) { existingIds[trimString(p.id)] = true; });
+    const usedNumbers: Record<string, string> = Object.create(null);
+    existing.steps.forEach(function(s) { if (Number(s.number) > 0) usedNumbers[String(Number(s.number))] = 'already used in "' + (target.name || target.id) + '"'; });
+
     const ids: Record<string, true> = Object.create(null);
     (flow.steps || []).forEach(function(step, index) {
       const stepId = trimString(step.id);
       if (!stepId) errors.push('Flow step ' + index + ' requires a non-empty id.');
       if (stepId && ids[stepId]) errors.push('Flow proposal contains duplicate node id: ' + stepId + '.');
+      if (stepId && existingIds[stepId]) errors.push('Step id ' + stepId + ' is already used in the diagram; give new nodes new ids.');
       if (stepId) ids[stepId] = true;
+      if (step.number != null) {
+        const n = Number(step.number);
+        if (!Number.isInteger(n) || n < 1) errors.push('Step ' + (stepId || index) + ' has number ' + step.number + '; a step number is a whole number >= 1.');
+        else if (usedNumbers[String(n)]) errors.push('Step number ' + n + ' is ' + usedNumbers[String(n)] + '.');
+        else usedNumbers[String(n)] = 'given twice in this proposal';
+      }
     });
     (flow.transitions || []).forEach(function(transition, index) {
       const transitionId = trimString(transition.id);
       if (!transitionId) errors.push('Flow transition ' + index + ' requires a non-empty id.');
       if (transitionId && ids[transitionId]) errors.push('Flow proposal contains duplicate node id: ' + transitionId + '.');
+      if (transitionId && existingIds[transitionId]) errors.push('Transition id ' + transitionId + ' is already used in the diagram; give new nodes new ids.');
       if (transitionId) ids[transitionId] = true;
     });
     ((flow.connections || []) as GrafcetStudioProject.Connection[]).forEach(function(connection, index) {
       const from = connectionEndpoint(connection, 'from');
       const to = connectionEndpoint(connection, 'to');
       if (!from || !to) errors.push('Flow connection ' + index + ' requires non-empty from/to endpoints.');
-      if (from && !ids[from]) errors.push('Flow connection ' + index + ' references missing from id: ' + from + '.');
-      if (to && !ids[to]) errors.push('Flow connection ' + index + ' references missing to id: ' + to + '.');
+      if (from && !ids[from] && !existingIds[from]) errors.push('Flow connection ' + index + ' references missing from id: ' + from + '.');
+      if (to && !ids[to] && !existingIds[to]) errors.push('Flow connection ' + index + ' references missing to id: ' + to + '.');
     });
-    if (!errors.length) {
-      const nodeCount = (flow.steps || []).length + (flow.transitions || []).length;
-      if (Object.keys(ids).length !== nodeCount) warnings.push('Flow proposal contains duplicate ids; proposal should use unique node ids only.');
-    }
+    if (errors.length) return fail(proposal.id, true, unique(errors), warnings);
+
+    // The built-in review of the diagram as it would be: a new unknown variable is an error, anything else new is a warning.
+    const merged = mergeFlowIntoDiagram(target, flow);
+    reviewAddedFindings(merged.before, merged.after, knownVariableLabels(projectState, merged.after)).forEach(function(finding) {
+      if (finding.code === 'unknown-action-variable' || finding.code === 'unknown-condition-variable') errors.push(finding.message);
+      else warnings.push('Review: ' + finding.message);
+    });
     return errors.length ? fail(proposal.id, true, unique(errors), warnings) : success(proposal.id, true, Object.keys(ids), warnings, false);
   }
 
   function applyCreateFlow(proposal: AiProposal, context: ApplyContext, preflight: ApplyResult): ApplyResult {
     const projectState = context.getProject();
     const data = proposal.data as GrafcetStudioAIContracts.CreateFlowProposalData;
-    const flow = data.flow;
-    const warnings = preflight.warnings.slice();
-    const target = resolveFlowTarget(projectState, proposal, flow);
-    const state = ensureDiagramState(target);
-    if (state.steps.length || state.transitions.length || state.connections.length) warnings.push('Flow target already had diagram state; appending proposal nodes to existing state.');
-    materializeFlowLayout(state, flow);
-    const steps = (flow.steps || []).map(cloneStep);
-    const transitions = (flow.transitions || []).map(cloneTransition);
-    const connections = (flow.connections || []).map(cloneConnection);
-    state.steps = state.steps.concat(steps);
-    state.transitions = state.transitions.concat(transitions);
-    state.connections = state.connections.concat(connections);
-    syncDiagramStorage(target.id, state);
-    if (flow.name) target.name = flow.name;
-    if (flow.type) target.diagramType = flow.type;
-    if (flow.mode) target.mode = flow.mode;
+    const target = findDiagram(projectState, data.flow.id, data.flow.name);
+    if (!target) return fail(proposal.id, false, ['The target diagram no longer exists.']);
+    const merged = mergeFlowIntoDiagram(target, data.flow);
+    syncDiagramStorage(target.id, merged.after);
     proposal.status = 'applied';
     appliedProposalIds[proposal.id] = true;
     if (context.saveProject) context.saveProject();
     if (context.renderTree) context.renderTree();
     if (context.refresh) context.refresh();
-    return success(proposal.id, false, preflight.affectedIds.length ? preflight.affectedIds : (steps as Step[]).map(function(step) { return step.id; }).concat((transitions as Transition[]).map(function(transition) { return transition.id; })), warnings, true);
+    return success(proposal.id, false, preflight.affectedIds, preflight.warnings.slice(), true);
+  }
+
+  // ---- create-diagram (docs/DESIGN_MCP.md 4.1) ----
+
+  function findStep(state: DiagramState, ref: { stepId?: string; stepNumber?: number }): Step | null {
+    const byId = ref.stepId ? state.steps.find(function(s) { return trimString(s.id) === trimString(ref.stepId); }) : undefined;
+    if (byId) return byId;
+    if (ref.stepNumber != null) {
+      const matches = state.steps.filter(function(s) { return Number(s.number) === Number(ref.stepNumber); });
+      if (matches.length === 1) return matches[0];
+    }
+    return null;
+  }
+
+  function validateCreateDiagramPreconditions(proposal: AiProposal, context: ApplyContext): ApplyResult {
+    const projectState = context.getProject();
+    const data = proposal.data as GrafcetStudioAIContracts.CreateDiagramProposalData;
+    const name = trimString(data.name);
+    const unitId = trimString(data.unitId);
+    const errors: string[] = [];
+    const warnings: string[] = [];
+    const unit = (projectState.units || []).find(function(u) { return u && u.id === unitId; });
+    if (!unit) errors.push('No unit with id "' + unitId + '". Use an id from list_units.');
+    if (!isValidTagName(name)) errors.push('Invalid diagram name "' + name + '": use only ' + TAG_NAME_RULE + '.');
+    const sameUnit = (projectState.diagrams || []).filter(function(d) { return !!d && (d.unitId || '') === unitId; });
+    if (sameUnit.some(function(d) { return trimString(d.name).toLowerCase() === name.toLowerCase(); })) errors.push('Unit "' + (unit ? unit.name || unit.id : unitId) + '" already has a diagram named "' + name + '".');
+
+    if (data.diagramType === 'Macro') {
+      if (data.caller) errors.push('Only a MacroStep diagram has a caller; leave caller out for a Macro.');
+    } else if (!data.caller) {
+      errors.push('A MacroStep diagram needs caller: the macro step (in a Macro diagram of the same unit) that will call it.');
+    } else {
+      const callerDiagram = findDiagram(projectState, data.caller.diagramId);
+      if (!callerDiagram) errors.push('Caller diagram "' + data.caller.diagramId + '" does not exist.');
+      else {
+        if ((callerDiagram.unitId || '') !== unitId) errors.push('The caller diagram "' + callerDiagram.name + '" is in another unit; a MacroStep is called from its own unit.');
+        if ((callerDiagram.diagramType || 'Macro') === 'MacroStep') errors.push('The caller diagram "' + callerDiagram.name + '" is itself a MacroStep; MacroSteps cannot be nested.');
+        const callerState = storedDiagramState(callerDiagram.id);
+        const step = findStep(callerState, data.caller);
+        if (!step) errors.push('No step ' + (data.caller.stepId || data.caller.stepNumber) + ' in "' + callerDiagram.name + '" (give stepId, or a step number used once).');
+        else if (step.kind !== 'macro') errors.push('Step ' + step.number + ' of "' + callerDiagram.name + '" is not a macro step. Ask the user to make it a macro step, or pick one.');
+        else if (step.macroFlowId && findDiagram(projectState, step.macroFlowId)) errors.push('Step ' + step.number + ' of "' + callerDiagram.name + '" already calls another MacroStep; one macro step calls one MacroStep.');
+      }
+      const ports: ProjectVariable[] = [];
+      forEachVariable(projectState, function(v) { if (trimString(v.label).toLowerCase() === name.toLowerCase()) ports.push(v); });
+      if (!ports.length) errors.push('No MacroPort variable named "' + name + '". A MacroStep needs one with the same name: create it first (create-variable with format "MacroPort", or in the linked workbook).');
+      else if (ports.length > 1) errors.push('More than one variable is named "' + name + '"; the MacroPort variable must be unique.');
+      else if (trimString(ports[0].format || ports[0].dataType) !== 'MacroPort') errors.push('Variable "' + name + '" is a ' + (ports[0].format || ports[0].dataType) + ', not a MacroPort.');
+    }
+    return errors.length ? fail(proposal.id, true, unique(errors), warnings) : success(proposal.id, true, [name], warnings, false);
+  }
+
+  function applyCreateDiagram(proposal: AiProposal, context: ApplyContext, preflight: ApplyResult): ApplyResult {
+    const projectState = context.getProject();
+    const data = proposal.data as GrafcetStudioAIContracts.CreateDiagramProposalData;
+    const diagrams = ensureProjectDiagrams(projectState);
+    let id = 'diag-' + Date.now();
+    while (diagrams.some(function(d) { return d.id === id; })) id = 'diag-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6);
+    const unitId = trimString(data.unitId);
+    const unit = (projectState.units || []).find(function(u) { return u && u.id === unitId; });
+    const mode = trimString(data.mode) || 'Auto';
+    const diagram: DiagramMeta = {
+      id,
+      name: trimString(data.name),
+      unitId,
+      mode,
+      diagramType: data.diagramType,
+      machine: projectState.machineName || projectState.name || 'Machine',
+      unit: unit ? unit.name || '' : '',
+      description: '',
+      addressMode: 'bool',
+      boolAddressMode: 'linear',
+      baseMr: context.findNextAvailableBaseMr ? context.findNextAvailableBaseMr(unitId, id) : 100
+    };
+    diagrams.push(diagram);
+    if (typeof saveDiagramData === 'function') {
+      saveDiagramData(id, { steps: [], transitions: [], connections: [], parallels: [], vars: [] } as unknown as DiagramState, 1, 1, 100, 80, 1);
+    }
+    if (data.diagramType === 'MacroStep' && data.caller) {
+      const callerDiagram = findDiagram(projectState, data.caller.diagramId);
+      if (callerDiagram) {
+        const callerState = storedDiagramState(callerDiagram.id);
+        const step = findStep(callerState, data.caller);
+        if (step) {
+          step.macroFlowId = id;
+          syncDiagramStorage(callerDiagram.id, callerState);
+        }
+      }
+    }
+    proposal.status = 'applied';
+    appliedProposalIds[proposal.id] = true;
+    if (context.saveProject) context.saveProject();
+    if (context.renderTree) context.renderTree();
+    if (context.refresh) context.refresh();
+    return success(proposal.id, false, [id].concat(preflight.affectedIds), preflight.warnings.slice(), true);
+  }
+
+  // ---- edit-flow-relations (docs/DESIGN_MCP.md 4.3) ----
+  // The relations live in the workbook, not in the project: the page reads the sheets, applies the operations and runs
+  // the host's checks, then Apply opens Flow Relations with the result as an unsaved draft. Here only the shape is checked.
+
+  function validateEditFlowRelationsPreconditions(proposal: AiProposal, context: ApplyContext): ApplyResult {
+    const projectState = context.getProject();
+    const data = proposal.data as GrafcetStudioAIContracts.EditFlowRelationsProposalData;
+    if (!projectState.workbookLink || !projectState.workbookLink.path) {
+      return fail(proposal.id, true, ['The project is not linked to an Excel workbook, so it has no Flow Relations to edit.']);
+    }
+    const errors: string[] = [];
+    const seen: Record<string, true> = Object.create(null);
+    data.operations.forEach(function(op, index) {
+      if (op.op === 'add') return;
+      const key = String(op.row) + '|' + trimString(op.flow).toLowerCase();
+      if (seen[key]) errors.push('Operation ' + index + ' changes row ' + op.row + ' of ' + op.flow + ' again; give one operation per row and flow.');
+      seen[key] = true;
+    });
+    return errors.length ? fail(proposal.id, true, errors) : success(proposal.id, true, data.operations.map(function(op) { return op.op + ':' + (op.row || 'new') + ':' + op.flow; }), [], false);
   }
 
   function validateCreateStructurePreconditions(proposal: AiProposal, context: ApplyContext): ApplyResult {
@@ -498,8 +677,10 @@
       case 'create-variable': return validateCreateVariablePreconditions(base.proposal, context);
       case 'clone-variable': return validateCloneVariablePreconditions(base.proposal, context);
       case 'map-io': return validateMapIOPreconditions(base.proposal, context);
-      case 'create-flow': return validateCreateFlowPreconditions(base.proposal);
+      case 'create-flow': return validateCreateFlowPreconditions(base.proposal, context);
       case 'create-structure': return validateCreateStructurePreconditions(base.proposal, context);
+      case 'create-diagram': return validateCreateDiagramPreconditions(base.proposal, context);
+      case 'edit-flow-relations': return validateEditFlowRelationsPreconditions(base.proposal, context);
       default: return fail(base.proposal.id, true, ['Unsupported proposal intent.']);
     }
   }
@@ -604,6 +785,8 @@
       case 'map-io': return applyMapIO(base.proposal, context, preflight);
       case 'create-flow': return applyCreateFlow(base.proposal, context, preflight);
       case 'create-structure': return applyCreateStructure(base.proposal, context, preflight);
+      case 'create-diagram': return applyCreateDiagram(base.proposal, context, preflight);
+      case 'edit-flow-relations': return fail(base.proposal.id, false, ['Flow Relations proposals are applied from the AI Preview panel, which opens Flow Relations with the change as a draft.']);
       default: return fail(base.proposal.id, false, ['Unsupported proposal intent.']);
     }
   }

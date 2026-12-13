@@ -15,6 +15,10 @@ Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "src", "src", "{827E0CD3-B72
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "GrafcetStudio.TiaBridge.V20", "src\GrafcetStudio.TiaBridge.V20\GrafcetStudio.TiaBridge.V20.csproj", "{739E7F23-2C9B-4A07-BE8E-F6A54978B014}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "GrafcetStudio.Mcp.Contracts", "src\GrafcetStudio.Mcp.Contracts\GrafcetStudio.Mcp.Contracts.csproj", "{A959EE74-FC23-4CA7-B74A-EBC4699EACE5}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "GrafcetStudio.Mcp", "src\GrafcetStudio.Mcp\GrafcetStudio.Mcp.csproj", "{D66DCE42-BD41-4980-ABB7-5682284BE300}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -85,12 +89,38 @@ Global
 		{739E7F23-2C9B-4A07-BE8E-F6A54978B014}.Release|x64.Build.0 = Release|Any CPU
 		{739E7F23-2C9B-4A07-BE8E-F6A54978B014}.Release|x86.ActiveCfg = Release|Any CPU
 		{739E7F23-2C9B-4A07-BE8E-F6A54978B014}.Release|x86.Build.0 = Release|Any CPU
+		{A959EE74-FC23-4CA7-B74A-EBC4699EACE5}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{A959EE74-FC23-4CA7-B74A-EBC4699EACE5}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{A959EE74-FC23-4CA7-B74A-EBC4699EACE5}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{A959EE74-FC23-4CA7-B74A-EBC4699EACE5}.Debug|x64.Build.0 = Debug|Any CPU
+		{A959EE74-FC23-4CA7-B74A-EBC4699EACE5}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{A959EE74-FC23-4CA7-B74A-EBC4699EACE5}.Debug|x86.Build.0 = Debug|Any CPU
+		{A959EE74-FC23-4CA7-B74A-EBC4699EACE5}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{A959EE74-FC23-4CA7-B74A-EBC4699EACE5}.Release|Any CPU.Build.0 = Release|Any CPU
+		{A959EE74-FC23-4CA7-B74A-EBC4699EACE5}.Release|x64.ActiveCfg = Release|Any CPU
+		{A959EE74-FC23-4CA7-B74A-EBC4699EACE5}.Release|x64.Build.0 = Release|Any CPU
+		{A959EE74-FC23-4CA7-B74A-EBC4699EACE5}.Release|x86.ActiveCfg = Release|Any CPU
+		{A959EE74-FC23-4CA7-B74A-EBC4699EACE5}.Release|x86.Build.0 = Release|Any CPU
+		{D66DCE42-BD41-4980-ABB7-5682284BE300}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{D66DCE42-BD41-4980-ABB7-5682284BE300}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{D66DCE42-BD41-4980-ABB7-5682284BE300}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{D66DCE42-BD41-4980-ABB7-5682284BE300}.Debug|x64.Build.0 = Debug|Any CPU
+		{D66DCE42-BD41-4980-ABB7-5682284BE300}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{D66DCE42-BD41-4980-ABB7-5682284BE300}.Debug|x86.Build.0 = Debug|Any CPU
+		{D66DCE42-BD41-4980-ABB7-5682284BE300}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{D66DCE42-BD41-4980-ABB7-5682284BE300}.Release|Any CPU.Build.0 = Release|Any CPU
+		{D66DCE42-BD41-4980-ABB7-5682284BE300}.Release|x64.ActiveCfg = Release|Any CPU
+		{D66DCE42-BD41-4980-ABB7-5682284BE300}.Release|x64.Build.0 = Release|Any CPU
+		{D66DCE42-BD41-4980-ABB7-5682284BE300}.Release|x86.ActiveCfg = Release|Any CPU
+		{D66DCE42-BD41-4980-ABB7-5682284BE300}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
 	EndGlobalSection
 	GlobalSection(NestedProjects) = preSolution
 		{739E7F23-2C9B-4A07-BE8E-F6A54978B014} = {827E0CD3-B72D-47B6-A68D-7590B98EB39B}
+		{A959EE74-FC23-4CA7-B74A-EBC4699EACE5} = {827E0CD3-B72D-47B6-A68D-7590B98EB39B}
+		{D66DCE42-BD41-4980-ABB7-5682284BE300} = {827E0CD3-B72D-47B6-A68D-7590B98EB39B}
 	EndGlobalSection
 	GlobalSection(ExtensibilityGlobals) = postSolution
 		SolutionGuid = {ADB36C7E-5328-4CE7-9E7A-1263813705D1}

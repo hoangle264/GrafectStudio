@@ -76,7 +76,6 @@ src/web/js/editor/panels.js
 # tsc build artifacts (remaining .ts sources already converted, untracked as artifacts)
 src/web/js/ai/apply.js
 src/web/js/ai/bridge.js
-src/web/js/ai/context-builder.js
 src/web/js/ai/contracts.js
 src/web/js/ai/mock-service.js
 src/web/js/ai/parser.js
@@ -108,6 +107,10 @@ src/web/js/editor/workbook-link-ui.js
 src/web/js/editor/flow-relations.js
 src/web/js/editor/flow-relations-ui.js
 src/web/js/codegen/output-diff.js
+src/web/js/ai/mcp-read.js
+src/web/js/editor/mcp-tools.js
+src/web/js/editor/mcp-proposals.js
+src/web/js/ai/flow-relations-ops.js
 src/web/js/editor/device-library.js
 src/web/js/editor/device-library-ui.js
 # Generated icons

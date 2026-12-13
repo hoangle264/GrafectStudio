@@ -1,5 +1,7 @@
 # AI API Integration Plan
 
+> Lịch sử. Từ 12/12/2026 app không còn gọi API AI (Gemini) và không còn sinh code ABB RAPID; kế hoạch hiện tại là [DESIGN_MCP.md](DESIGN_MCP.md).
+
 ## Summary
 - Create a dedicated `Plan_AI.md` at the repository root for the AI API feature plan.
 - Use Markdown checkboxes like `plan.md` so implementation progress can be tracked phase by phase.

@@ -26,9 +26,6 @@ let cgCurrentGroups: GrafcetStudioOutputDiff.FlowGroup[] = [];
 
 function showGenerateCodeModal(): void {
   if (activeDiagramId && typeof flushState === 'function') flushState();
-  const aiWindow = window as unknown as { aiPermissionRefreshGrants?: () => void; chrome?: { webview?: { postMessage?: (message: unknown) => void } } };
-  if (aiWindow.aiPermissionRefreshGrants) aiWindow.aiPermissionRefreshGrants();
-  if (aiWindow.chrome && aiWindow.chrome.webview && aiWindow.chrome.webview.postMessage) aiWindow.chrome.webview.postMessage({ type: 'AI_SETTINGS', payload: { action: 'get' } });
   let el = document.getElementById('modal-codegen');
   if (el) el.remove();
   el = document.createElement('div');
@@ -55,7 +52,6 @@ function showGenerateCodeModal(): void {
           <select id="cg-target" class="cg-select cg-select-wide" onchange="cgOnTargetChanged()">
             <option value="Keyence">Keyence Mnemonic List</option>
             <option value="siemens-lad">Siemens LAD XML</option>
-            <option value="abb-rapid">ABB Robot (RAPID)</option>
           </select>
         </div>
 
@@ -83,14 +79,6 @@ function showGenerateCodeModal(): void {
             <label>Block Folder</label>
             <input id="cg-tia-target-folder" class="cg-input" oninput="cgOnSiemensLadConfigChanged()" value="Program blocks" placeholder="Program blocks/Generated">
             <div class="cg-tia-note">Generating XML first, then importing it through the host bridge.</div>
-          </div>
-        </div>
-
-        <div id="cg-robot-safety-panel" class="cg-safety">
-          <span class="cg-safety-icon">⚠️</span>
-          <div>
-            <strong>SAFETY WARNING:</strong>
-            <span class="cg-safety-text">Review all motion instructions &amp; positions carefully before exporting. Incorrect positions or speed settings can cause physical equipment damage or personal harm. Always teach/verify positions in low speed manual mode (T1).</span>
           </div>
         </div>
 
@@ -413,9 +401,6 @@ function cgCopyText(text: string): void {
 
 function cgOnTargetChanged(): void {
   const target = (document.getElementById('cg-target') as HTMLSelectElement | null)?.value || 'Keyence';
-  const isRobot = target === 'abb-rapid' || target === 'ABB Robot';
-  const safetyPanel = document.getElementById('cg-robot-safety-panel');
-  if (safetyPanel) safetyPanel.style.display = isRobot ? 'flex' : 'none';
   cgUpdatePreview();
   cgUpdateSiemensLadPanel();
 }

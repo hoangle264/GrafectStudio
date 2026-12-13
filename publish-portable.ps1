@@ -23,6 +23,11 @@ foreach ($p in $out, $zip) { if (Test-Path $p) { Remove-Item $p -Recurse -Force 
 dotnet publish "$root\src\GrafcetStudio.App\GrafcetStudio.App.csproj" -c Release -r win-x64 --self-contained true -o $out
 if ($LASTEXITCODE) { throw 'App publish failed' }
 
+# MCP server for external AI clients (docs/MCP_SETUP.md): one self-contained exe in .\mcp, so its
+# Microsoft.Extensions.* DLLs stay apart from the app's.
+dotnet publish "$root\src\GrafcetStudio.Mcp\GrafcetStudio.Mcp.csproj" -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true -o "$out\mcp"
+if ($LASTEXITCODE) { throw 'MCP server publish failed' }
+
 # TIA bridges (net48) live in their own subfolder so their DLLs don't clash with .NET 8 ones.
 # One exe per TIA version; each only works where that TIA Portal version is installed.
 # A bridge is skipped when this machine lacks that version's Openness DLL (it would build as a stub).

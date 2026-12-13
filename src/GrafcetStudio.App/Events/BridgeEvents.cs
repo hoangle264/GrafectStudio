@@ -6,19 +6,15 @@ public class GenerateCodeRequestedEvent : PubSubEvent<GenerateCodePayload>
 {
 }
 
-public class AiRequestedEvent : PubSubEvent<AiRequestPayload>
+public class AiPermissionsRequestedEvent : PubSubEvent<AiPermissionsPayload>
 {
 }
 
-public class AiAgentStartRequestedEvent : PubSubEvent<AiAgentStartPayload>
+public class McpSettingsRequestedEvent : PubSubEvent<McpSettingsPayload>
 {
 }
 
-public class AiAgentToolResultEvent : PubSubEvent<AiAgentToolResultPayload>
-{
-}
-
-public class AiSettingsRequestedEvent : PubSubEvent<AiSettingsPayload>
+public class McpToolResultEvent : PubSubEvent<McpToolResultPayload>
 {
 }
 

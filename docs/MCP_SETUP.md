@@ -1,0 +1,90 @@
+# Kết nối AI với GrafcetStudio qua MCP
+
+GrafcetStudio có một MCP server nhỏ là `GrafcetStudio.Mcp.exe`. Client MCP (Claude Desktop, Claude Code, Cursor, VS Code…) tự chạy exe này. Exe nói chuyện với app GrafcetStudio đang mở qua named pipe của Windows: không mở cổng mạng, và chỉ tài khoản Windows đang dùng mới kết nối được. Thiết kế đầy đủ ở [DESIGN_MCP.md](DESIGN_MCP.md).
+
+Các tool hiện có. Tool đọc không sửa gì; tool đề xuất chỉ đưa đề xuất vào khung AI Preview, project chỉ đổi khi bạn bấm **Apply**. Không tool nào lưu file, ghi Excel hay đẩy code vào PLC/TIA Portal.
+
+| Tool | Việc |
+|---|---|
+| `get_status` | Kiểm tra đã kết nối được chưa. Không gửi dữ liệu project. |
+| `get_project_summary`, `get_plc_config` | Tóm tắt project; loại PLC và chế độ địa chỉ của từng sơ đồ (không gửi IP/port) |
+| `list_units`, `list_diagrams`, `get_diagram` | Unit, danh sách sơ đồ, nội dung một sơ đồ |
+| `list_variables`, `get_io_mapping`, `list_device_types` | Biến, gán IO, kiểu thiết bị |
+| `get_flow_relations` | Flow Relations của workbook Excel đã liên kết |
+| `review_diagram`, `validate_project` | Rà lỗi một sơ đồ; chạy các bước kiểm tra của Generate cho cả project |
+| `generate_preview` | Sinh code `keyence` hoặc `siemens-lad` của một unit để AI đọc. Không ghi file. |
+| `submit_proposal` | Đề xuất một thay đổi: tạo biến, nhân bản biến, gán IO, tạo kiểu thiết bị, tạo sơ đồ rỗng, thêm step/transition vào sơ đồ đã có, sửa Flow Relations. App kiểm tra rồi hiện ở khung AI Preview. |
+| `get_proposal_status` | Cho AI biết đề xuất đang chờ, đã Apply hay đã bị bỏ. |
+
+Lần đầu AI đọc một loại dữ liệu, khung AI Preview hiện thẻ xin quyền kèm đúng dữ liệu sẽ gửi. Chọn **Allow once**, **Allow this session**, **Allow for this project** hoặc **Deny**. Nếu không trả lời trong 45 giây, AI nhận lỗi và có thể hỏi lại. Nút **Revoke** thu hồi mọi quyền đã cấp.
+
+Đề xuất của AI hiện thành thẻ trong khung AI Preview, có **Apply**, **Edit**, **Discard** và **Undo** sau khi Apply. Đề xuất sửa Flow Relations hiện bảng các dòng thêm (xanh), sửa (vàng), xoá (đỏ); **Apply** mở trang Flow Relations với thay đổi là bản nháp, bạn xem lại rồi bấm **Save to Excel** mới ghi vào file.
+
+## 1. Bật MCP trong app
+
+1. Mở GrafcetStudio.
+2. Mở khung **AI Preview** (nút AI Preview trên thanh menu, hoặc tab AI Preview ở panel bên phải).
+3. Dòng **MCP** ở đầu khung: bấm **Turn on**. Dòng chữ đổi thành `MCP: On. AI clients can connect.`
+4. Bấm **Copy path** để lấy đường dẫn `GrafcetStudio.Mcp.exe`, dùng cho bước 2.
+
+MCP mặc định tắt. App nhớ lựa chọn này (lưu ở `%APPDATA%\GrafcetStudio\config.json`, khoá `McpEnabled`). Lần sau mở app, MCP tự bật lại nếu lần trước để bật.
+
+Chỉ một cửa sổ GrafcetStudio được bật MCP cùng lúc. Cửa sổ thứ hai bật sẽ báo lỗi.
+
+Exe nằm ở:
+- Bản portable: `<thư mục app>\mcp\GrafcetStudio.Mcp.exe`
+- Bản build từ mã nguồn: `src\GrafcetStudio.App\bin\Debug\net8.0-windows\mcp\GrafcetStudio.Mcp.exe` (cần .NET 8 runtime)
+
+Các ví dụ dưới đây dùng `C:\GrafcetStudio\mcp\GrafcetStudio.Mcp.exe`. Đây chỉ là ví dụ: phải thay bằng đường dẫn vừa copy, nếu không client sẽ không chạy được exe.
+
+Không cần tự chạy exe trong terminal. Chạy tay thì exe chỉ đứng chờ dữ liệu; client MCP sẽ tự khởi động nó.
+
+## 2. Cấu hình client
+
+### Claude Desktop
+
+1. Mở **Settings → Developer → Edit Config** để biết file `claude_desktop_config.json` nằm ở đâu. Bản cài thường là `%APPDATA%\Claude\claude_desktop_config.json`; bản cài từ Microsoft Store là `%LOCALAPPDATA%\Claude-Data\claude_<mã>\claude_desktop_config.json`.
+2. Thoát hẳn Claude Desktop **trước khi sửa file**: chuột phải biểu tượng Claude ở khay hệ thống → **Quit**. Đóng cửa sổ thôi thì app vẫn chạy ngầm, và có thể ghi đè file khi thoát, làm mất phần vừa thêm.
+3. Thêm `grafcetstudio` vào `mcpServers`, giữ nguyên các server và phần `preferences` đã có. Trong JSON phải viết `\\` thay cho `\`:
+
+```json
+{
+  "mcpServers": {
+    "grafcetstudio": {
+      "command": "C:\\GrafcetStudio\\mcp\\GrafcetStudio.Mcp.exe"
+    }
+  }
+}
+```
+
+4. Lưu file rồi mở lại Claude Desktop. Trong **Settings → Developer**, `grafcetstudio` phải hiện trạng thái running.
+
+### Claude Code
+
+```powershell
+claude mcp add --scope user grafcetstudio -- "C:\GrafcetStudio\mcp\GrafcetStudio.Mcp.exe"
+```
+
+- `--scope user`: dùng được trong mọi thư mục. Bỏ đi thì chỉ dùng trong thư mục hiện tại.
+- Kiểm tra bằng `claude mcp list`, hoặc lệnh `/mcp` trong phiên Claude Code.
+
+### Client khác
+
+Client nào chạy được MCP server kiểu stdio đều dùng được: command là đường dẫn exe, không cần tham số.
+
+## 3. Kiểm tra
+
+Hỏi AI: "Gọi get_status của grafcetstudio". Kết quả mong đợi:
+
+| Tình huống | AI nhận được |
+|---|---|
+| App mở, MCP bật | `{"connected":true, "app":{"app":"GrafcetStudio", ...}}` |
+| App mở, MCP tắt | `GrafcetStudio is open but its MCP server is turned off...` |
+| App chưa mở | `GrafcetStudio is not running...` |
+
+## Ghi chú
+
+- Biến môi trường `GRAFCETSTUDIO_MCP_PIPE` đổi tên pipe ở cả app lẫn exe. Chỉ dùng cho test hoặc khi chạy hai bản build cạnh nhau.
+- Exe ghi log ra stderr. stdout dành riêng cho giao thức MCP.
+- Mỗi lần tool trả dữ liệu, app ghi tên tool và số byte vào `%APPDATA%\GrafcetStudio\ai_audit.log` (không ghi nội dung).
+- Sau khi cập nhật app, thoát hẳn client MCP rồi mở lại để nó nạp danh sách tool mới.

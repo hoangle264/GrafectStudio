@@ -1,7 +1,7 @@
 ﻿namespace GrafcetStudioAIContracts {
   export const schemaVersion = '1.0.0';
 
-  export type AiIntent = 'create-variable' | 'clone-variable' | 'map-io' | 'create-flow' | 'create-structure';
+  export type AiIntent = 'create-variable' | 'clone-variable' | 'map-io' | 'create-flow' | 'create-structure' | 'create-diagram' | 'edit-flow-relations';
   export type AiProposalStatus = 'draft' | 'validated' | 'applied' | 'discarded' | 'invalid';
 
   export interface AiContextSelection {
@@ -80,7 +80,39 @@
     signals: AiSignalProposal[];
   }
 
-  export type AiProposalData = CreateVariableProposalData | CloneVariableProposalData | MapIOProposalData | CreateFlowProposalData | CreateStructureProposalData;
+  /** An empty diagram (docs/DESIGN_MCP.md 4.1). A MacroStep names the macro step that will call it. */
+  export interface CreateDiagramProposalData {
+    name: string;
+    unitId: string;
+    diagramType: 'Macro' | 'MacroStep';
+    mode?: string;
+    /** MacroStep only: the macro step (kind "macro", not bound yet) in a Macro diagram of the same unit. */
+    caller?: { diagramId: string; stepId?: string; stepNumber?: number };
+  }
+
+  export type FlowRelationOp = 'add' | 'update' | 'delete';
+
+  /** One change to the Relations sheet (docs/DESIGN_MCP.md 4.3); row is the Relations row number from get_flow_relations. */
+  export interface FlowRelationOperation {
+    op: FlowRelationOp;
+    flow: string;
+    row?: number;
+    var?: 'Start' | 'Interlock' | 'Wait';
+    source?: string;
+    signal?: string;
+    on?: boolean;
+    case?: string;
+    orGroup?: string;
+    step?: number;
+    comment?: string;
+  }
+
+  export interface EditFlowRelationsProposalData {
+    operations: FlowRelationOperation[];
+  }
+
+  export type AiProposalData = CreateVariableProposalData | CloneVariableProposalData | MapIOProposalData | CreateFlowProposalData | CreateStructureProposalData
+    | CreateDiagramProposalData | EditFlowRelationsProposalData;
 
   export interface AiProposal {
     schemaVersion: string;
@@ -120,7 +152,7 @@
     validateAiProposal(value: unknown): ValidationResult<AiProposal>;
   }
 
-  const intents: readonly AiIntent[] = ['create-variable', 'clone-variable', 'map-io', 'create-flow', 'create-structure'];
+  const intents: readonly AiIntent[] = ['create-variable', 'clone-variable', 'map-io', 'create-flow', 'create-structure', 'create-diagram', 'edit-flow-relations'];
   const proposalStatuses: readonly AiProposalStatus[] = ['draft', 'validated', 'applied', 'discarded', 'invalid'];
 
   function isRecord(value: unknown): value is Record<string, unknown> {
@@ -270,6 +302,53 @@
     return errors.length === 0;
   }
 
+  const diagramTypes: readonly string[] = ['Macro', 'MacroStep'];
+  const relationVars: readonly string[] = ['Start', 'Interlock', 'Wait'];
+  const relationOps: readonly string[] = ['add', 'update', 'delete'];
+
+  function isPositiveInteger(value: unknown): boolean {
+    return typeof value === 'number' && Number.isInteger(value) && value > 0;
+  }
+
+  function validateCreateDiagramProposal(value: Record<string, unknown>, errors: string[], path: string): void {
+    if (!isString(value.name) || !value.name.trim()) errors.push(path + '.name must be a non-empty string.');
+    if (!isString(value.unitId) || !value.unitId.trim()) errors.push(path + '.unitId must be a non-empty string (a unit id from list_units).');
+    if (!isString(value.diagramType) || diagramTypes.indexOf(value.diagramType) < 0) errors.push(path + '.diagramType must be "Macro" or "MacroStep".');
+    if (value.mode != null && !isString(value.mode)) errors.push(path + '.mode must be a string when provided.');
+    if (value.caller != null) {
+      if (!isRecord(value.caller)) errors.push(path + '.caller must be an object when provided.');
+      else {
+        if (!isString(value.caller.diagramId) || !value.caller.diagramId.trim()) errors.push(path + '.caller.diagramId must be a non-empty string.');
+        if (value.caller.stepId != null && !isString(value.caller.stepId)) errors.push(path + '.caller.stepId must be a string when provided.');
+        if (value.caller.stepNumber != null && !isPositiveInteger(value.caller.stepNumber)) errors.push(path + '.caller.stepNumber must be a whole number >= 1 when provided.');
+        if (!value.caller.stepId && value.caller.stepNumber == null) errors.push(path + '.caller needs stepId or stepNumber.');
+      }
+    }
+  }
+
+  function validateFlowRelationOperation(value: unknown, errors: string[], path: string): void {
+    if (!isRecord(value)) {
+      errors.push(path + ' must be an object.');
+      return;
+    }
+    if (!isString(value.op) || relationOps.indexOf(value.op) < 0) errors.push(path + '.op must be "add", "update" or "delete".');
+    if (!isString(value.flow) || !value.flow.trim()) errors.push(path + '.flow must be the code of the flow the row applies to.');
+    if (value.op !== 'add' && !isPositiveInteger(value.row)) errors.push(path + '.row must be the Relations row number (from get_flow_relations) for ' + String(value.op) + '.');
+    if (value.op === 'add') {
+      if (!isString(value.var) || relationVars.indexOf(value.var) < 0) errors.push(path + '.var must be "Start", "Interlock" or "Wait".');
+      if (!isString(value.source) || !value.source.trim()) errors.push(path + '.source must be a flow code or "External".');
+      if (!isString(value.signal) || !value.signal.trim()) errors.push(path + '.signal must be a non-empty string such as "S3.Done".');
+    } else if (value.var != null) {
+      errors.push(path + '.var cannot be changed by ' + String(value.op) + '; delete the row and add a new one.');
+    }
+    ['source', 'signal', 'case', 'orGroup', 'comment'].forEach(function(key) {
+      if (value[key] != null && !isString(value[key])) errors.push(path + '.' + key + ' must be a string when provided.');
+    });
+    if (value.on != null && typeof value.on !== 'boolean') errors.push(path + '.on must be true or false when provided.');
+    if (value.step != null && !isPositiveInteger(value.step)) errors.push(path + '.step must be a whole number >= 1 when provided.');
+    if (value.op === 'add' && value.var === 'Wait' && value.step == null) errors.push(path + '.step is required for Var Wait (the step of the flow that waits).');
+  }
+
   function validateProposalData(intent: AiIntent, value: unknown, errors: string[]): value is AiProposalData {
     if (!isRecord(value)) {
       errors.push('proposal.data must be an object.');
@@ -295,6 +374,13 @@
         break;
       case 'create-structure':
         validateCreateStructureProposal(value, errors, 'proposal.data');
+        break;
+      case 'create-diagram':
+        validateCreateDiagramProposal(value, errors, 'proposal.data');
+        break;
+      case 'edit-flow-relations':
+        if (!Array.isArray(value.operations) || value.operations.length === 0) errors.push('proposal.data.operations must be a non-empty array.');
+        else value.operations.forEach(function(operation, index) { validateFlowRelationOperation(operation, errors, 'proposal.data.operations[' + index + ']'); });
         break;
       default:
         errors.push('proposal.intent is not supported.');

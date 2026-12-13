@@ -58,6 +58,40 @@ type FrPick =
   | { kind: 'gate'; var: FrVar; case: string; group: string };
 
 let frState: FrState | null = null;
+
+/** An AI proposal's rows waiting for the view's next read: loaded as an unsaved draft when the file is still the one checked. */
+interface FrPendingDraft { path: string; sheets: FrSheets; hash: string; rows: number; onResult: (error: string) => void; }
+let frPendingDraft: FrPendingDraft | null = null;
+
+/**
+ * Opens Flow Relations on the linked workbook with `sheets` as the draft (nothing is written: the user reviews it and
+ * presses Save to Excel). Refused when the view holds unsaved edits, or when the file changed since `hash`.
+ */
+function frOpenDraft(path: string, sheets: FrSheets, hash: string, rows: number, onResult: (error: string) => void): void {
+  if (frState && (frState.dirty || frState.saving) && document.getElementById(FR_MODAL_ID)) {
+    onResult('Flow Relations has unsaved edits. Save or discard them first, then press Apply again.');
+    return;
+  }
+  if (frPendingDraft) frPendingDraft.onResult('Replaced by another AI proposal.');
+  frPendingDraft = { path, sheets, hash, rows, onResult };
+  if (frState) frState.path = path;
+  showFlowRelations();
+}
+
+function frLoadPendingDraft(state: FrState): boolean {
+  const draft = frPendingDraft;
+  if (!draft) return false;
+  frPendingDraft = null;
+  if (!state.sheets || !state.hash || !draft.hash || state.hash.toLowerCase() !== draft.hash.toLowerCase()
+    || String(state.path || '').toLowerCase() !== String(draft.path || '').toLowerCase()) {
+    draft.onResult('The workbook changed since the AI proposal was checked. Ask the AI for a new proposal.');
+    return false;
+  }
+  frEdit(draft.sheets);
+  toast('AI proposal loaded as a draft (' + draft.rows + ' row change' + (draft.rows === 1 ? '' : 's') + '). Review it, then press Save to Excel.', { kind: 'info' });
+  draft.onResult('');
+  return true;
+}
 type FrFlowSteps = GrafcetStudioFlowRelations.FlowSteps;
 /** Steps of each flow's diagram (by flow code, null without a diagram), read when the relations arrive. */
 let frSteps: Record<string, FrFlowSteps | null> = {};
@@ -131,6 +165,7 @@ function frOnWorkbookChanged(path: string, hash?: string): void {
 }
 
 function receiveFlowRelations(message: FrMessage): void {
+  if (typeof mcpOnFlowRelations === 'function' && mcpOnFlowRelations(message)) return;
   if (message && frCanvasRequestId && message.requestId === frCanvasRequestId) {
     frCanvasRequestId = '';
     frSetCanvasModel(message.path, message.model || null);
@@ -139,6 +174,7 @@ function receiveFlowRelations(message: FrMessage): void {
   const state = frState;
   if (!message || !state || message.requestId !== state.requestId) return;
   if (message.cancelled) {
+    if (frPendingDraft) { frPendingDraft.onResult('Flow Relations was not opened.'); frPendingDraft = null; }
     if (!state.message) frState = null;
     return;
   }
@@ -179,6 +215,7 @@ function receiveFlowRelations(message: FrMessage): void {
     state.selected = model.flows.length ? model.flows[0].code : '';
   }
   if (model && state.group !== null && !FR.groupList(model).some(g => frSame(g.name, state.group || ''))) state.group = null;
+  if (message.mode !== 'check' && message.mode !== 'save' && frPendingDraft && frLoadPendingDraft(state)) return;
   frRender();
 }
 
