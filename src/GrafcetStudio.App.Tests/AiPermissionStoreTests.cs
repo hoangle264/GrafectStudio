@@ -40,17 +40,20 @@ public class AiPermissionStoreTests : IDisposable
     }
 
     [Fact]
-    public void AuditLog_RecordsShapeButNotContent()
+    public void AuditLog_RecordsToolAndSizeOnly()
     {
         var path = Path.Combine(_dir, "ai_audit.log");
-        var request = new SanitizedAiRequest("req-1", "map-io", "secret message", "{\"context\":{\"variables\":[{\"label\":\"SecretTag\"}]}}");
 
-        AiAuditLog.Record(request, "mcp", "test-client", path);
+        AiAuditLog.RecordToolCall("list_variables", 1234, path);
+        AiAuditLog.RecordToolCall("get_diagram", 56, path);
 
-        var text = File.ReadAllText(path);
-        Assert.Contains("req-1", text);
-        Assert.Contains("variables", text);
-        Assert.DoesNotContain("SecretTag", text);
-        Assert.DoesNotContain("secret message", text);
+        var lines = File.ReadAllLines(path);
+        Assert.Equal(2, lines.Length);
+        using var first = System.Text.Json.JsonDocument.Parse(lines[0]);
+        var root = first.RootElement;
+        Assert.Equal("mcp", root.GetProperty("provider").GetString());
+        Assert.Equal("list_variables", root.GetProperty("tool").GetString());
+        Assert.Equal(1234, root.GetProperty("bytes").GetInt32());
+        Assert.Equal(new[] { "time", "provider", "tool", "bytes" }, root.EnumerateObject().Select(p => p.Name).ToArray());
     }
 }
