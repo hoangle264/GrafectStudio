@@ -56,11 +56,15 @@ public static class McpPipeMethods
     public const string ValidateProject = "validate_project";
     public const string GeneratePreview = "generate_preview";
 
+    // Proposals: shown to the user in the AI Preview panel; only the user's Apply changes the project.
+    public const string SubmitProposal = "submit_proposal";
+    public const string GetProposalStatus = "get_proposal_status";
+
     /// <summary>Methods the editor page answers by itself; validate_project and generate_preview also run the C# generator.</summary>
     public static readonly IReadOnlyList<string> PageTools = new[]
     {
         GetProjectSummary, ListUnits, ListDiagrams, GetDiagram, ListVariables, GetIoMapping,
-        ListDeviceTypes, GetPlcConfig, GetFlowRelations, ReviewDiagram
+        ListDeviceTypes, GetPlcConfig, GetFlowRelations, ReviewDiagram, SubmitProposal, GetProposalStatus
     };
 }
 

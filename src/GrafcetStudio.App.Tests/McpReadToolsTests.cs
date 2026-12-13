@@ -311,7 +311,9 @@ public class McpReadToolsTests
         var denied = await client.CallToolAsync("list_variables", new Dictionary<string, object?>());
 
         foreach (var name in AllTools) Assert.Contains(tools, tool => tool.Name == name);
-        Assert.All(tools, tool => Assert.True(tool.ProtocolTool.Annotations?.ReadOnlyHint, tool.Name + " must be read-only"));
+        // submit_proposal is the one tool that is not read-only: it shows a proposal, which only the user's Apply turns into a change.
+        Assert.All(tools.Where(tool => tool.Name != McpPipeMethods.SubmitProposal),
+            tool => Assert.True(tool.ProtocolTool.Annotations?.ReadOnlyHint, tool.Name + " must be read-only"));
         Assert.NotEqual(true, diagram.IsError);
         Assert.Equal("d1", seen?["diagramId"]?.GetValue<string>());
         Assert.Equal(1, JsonNode.Parse(Assert.IsType<TextContentBlock>(Assert.Single(diagram.Content)).Text)!["steps"]![0]!["number"]!.GetValue<int>());
@@ -319,7 +321,7 @@ public class McpReadToolsTests
         Assert.Contains("The user denied", Assert.IsType<TextContentBlock>(Assert.Single(denied.Content)).Text);
     }
 
-    private static async Task<McpClient> StartMcpServerExeAsync(string pipeName)
+    internal static async Task<McpClient> StartMcpServerExeAsync(string pipeName)
     {
         var dll = Path.Combine(AppContext.BaseDirectory, "mcp", "GrafcetStudio.Mcp.dll");
         if (!File.Exists(dll)) dll = Path.Combine(AppContext.BaseDirectory, "GrafcetStudio.Mcp.dll");
