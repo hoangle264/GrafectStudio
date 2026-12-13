@@ -4,7 +4,6 @@
     readonly modules: readonly string[];
     readonly contracts: GrafcetStudioAIContracts.ContractsApi;
     readonly sanitizer: GrafcetStudioAISanitizer.SanitizerApi;
-    readonly contextBuilder: GrafcetStudioAIContextBuilder.ContextBuilderApi;
     readonly proposalParser: GrafcetStudioAIProposalParser.ProposalParserApi;
     readonly applyLayer: GrafcetStudioAIApply.ApplyLayerApi;
     getBuildInfo(): AiBuildInfo;
@@ -19,7 +18,7 @@
     plainJavaScriptModules: readonly string[];
   }
 
-  const compiledModules: readonly string[] = ['src/web/ts/ai/contracts.ts', 'src/web/ts/ai/sanitizer.ts', 'src/web/ts/ai/context-builder.ts', 'src/web/ts/ai/parser.ts', 'src/web/ts/ai/apply.ts', 'src/web/ts/ai/bridge.ts'];
+  const compiledModules: readonly string[] = ['src/web/ts/ai/contracts.ts', 'src/web/ts/ai/sanitizer.ts', 'src/web/ts/ai/parser.ts', 'src/web/ts/ai/apply.ts', 'src/web/ts/ai/bridge.ts'];
   const plainJavaScriptModules: readonly string[] = [
     'src/web/js/editor/*-ui.js',
     'src/web/js/editor/actions.js',
@@ -36,7 +35,6 @@
     version: '0.9.0-p9',
     contracts: GrafcetStudioAIContracts.api,
     sanitizer: GrafcetStudioAISanitizer.api,
-    contextBuilder: GrafcetStudioAIContextBuilder.api,
     proposalParser: GrafcetStudioAIProposalParser.api,
     applyLayer: GrafcetStudioAIApply.api,
     modules: compiledModules,

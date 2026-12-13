@@ -22,7 +22,7 @@ src/web/
 ## 3. Thứ tự nạp script (theo `index.html`)
 1. `core`: interop, utils, graph-utils, store-persistence
 2. `editor/canvas-state`, `core/store`, `core/constants`
-3. `ai/*`: contracts, sanitizer, context-builder, parser, mock-service, apply, bridge
+3. `ai/*`: contracts, sanitizer, parser, apply, bridge, mcp-read, flow-relations-ops
 4. `editor`: ai-chat-ui, change-manager, actions, panels, canvas, context-menu, elements, events
 5. `editor`: tree, tree-ui, tree-devices-ui, tree-diagrams-ui, project, export
 6. `editor`: tables, tables-ui, vars, io-mapping, vars-ui, io-mapping-ui, workbook-sync, workbook-sync-ui, workbook-link-ui
@@ -71,7 +71,7 @@ Struct Data, biến toàn cục và Physical IO lấy từ một file `.xlsx` (`
 - Liên kết file, khoá sửa, theo dõi, sao lưu, phát hiện lệch: `workbook-link-ui.ts`, C# `VariableWorkbookFile.cs`.
 
 ## 9. AI
-Chat nằm ở tab "AI Preview" của panel phải. Luồng: `ai-chat-ui` → context-builder → `AI_REQUEST` → C# → stream về `receiveAiStreamEvent` → parser/validator → xem trước → Apply (`ai/apply.ts`). Apply chỉ chạy khi proposal đã `validated`, và chặn Apply lặp.
+Khung "AI Preview" ở panel phải. AI ngoài gọi qua MCP (docs/DESIGN_MCP.md): tool đọc ở `editor/mcp-tools.ts`, đề xuất ở `editor/mcp-proposals.ts` → parser/validator → xem trước → Apply (`ai/apply.ts`). Apply chỉ chạy khi proposal đã `validated`, và chặn Apply lặp.
 
 ## 10. Khi sửa
 - Lỗi workbook/biến: xem `workbook-*.ts`, `vars*.ts`, `store.ts`.

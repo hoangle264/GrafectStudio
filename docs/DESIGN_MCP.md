@@ -114,7 +114,7 @@ Gỡ:
 
 Giữ lại, vì MCP sẽ dùng:
 - `AiContractGuard` (kiểm tra đề xuất), `AiPermissionStore` (xin quyền), `AiAuditLog`.
-- Phía web: `ai/contracts.ts`, `parser.ts`, `sanitizer.ts`, `context-builder.ts`, `apply.ts`, `flow-review.ts`, và khung Xem trước/Apply.
+- Phía web: `ai/contracts.ts`, `parser.ts`, `sanitizer.ts`, `apply.ts`, `flow-review.ts`, và khung Xem trước/Apply.
 
 Lưu ý: sau P1, app tạm thời không có AI cho đến khi xong P3.
 

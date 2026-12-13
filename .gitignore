@@ -76,7 +76,6 @@ src/web/js/editor/panels.js
 # tsc build artifacts (remaining .ts sources already converted, untracked as artifacts)
 src/web/js/ai/apply.js
 src/web/js/ai/bridge.js
-src/web/js/ai/context-builder.js
 src/web/js/ai/contracts.js
 src/web/js/ai/mock-service.js
 src/web/js/ai/parser.js
