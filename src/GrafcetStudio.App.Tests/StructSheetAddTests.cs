@@ -3,6 +3,8 @@ using System.IO;
 using System.Linq;
 using System.Text.Json;
 using ClosedXML.Excel;
+using DocumentFormat.OpenXml.Packaging;
+using DocumentFormat.OpenXml.Spreadsheet;
 using GrafcetStudio.App.Workbook;
 using Xunit;
 
@@ -119,10 +121,13 @@ public class StructSheetAddTests
         Assert.Equal("ghi chú của tôi", workbook.Worksheet("Notes").Cell(1, 1).GetString());
 
         // Duplicate marks now cover the new sheet and the new column, without piling up old copies.
-        var ioFormulas = workbook.Worksheet("IOMapping").ConditionalFormats.SelectMany(f => f.Values.Values).Select(v => v.Value).ToList();
-        Assert.True(ioFormulas.Any(f => f.Contains("Conveyor!$C$2:$E$") && f.Contains("CylUnit!$C$2:$H$") && f.Contains("Gripper!$C$2:$J$")), string.Join(" | ", ioFormulas));
+        string Formulas(string sheet) => string.Join(" | ", workbook.Worksheet(sheet).ConditionalFormats.SelectMany(f => f.Values.Values).Select(v => v.Value));
+        Assert.Contains("COUNTIF($C$2:$E$", Formulas("Conveyor"));
+        Assert.Contains("COUNTIF($C$2:$H$", Formulas("CylUnit"));
+        Assert.Contains("COUNTIF($C$2:$J$", Formulas("Gripper"));
+        Assert.Equal(2, workbook.Worksheet("CylUnit").ConditionalFormats.Count());
         Assert.Equal(2, workbook.Worksheet("IOMapping").ConditionalFormats.Count());
-        Assert.Equal(4, workbook.Worksheet("Variables").ConditionalFormats.Count());
+        Assert.Equal(2, workbook.Worksheet("Variables").ConditionalFormats.Count());
 
         // StructView lists the new sheet.
         var view = workbook.Worksheet("StructView");
@@ -136,6 +141,77 @@ public class StructSheetAddTests
         Assert.Equal(Json(before.Structs), Json(after.Workbook.Structs));
         Assert.Equal(Json(before.Variables.Select(v => (v.Label, v.DataType, v.Address))), Json(after.Workbook.Variables.Select(v => (v.Label, v.DataType, v.Address))));
         Assert.Contains(after.Workbook.StructSheets, s => s.Struct == "Conveyor" && s.Sheet == "Conveyor");
+    }
+
+    /// <summary>
+    /// Excel saves a rule that refers to another sheet in the worksheet's x14 extension, which ClosedXML neither
+    /// reads nor drops. Older exports had such marks; each rewrite added another copy. Plants them as Excel does.
+    /// </summary>
+    private static void PlantExtensionRules(string path, string sheetName, params string[] formulas)
+    {
+        using var document = SpreadsheetDocument.Open(path, isEditable: true);
+        var workbookPart = document.WorkbookPart!;
+        var sheet = workbookPart.Workbook.Sheets!.Elements<Sheet>().Single(s => s.Name == sheetName);
+        var worksheet = ((WorksheetPart)workbookPart.GetPartById(sheet.Id!)).Worksheet;
+        var rules = string.Concat(formulas.Select((formula, i) =>
+            "<x14:conditionalFormatting xmlns:xm=\"http://schemas.microsoft.com/office/excel/2006/main\">"
+            + $"<x14:cfRule type=\"expression\" priority=\"{i + 1}\" id=\"{{{Guid.NewGuid().ToString().ToUpperInvariant()}}}\">"
+            + $"<xm:f>{System.Security.SecurityElement.Escape(formula)}</xm:f><x14:dxf /></x14:cfRule><xm:sqref>A2:A3000</xm:sqref>"
+            + "</x14:conditionalFormatting>"));
+        worksheet.Append(new WorksheetExtensionList(
+            "<x:extLst xmlns:x=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\">"
+            + "<x:ext uri=\"{78C0D931-6437-407d-A8EE-F0AAD7539E65}\" xmlns:x14=\"http://schemas.microsoft.com/office/spreadsheetml/2009/9/main\">"
+            + "<x14:conditionalFormattings>" + rules + "</x14:conditionalFormattings></x:ext></x:extLst>"));
+        worksheet.Save();
+    }
+
+    private static string SheetXml(string path, string sheetName)
+    {
+        using var document = SpreadsheetDocument.Open(path, isEditable: false);
+        var workbookPart = document.WorkbookPart!;
+        var sheet = workbookPart.Workbook.Sheets!.Elements<Sheet>().Single(s => s.Name == sheetName);
+        return ((WorksheetPart)workbookPart.GetPartById(sheet.Id!)).Worksheet.OuterXml;
+    }
+
+    [Fact]
+    public void Rewrite_RemovesOldCrossSheetMarks_ClosedXmlCannotSee_AndKeepsOtherRules()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "gs-struct-marks-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var path = Path.Combine(dir, "Line_Variables.xlsx");
+            using (var workbook = EditedFile()) workbook.SaveAs(path);
+            const string userRule = "Notes!$A$1=\"stop\"";
+            // Three copies of an old mark, as the real file had, and a rule of the user's own.
+            PlantExtensionRules(path, "Variables",
+                "AND($A2<>\"\",COUNTIF($A$2:$A$3000,$A2)+COUNTIF(CylUnit!$A$2:$A$3000,$A2)>1)",
+                "AND($A2<>\"\",COUNTIF($A$2:$A$3000,$A2)+COUNTIF(CylUnit!$A$2:$A$3000,$A2)>1)",
+                "AND($A2<>\"\",COUNTIF(StructData!$A$2:$A$3000,$A2)>0)",
+                userRule);
+            PlantExtensionRules(path, "CylUnit", "AND(C2<>\"\",COUNTIF(IOMapping!$B$2:$B$3000,C2)>1)");
+            // ClosedXML sees only the two marks of the export, not the planted one.
+            using (var before = new XLWorkbook(path)) Assert.Equal(2, before.Worksheet("CylUnit").ConditionalFormats.Count());
+
+            // Two rewrites in a row: nothing piles up.
+            VariableWorkbookWriter.AddStructSheets(path, new[] { "CylUnit" }, string.Empty, new DateTime(2026, 12, 14, 9, 0, 0));
+            VariableWorkbookWriter.AddStructSheets(path, new[] { "Conveyor" }, string.Empty, new DateTime(2026, 12, 14, 9, 1, 0));
+
+            var variables = SheetXml(path, "Variables");
+            Assert.DoesNotContain("CylUnit!", variables);
+            Assert.DoesNotContain("StructData!", variables);
+            Assert.Contains("Notes!$A$1", variables);
+            Assert.DoesNotContain("x14:", SheetXml(path, "CylUnit"));
+            using var after = new XLWorkbook(path);
+            Assert.Equal(2, after.Worksheet("Variables").ConditionalFormats.Count());
+            Assert.Equal(2, after.Worksheet("CylUnit").ConditionalFormats.Count());
+            var read = VariableWorkbookReader.Read(path);
+            Assert.True(read.Ok, string.Join("\n", read.Issues));
+        }
+        finally
+        {
+            Directory.Delete(dir, true);
+        }
     }
 
     [Fact]

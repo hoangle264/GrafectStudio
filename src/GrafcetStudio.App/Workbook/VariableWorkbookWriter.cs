@@ -24,8 +24,9 @@ public static partial class VariableWorkbookWriter
     private static readonly XLColor BandFill = XLColor.FromHtml("#EDF3FA");
     private static readonly XLColor TreeRootFill = XLColor.FromHtml("#2E75B6");
     private static readonly XLColor StructTabColor = XLColor.FromHtml("#7030A0");
-    // Excel's limit is 8192; past this the cross-sheet duplicate marks fall back to the sheet itself.
-    private const int MaxFormulaLength = 7500;
+    // The red duplicate marks reach this many rows past the last row written, not down to LastRow: every marked
+    // cell counts its whole range, so the range is kept close to the data. Sync checks every row anyway.
+    private const int MarkMargin = 200;
 
     private static readonly string[] Readme =
     {
@@ -34,8 +35,10 @@ public static partial class VariableWorkbookWriter
         "",
         "*Cách dùng",
         "- Dòng 1 mỗi sheet là tiêu đề: không gộp ô. Ở Meta, StructData, Variables, IOMapping không đổi tên, không chèn cột.",
-        "- Cột tiêu đề tô vàng là cột khoá: không được trùng (ô trùng tự tô đỏ).",
-        "- Ô tô đỏ = sai (trùng khoá, trùng địa chỉ, sai kiểu).",
+        "- Cột tiêu đề tô vàng là cột khoá: không được trùng (ô trùng trong cùng sheet tự tô đỏ).",
+        "- Ô tô đỏ = sai: trùng khoá, trùng địa chỉ trong cùng sheet; sai kiểu ở StructData.",
+        "   Trùng giữa các sheet (Label, địa chỉ PLC) và sai kiểu ở Variables thì app báo khi Sync from Excel.",
+        "   Tô đỏ chỉ tới khoảng 200 dòng sau dòng cuối lúc app ghi file; Sync vẫn kiểm tra hết.",
         "- Sửa xong thì lưu file, rồi trong app chọn Sync from Excel để xem thay đổi trước khi áp dụng.",
         "",
         "*Các sheet",
@@ -82,10 +85,7 @@ public static partial class VariableWorkbookWriter
     };
 
     /// <summary>A struct sheet: the struct, its sheet name, its signal columns and the variables of that type.</summary>
-    private sealed record StructSheet(string TypeName, string SheetName, IReadOnlyList<StructColumn> Columns, IReadOnlyList<WorkbookVariable> Variables)
-    {
-        public string AddressRange => Columns.Count == 0 ? string.Empty : StructAddressRange(Columns.Count + 2);
-    }
+    private sealed record StructSheet(string TypeName, string SheetName, IReadOnlyList<StructColumn> Columns, IReadOnlyList<WorkbookVariable> Variables);
 
     /// <param name="Signal">Null for a path the struct does not have (kept so its addresses are not lost).</param>
     private sealed record StructColumn(string Path, DeviceSignal? Signal);
@@ -139,15 +139,14 @@ public static partial class VariableWorkbookWriter
         workbook.Style.Font.FontSize = 10;
         var structs = model.Structs.ToDictionary(s => s.Name, StringComparer.OrdinalIgnoreCase);
         var structSheets = PlanStructSheets(model, structs);
-        var checks = new CrossChecks(structSheets);
 
         WriteReadme(workbook.AddWorksheet(WorkbookFormat.ReadmeSheet));
         WriteMeta(workbook.AddWorksheet(WorkbookFormat.MetaSheet), model.Meta);
         WriteStructData(workbook.AddWorksheet(WorkbookFormat.StructDataSheet), model.Structs);
         WriteStructView(workbook.AddWorksheet(WorkbookFormat.StructViewSheet), model.Structs, structs, structSheets);
-        WriteVariables(workbook.AddWorksheet(WorkbookFormat.VariablesSheet), model.Variables.Where(v => !v.IsStruct).ToList(), checks);
-        foreach (var structSheet in structSheets) WriteStructSheet(workbook.AddWorksheet(structSheet.SheetName), structSheet, checks);
-        WriteIOMapping(workbook.AddWorksheet(WorkbookFormat.IOMappingSheet), model.PhysicalIOs, checks);
+        WriteVariables(workbook.AddWorksheet(WorkbookFormat.VariablesSheet), model.Variables.Where(v => !v.IsStruct).ToList());
+        foreach (var structSheet in structSheets) WriteStructSheet(workbook.AddWorksheet(structSheet.SheetName), structSheet);
+        WriteIOMapping(workbook.AddWorksheet(WorkbookFormat.IOMappingSheet), model.PhysicalIOs);
         var newRelationSheets = WriteFlowRelationSheets(workbook, previous);
         WriteLists(workbook.AddWorksheet(WorkbookFormat.ListsSheet));
 
@@ -197,37 +196,6 @@ public static partial class VariableWorkbookWriter
         }
         return result;
     }
-
-    /// <summary>Ranges compared by the red "duplicate" marks: labels and addresses are unique across sheets.</summary>
-    private sealed class CrossChecks
-    {
-        public IReadOnlyList<string> LabelRanges { get; }
-        public IReadOnlyList<string> AddressRanges { get; }
-
-        public CrossChecks(IReadOnlyList<StructSheet> structSheets)
-            : this(structSheets.Select(s => (s.SheetName, s.Columns.Count + 2)).ToList())
-        {
-        }
-
-        /// <param name="structSheets">Each struct sheet with its last signal column (2 when it has none).</param>
-        public CrossChecks(IReadOnlyList<(string SheetName, int LastColumn)> structSheets)
-        {
-            LabelRanges = new[] { SheetRef(WorkbookFormat.VariablesSheet, $"$A$2:$A${LastRow}") }
-                .Concat(structSheets.Select(s => SheetRef(s.SheetName, $"$A$2:$A${LastRow}"))).ToList();
-            AddressRanges = new[] { SheetRef(WorkbookFormat.VariablesSheet, $"$C$2:$C${LastRow}"), SheetRef(WorkbookFormat.IOMappingSheet, $"$B$2:$B${LastRow}") }
-                .Concat(structSheets.Where(s => s.LastColumn > 2).Select(s => SheetRef(s.SheetName, StructAddressRange(s.LastColumn)))).ToList();
-        }
-
-        /// <summary>"COUNTIF(r1,cell)+COUNTIF(r2,cell)...&gt;1", or just <paramref name="own"/> when that would be too long.</summary>
-        public static string Duplicate(IReadOnlyList<string> ranges, string own, string cell)
-        {
-            var all = string.Join("+", ranges.Select(range => $"COUNTIF({range},{cell})")) + ">1";
-            return all.Length <= MaxFormulaLength ? all : $"COUNTIF({own},{cell})>1";
-        }
-    }
-
-    /// <summary>"$C$2:$F$3000": the address cells of a struct sheet whose last signal column is <paramref name="lastColumn"/>.</summary>
-    private static string StructAddressRange(int lastColumn) => "$C$2:$" + XLHelper.GetColumnLetterFromNumber(lastColumn) + "$" + LastRow;
 
     private static string SheetRef(string sheet, string range) => "'" + sheet.Replace("'", "''") + "'!" + range;
 
@@ -389,7 +357,7 @@ public static partial class VariableWorkbookWriter
         return row;
     }
 
-    private static void WriteVariables(IXLWorksheet sheet, IReadOnlyList<WorkbookVariable> variables, CrossChecks checks)
+    private static void WriteVariables(IXLWorksheet sheet, IReadOnlyList<WorkbookVariable> variables)
     {
         Header(sheet, WorkbookFormat.VariablesHeaders, keyColumns: 1);
         var row = 2;
@@ -404,19 +372,28 @@ public static partial class VariableWorkbookWriter
         }
         Widths(sheet, 30, 14, 14, 36);
         Frame(sheet, 4);
-        MarkVariables(sheet, checks);
+        MarkVariables(sheet);
     }
 
-    private static void MarkVariables(IXLWorksheet sheet, CrossChecks checks)
+    // The red marks of Variables, the struct sheets and IOMapping only look inside their own sheet. A mark that
+    // refers to another sheet is kept by Excel in a part of the file ClosedXML cannot see, so a rewrite could not
+    // remove it and each one added another copy; Sync checks across sheets (labels, addresses, types) instead.
+
+    /// <summary>Last row the marks of <paramref name="sheet"/> reach: <see cref="MarkMargin"/> past its last row with content.</summary>
+    private static int MarkRows(IXLWorksheet sheet) => (sheet.LastRowUsed()?.RowNumber() ?? 1) + MarkMargin;
+
+    /// <summary>"AND($A2&lt;&gt;"",COUNTIF($A$2:$A$n,$A2)&gt;1)": the cell's value is in the column more than once.</summary>
+    private static void MarkDuplicates(IXLWorksheet sheet, string column, int rows) =>
+        Mark(sheet, $"{column}2:{column}{rows}", $"AND(${column}2<>\"\",COUNTIF(${column}$2:${column}${rows},${column}2)>1)");
+
+    private static void MarkVariables(IXLWorksheet sheet)
     {
-        var lists = "_Lists!$A$2:$A$" + (WorkbookFormat.PrimitiveTypes.Count + 1);
-        Mark(sheet, "A2:A" + LastRow, $"AND($A2<>\"\",{CrossChecks.Duplicate(checks.LabelRanges, $"$A$2:$A${LastRow}", "$A2")})");
-        Mark(sheet, "A2:A" + LastRow, $"AND($A2<>\"\",COUNTIF(StructData!$A$2:$A${LastRow},$A2)>0)");
-        Mark(sheet, "B2:B" + LastRow, $"AND($B2<>\"\",COUNTIF({lists},$B2)=0)");
-        Mark(sheet, "C2:C" + LastRow, $"AND($C2<>\"\",{CrossChecks.Duplicate(checks.AddressRanges, $"$C$2:$C${LastRow}", "$C2")})");
+        var rows = MarkRows(sheet);
+        MarkDuplicates(sheet, "A", rows);
+        MarkDuplicates(sheet, "C", rows);
     }
 
-    private static void WriteStructSheet(IXLWorksheet sheet, StructSheet plan, CrossChecks checks)
+    private static void WriteStructSheet(IXLWorksheet sheet, StructSheet plan)
     {
         sheet.SetTabColor(StructTabColor);
         HeaderCell(sheet.Cell(1, 1), WorkbookFormat.StructSheetHeaders[0], key: true);
@@ -438,7 +415,7 @@ public static partial class VariableWorkbookWriter
         sheet.Column(2).Width = 28;
         sheet.SheetView.Freeze(1, 1);
         sheet.Range(1, 1, 1, lastColumn).SetAutoFilter();
-        MarkStructSheet(sheet, lastColumn, checks);
+        MarkStructSheet(sheet, lastColumn);
     }
 
     /// <summary>Header of a signal column: the leaf path, with its type and comment in a note (red when the struct lacks it).</summary>
@@ -460,18 +437,19 @@ public static partial class VariableWorkbookWriter
     }
 
     /// <param name="lastColumn">Last signal column (2 when the sheet has none).</param>
-    private static void MarkStructSheet(IXLWorksheet sheet, int lastColumn, CrossChecks checks)
+    private static void MarkStructSheet(IXLWorksheet sheet, int lastColumn)
     {
-        Mark(sheet, "A2:A" + LastRow, $"AND($A2<>\"\",{CrossChecks.Duplicate(checks.LabelRanges, $"$A$2:$A${LastRow}", "$A2")})");
-        Mark(sheet, "A2:A" + LastRow, $"AND($A2<>\"\",COUNTIF(StructData!$A$2:$A${LastRow},$A2)>0)");
+        var rows = MarkRows(sheet);
+        MarkDuplicates(sheet, "A", rows);
         if (lastColumn > 2)
         {
-            var range = "C2:" + XLHelper.GetColumnLetterFromNumber(lastColumn) + LastRow;
-            Mark(sheet, range, $"AND(C2<>\"\",{CrossChecks.Duplicate(checks.AddressRanges, StructAddressRange(lastColumn), "C2")})");
+            // An address used twice anywhere in the sheet's signal columns.
+            var last = XLHelper.GetColumnLetterFromNumber(lastColumn);
+            Mark(sheet, $"C2:{last}{rows}", $"AND(C2<>\"\",COUNTIF($C$2:${last}${rows},C2)>1)");
         }
     }
 
-    private static void WriteIOMapping(IXLWorksheet sheet, IReadOnlyList<WorkbookPhysicalIO> physicalIOs, CrossChecks checks)
+    private static void WriteIOMapping(IXLWorksheet sheet, IReadOnlyList<WorkbookPhysicalIO> physicalIOs)
     {
         Header(sheet, WorkbookFormat.IOMappingHeaders, keyColumns: 1);
         var row = 2;
@@ -486,13 +464,14 @@ public static partial class VariableWorkbookWriter
         }
         Widths(sheet, 16, 14, 11, 34);
         Frame(sheet, 4);
-        MarkIOMapping(sheet, checks);
+        MarkIOMapping(sheet);
     }
 
-    private static void MarkIOMapping(IXLWorksheet sheet, CrossChecks checks)
+    private static void MarkIOMapping(IXLWorksheet sheet)
     {
-        Mark(sheet, "A2:A" + LastRow, $"AND($A2<>\"\",COUNTIF($A$2:$A${LastRow},$A2)>1)");
-        Mark(sheet, "B2:B" + LastRow, $"AND($B2<>\"\",{CrossChecks.Duplicate(checks.AddressRanges, $"$B$2:$B${LastRow}", "$B2")})");
+        var rows = MarkRows(sheet);
+        MarkDuplicates(sheet, "A", rows);
+        MarkDuplicates(sheet, "B", rows);
     }
 
     /// <summary>

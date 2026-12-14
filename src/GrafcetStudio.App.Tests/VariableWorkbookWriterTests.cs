@@ -74,7 +74,7 @@ public class VariableWorkbookWriterTests
         Assert.Equal("MR112", cyl.Cell(3, 3).GetString());
         Assert.True(cyl.Cell(3, 7).IsEmpty());
         Assert.Contains("Bool", cyl.Cell(1, 3).GetComment().Text);
-        Assert.True(cyl.ConditionalFormats.Count() >= 3);
+        Assert.Equal(2, cyl.ConditionalFormats.Count());
     }
 
     [Fact]
@@ -143,12 +143,24 @@ public class VariableWorkbookWriterTests
     }
 
     [Fact]
-    public void DuplicateMarks_LookAcrossEveryAddressSheet()
+    public void DuplicateMarks_StayInTheirOwnSheet_AndEndNearTheData()
     {
         using var workbook = VariableWorkbookWriter.Build(Template());
 
-        var formulas = workbook.Worksheet("IOMapping").ConditionalFormats.SelectMany(f => f.Values.Values).Select(v => v.Value).ToList();
-        Assert.Contains(formulas, f => f.Contains("'Variables'!") && f.Contains("'Gripper'!") && f.Contains("'Unit Station'!"));
+        // A mark that refers to another sheet is stored where ClosedXML cannot see it, so it could never be replaced.
+        foreach (var name in new[] { "Variables", "Gripper", "CylUnit", "Motor", "Unit Station", "IOMapping" })
+        {
+            var sheet = workbook.Worksheet(name);
+            var formulas = sheet.ConditionalFormats.SelectMany(f => f.Values.Values).Select(v => v.Value).ToList();
+            Assert.NotEmpty(formulas);
+            Assert.All(formulas, f => Assert.DoesNotContain("!", f));
+            var lastRow = sheet.LastRowUsed()!.RowNumber() + 200;
+            Assert.All(sheet.ConditionalFormats, f => Assert.Equal(lastRow, f.Ranges.Single().RangeAddress.LastAddress.RowNumber));
+        }
+
+        var cyl = workbook.Worksheet("CylUnit").ConditionalFormats.SelectMany(f => f.Values.Values).Select(v => v.Value);
+        var last = workbook.Worksheet("CylUnit").LastRowUsed()!.RowNumber() + 200;
+        Assert.Contains($"AND(C2<>\"\",COUNTIF($C$2:$G${last},C2)>1)", cyl);
     }
 
     [Fact]

@@ -8,8 +8,8 @@ using GrafcetStudio.Domain.Models;
 namespace GrafcetStudio.App.Workbook;
 
 // Sync's "Add to Excel" for struct sheets: a sheet for a struct that has none, and the signal columns a struct
-// sheet lacks. Everything else in the file is left as it is, except the generated parts that depend on which
-// struct sheets exist: the red "duplicate" marks (they compare across sheets) and StructView.
+// sheet lacks. Everything else in the file is left as it is, except the generated parts that depend on the struct
+// sheets: the red "duplicate" marks (an added column widens them) and StructView.
 public static partial class VariableWorkbookWriter
 {
     /// <summary>
@@ -61,7 +61,6 @@ public static partial class VariableWorkbookWriter
 
         var structSheets = model.StructSheets.Select(e => (e.Struct, e.Sheet)).ToList();
         var sheetNames = WorkbookFormat.StructSheetNames(model.Structs.Select(s => s.Name));
-        var noMarks = new CrossChecks(Array.Empty<(string, int)>());
         foreach (var name in model.StructsWithoutSheet.Where(Picked))
         {
             var type = TypeOf(name);
@@ -74,7 +73,7 @@ public static partial class VariableWorkbookWriter
             // New struct sheets go just before IOMapping, after the ones already there.
             var position = workbook.TryGetWorksheet(WorkbookFormat.IOMappingSheet, out var ioMapping) ? ioMapping.Position : 0;
             var sheet = position > 0 ? workbook.AddWorksheet(sheetName, position) : workbook.AddWorksheet(sheetName);
-            WriteStructSheet(sheet, new StructSheet(type.Name, sheetName, columns, Array.Empty<WorkbookVariable>()), noMarks);
+            WriteStructSheet(sheet, new StructSheet(type.Name, sheetName, columns, Array.Empty<WorkbookVariable>()));
             structSheets.Add((type.Name, sheetName));
             added++;
         }
@@ -90,37 +89,6 @@ public static partial class VariableWorkbookWriter
     /// <summary>Last column with a header on a struct sheet (2 when it has no signal column).</summary>
     private static int LastHeaderColumn(IXLWorksheet sheet) =>
         Math.Max(WorkbookFormat.StructSheetHeaders.Count, sheet.Row(1).LastCellUsed()?.Address.ColumnNumber ?? 0);
-
-    /// <summary>
-    /// Writes the red marks of Variables, IOMapping and every struct sheet again, so the duplicate checks cover the
-    /// sheets and columns as they are now. Only the app's own marks are replaced (they are the COUNTIF formulas).
-    /// </summary>
-    private static void RefreshMarks(XLWorkbook workbook, IReadOnlyList<string> structSheetNames)
-    {
-        var structSheets = workbook.Worksheets
-            .Where(sheet => structSheetNames.Contains(sheet.Name, StringComparer.OrdinalIgnoreCase))
-            .ToList();
-        var checks = new CrossChecks(structSheets.Select(sheet => (sheet.Name, LastHeaderColumn(sheet))).ToList());
-        foreach (var sheet in structSheets)
-        {
-            RemoveMarks(sheet);
-            MarkStructSheet(sheet, LastHeaderColumn(sheet), checks);
-        }
-        if (workbook.TryGetWorksheet(WorkbookFormat.VariablesSheet, out var variables))
-        {
-            RemoveMarks(variables);
-            MarkVariables(variables, checks);
-        }
-        if (workbook.TryGetWorksheet(WorkbookFormat.IOMappingSheet, out var ioMapping))
-        {
-            RemoveMarks(ioMapping);
-            MarkIOMapping(ioMapping, checks);
-        }
-    }
-
-    private static void RemoveMarks(IXLWorksheet sheet) =>
-        sheet.ConditionalFormats.Remove(format => format.ConditionalFormatType == XLConditionalFormatType.Expression
-            && format.Values.Values.Any(formula => formula.Value is { } text && text.Contains("COUNTIF", StringComparison.OrdinalIgnoreCase)));
 
     /// <summary>StructView is generated and read-only: write it again so its struct tree and sheet list are current.</summary>
     private static void RefreshStructView(XLWorkbook workbook, VariableWorkbook model, IReadOnlyList<(string Struct, string Sheet)> structSheets)

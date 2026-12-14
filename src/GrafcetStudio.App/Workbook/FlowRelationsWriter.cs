@@ -80,9 +80,11 @@ public static class FlowRelationsWriter
             // StructData rows may have been added; this also drops the slow shading rule of older exports.
             if (workbook.TryGetWorksheet(WorkbookFormat.StructDataSheet, out var structData))
                 VariableWorkbookWriter.ShadeStructBands(structData);
+            // Red marks as they are now; this also drops the cross-sheet marks older exports piled up.
+            var marked = VariableWorkbookWriter.RefreshMarks(workbook);
             using var memory = new MemoryStream();
             workbook.SaveAs(memory);
-            output = memory.ToArray();
+            output = VariableWorkbookWriter.RemoveExtensionMarks(memory.ToArray(), marked);
         }
 
         try
