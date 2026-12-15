@@ -113,6 +113,7 @@ src/web/js/editor/mcp-proposals.js
 src/web/js/ai/flow-relations-ops.js
 src/web/js/editor/device-library.js
 src/web/js/editor/device-library-ui.js
+src/web/js/editor/export-drawio.js
 # Generated icons
 assets/icons/
 
