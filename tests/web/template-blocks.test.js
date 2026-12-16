@@ -124,3 +124,38 @@ for (const [name, text, expect] of [
   ['rung spacing: tells the block form', 'A&B -> OUT Y', /^OK line 1: not in block form; block form writes it as: A & B -> OUT Y/],
   ['multi-line note closed on a text line', '{{!-- a\nb --}}', /^OK line 2: a multi-line/]
 ]) run('refused: ' + name, () => refused(text), expect);
+
+// ---- editing (P2): addresses, insert / remove / move, new blocks ----
+const SAMPLE = [
+  ';top',
+  '{{#each items}}',
+  ';a',
+  '{{#if on}}',
+  ';b',
+  '{{else}}',
+  ';c',
+  '{{/if}}',
+  '{{/each}}',
+  ';end'
+].join('\n');
+const text = blocks => B.print(blocks).trim().split('\n').join(' | ');
+const base = () => B.parse(SAMPLE);
+
+run('address of a nested block', () => { const b = B.blockAt(base(), B.parseAddr('1/body/1/else/0')); return b.kind + ' ' + b.text; }, 'OK comment c');
+run('FOR EACH chain of a nested list', () => B.eachChain(base(), B.parseAddr('1/body/1/then')).join(','), 'OK items');
+run('insert into an IF branch', () => text(B.insertAt(base(), B.parseAddr('1/body/1/then'), 1, { kind: 'comment', text: 'new' })),
+  'OK ;top | {{#each items}} | ;a | {{#if on}} | ;b | ;new | {{else}} | ;c | {{/if}} | {{/each}} | ;end');
+run('remove a block', () => text(B.removeAt(base(), B.parseAddr('1/body/0'))),
+  'OK ;top | {{#each items}} | {{#if on}} | ;b | {{else}} | ;c | {{/if}} | {{/each}} | ;end');
+run('move down in the same list (drop zone 2: before ;end)', () => text(B.moveTo(base(), [0], [], 2)),
+  'OK {{#each items}} | ;a | {{#if on}} | ;b | {{else}} | ;c | {{/if}} | {{/each}} | ;top | ;end');
+run('move into a later block (index shifts)', () => text(B.moveTo(base(), [0], B.parseAddr('1/body/1/else'), 0)),
+  'OK {{#each items}} | ;a | {{#if on}} | ;b | {{else}} | ;top | ;c | {{/if}} | {{/each}} | ;end');
+run('move out of a nested list', () => text(B.moveTo(base(), B.parseAddr('1/body/1/then/0'), [], 0)),
+  'OK ;b | ;top | {{#each items}} | ;a | {{#if on}} | {{else}} | ;c | {{/if}} | {{/each}} | ;end');
+run('move into itself is refused', () => String(B.moveTo(base(), [1], B.parseAddr('1/body/1/then'), 0)), 'OK null');
+run('the original is not changed by edits', () => { const b = base(); B.removeAt(b, [0]); B.moveTo(b, [0], [], 3); return text(b) === text(base()); }, 'OK true');
+run('every new block prints in block form', () => ['if', 'each', 'rung', 'comment', 'note', 'output', 'blank']
+  .map(kind => B.check(B.print([B.newBlock(kind)])).ok ? kind : kind + ':FAIL').join(','), 'OK if,each,rung,comment,note,output,blank');
+run('IF values: text quoted, numbers and booleans bare', () => ['Cmd.CtrlWork', '10', '-2.5', 'true', 'say "hi"'].map(B.valueLiteral).join(' '),
+  'OK "Cmd.CtrlWork" 10 -2.5 true "say hi"');

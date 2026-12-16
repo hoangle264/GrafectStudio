@@ -254,12 +254,138 @@ namespace GrafcetStudioTemplateBlocks {
     return { ok: true, blocks };
   }
 
+  // ---------- editing (P2) ----------
+  // An address walks from the top list down: [2, 'then', 0] is block 0 of the THEN branch of block 2.
+  // A list address ends with a branch key ([] is the top list, [2, 'then'] the THEN branch of block 2).
+
+  export type Step = number | 'then' | 'else' | 'body';
+  export type Addr = Step[];
+  export type NewKind = 'if' | 'each' | 'rung' | 'comment' | 'note' | 'output' | 'blank';
+
+  export function addrKey(addr: Addr): string {
+    return addr.join('/');
+  }
+
+  export function parseAddr(key: string): Addr {
+    return key ? key.split('/').map(step => /^\d+$/.test(step) ? Number(step) : step as Step) : [];
+  }
+
+  export function clone(blocks: Block[]): Block[] {
+    return JSON.parse(JSON.stringify(blocks));
+  }
+
+  export function listAt(blocks: Block[], listAddr: Addr): Block[] | null {
+    let list: Block[] = blocks;
+    for (let i = 0; i < listAddr.length; i += 2) {
+      const block = list[listAddr[i] as number];
+      const key = listAddr[i + 1];
+      if (!block) return null;
+      if (key === 'body' && block.kind === 'each') list = block.body;
+      else if (key === 'then' && block.kind === 'if') list = block.then;
+      else if (key === 'else' && block.kind === 'if' && block.else) list = block.else;
+      else return null;
+    }
+    return list;
+  }
+
+  export function blockAt(blocks: Block[], addr: Addr): Block | null {
+    if (!addr.length) return null;
+    const list = listAt(blocks, addr.slice(0, -1));
+    return list ? list[addr[addr.length - 1] as number] || null : null;
+  }
+
+  /** FOR EACH lists around a list, outermost first: the scopes its fields are read in. */
+  export function eachChain(blocks: Block[], listAddr: Addr): string[] {
+    const chain: string[] = [];
+    let list: Block[] = blocks;
+    for (let i = 0; i < listAddr.length; i += 2) {
+      const block = list[listAddr[i] as number];
+      if (!block) break;
+      if (block.kind === 'each' && listAddr[i + 1] === 'body') { chain.push(block.list); list = block.body; }
+      else if (block.kind === 'if') list = (listAddr[i + 1] === 'else' ? block.else : block.then) || [];
+      else break;
+    }
+    return chain;
+  }
+
+  /** A copy of `blocks` with `block` inserted at `index` of the list at `listAddr`. */
+  export function insertAt(blocks: Block[], listAddr: Addr, index: number, block: Block): Block[] {
+    const next = clone(blocks);
+    const list = listAt(next, listAddr);
+    if (!list) throw new Error('no list at ' + addrKey(listAddr));
+    list.splice(Math.max(0, Math.min(index, list.length)), 0, clone([block])[0]);
+    return next;
+  }
+
+  export function removeAt(blocks: Block[], addr: Addr): Block[] {
+    const next = clone(blocks);
+    const list = listAt(next, addr.slice(0, -1));
+    if (!list || !list[addr[addr.length - 1] as number]) throw new Error('no block at ' + addrKey(addr));
+    list.splice(addr[addr.length - 1] as number, 1);
+    return next;
+  }
+
+  /** Moves a block; null when the target is inside the block itself. */
+  export function moveTo(blocks: Block[], from: Addr, toList: Addr, toIndex: number): Block[] | null {
+    const block = blockAt(blocks, from);
+    if (!block) return null;
+    const isPrefix = (a: Addr, b: Addr): boolean => a.length <= b.length && a.every((step, i) => step === b[i]);
+    if (isPrefix(from, toList)) return null;
+    const fromList = from.slice(0, -1);
+    const fromIndex = from[from.length - 1] as number;
+    const target = toList.slice();
+    let index = toIndex;
+    if (target.length > fromList.length && isPrefix(fromList, target) && (target[fromList.length] as number) > fromIndex) {
+      target[fromList.length] = (target[fromList.length] as number) - 1;
+    }
+    if (addrKey(target) === addrKey(fromList) && index > fromIndex) index--;
+    return insertAt(removeAt(blocks, from), target, index, block);
+  }
+
+  /** A new block from the palette; placeholder names (Field, List, Target) show as "not found" until replaced. */
+  export function newBlock(kind: NewKind): Block {
+    switch (kind) {
+      case 'if': return { kind: 'if', join: 'and', conds: [{ field: 'Field', op: 'truthy' }], then: [], else: null };
+      case 'each': return { kind: 'each', list: 'List', body: [] };
+      case 'rung': return { kind: 'rung', rung: { series: [{ kind: 'tag', ref: '{{Field}}', nc: false }], coils: [{ instr: 'OUT', operands: ['{{Target}}'] }] } };
+      case 'comment': return { kind: 'comment', text: 'comment' };
+      case 'note': return { kind: 'note', lines: ['note'] };
+      case 'output': return { kind: 'output', helper: '', path: 'Field' };
+      case 'blank': return { kind: 'blank' };
+    }
+  }
+
+  /** IF value as typed -> literal: numbers and true/false stay bare, anything else is quoted. */
+  export function valueLiteral(typed: string): string {
+    const text = typed.trim();
+    return /^(?:-?\d+(?:\.\d+)?|true|false)$/.test(text) ? text : '"' + text.replace(/"/g, '') + '"';
+  }
+
+  export function valueText(literal: string | undefined): string {
+    return (literal || '').replace(/^"(.*)"$/, '$1');
+  }
+
   export interface TemplateBlocksApi {
     check(text: string): CheckResult;
     parse(text: string): Block[];
     print(blocks: Block[]): string;
     printCondition(join: 'and' | 'or', conds: Cond[]): string;
+    addrKey(addr: Addr): string;
+    parseAddr(key: string): Addr;
+    clone(blocks: Block[]): Block[];
+    listAt(blocks: Block[], listAddr: Addr): Block[] | null;
+    blockAt(blocks: Block[], addr: Addr): Block | null;
+    eachChain(blocks: Block[], listAddr: Addr): string[];
+    insertAt(blocks: Block[], listAddr: Addr, index: number, block: Block): Block[];
+    removeAt(blocks: Block[], addr: Addr): Block[];
+    moveTo(blocks: Block[], from: Addr, toList: Addr, toIndex: number): Block[] | null;
+    newBlock(kind: NewKind): Block;
+    valueLiteral(typed: string): string;
+    valueText(literal: string | undefined): string;
   }
 
-  export const api: TemplateBlocksApi = { check, parse, print, printCondition };
+  export const api: TemplateBlocksApi = {
+    check, parse, print, printCondition, addrKey, parseAddr, clone, listAt, blockAt, eachChain,
+    insertAt, removeAt, moveTo, newBlock, valueLiteral, valueText
+  };
 }

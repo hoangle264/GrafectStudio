@@ -52,7 +52,7 @@ namespace GrafcetStudioTemplateEditor {
   let previewFiles: { path: string; content: string }[] = [];
   let previewSelected = '';
   let variableRoot: VarNode | null = null;
-  /** Blocks view (docs/DESIGN_TEMPLATE_BLOCKS.md): read-only in P1; only canonical Keyence files open in it. */
+  /** Blocks view (docs/DESIGN_TEMPLATE_BLOCKS.md): only Keyence files in block form open in it. */
   let blocksOn = false;
   let blocksCheck: GrafcetStudioTemplateBlocks.CheckResult | null = null;
   let variablesToken = 0;
@@ -465,7 +465,10 @@ namespace GrafcetStudioTemplateEditor {
     const token = ++variablesToken;
     try {
       const result = await templateHostRequest('LIST_TEMPLATE_VARIABLES', '', presetById(activeId).path, undefined, { codegenPayload: previewPayload }, 30000);
-      if (token === variablesToken) variableRoot = result.variables || null;
+      if (token === variablesToken) {
+        variableRoot = result.variables || null;
+        if (blocksOn) refreshBlocks();
+      }
     } catch {
       if (token === variablesToken) variableRoot = null;
     }
@@ -526,8 +529,19 @@ namespace GrafcetStudioTemplateEditor {
       status.textContent = `Handlebars: ${hostSyntaxError}`;
       return;
     }
-    status.textContent = (currentText === loadedText ? 'No changes' : 'Edited') + (blocksOn ? ' - blocks view (read-only)' : '');
+    status.textContent = (currentText === loadedText ? 'No changes' : 'Edited') + (blocksOn ? ' - blocks view' : '');
   }
+
+  // The blocks view edits the same text: each edit lands in the textarea, so Save, Preview and Text mode follow.
+  const blockHooks: GrafcetStudioTemplateBlocksUi.Hooks = {
+    variables: () => variableRoot,
+    commit: text => {
+      const input = el<HTMLTextAreaElement>('template-editor-textarea');
+      if (input) input.value = text;
+      syncFromTextarea();
+    },
+    status: message => updateStatus(message)
+  };
 
   function blocksAvailable(): boolean {
     return typeof GrafcetStudioTemplateBlocks !== 'undefined' && typeof GrafcetStudioTemplateBlocksUi !== 'undefined'
@@ -556,12 +570,12 @@ namespace GrafcetStudioTemplateEditor {
       button.classList.remove('is-hidden');
       button.classList.toggle('is-off', !blocksCheck.ok);
       button.title = blocksCheck.ok
-        ? 'Show this template as blocks (read-only for now)'
+        ? 'Edit this template as blocks'
         : `Not in block form - line ${blocksCheck.line}: ${blocksCheck.message}`;
     }
     if (!blocksOn) return;
     const view = el<HTMLElement>('template-editor-blocks');
-    if (blocksCheck.ok && view) GrafcetStudioTemplateBlocksUi.api.render(view, blocksCheck.blocks);
+    if (blocksCheck.ok && view) GrafcetStudioTemplateBlocksUi.api.render(view, blocksCheck.blocks, blockHooks);
     else showBlocks(false);
   }
 
