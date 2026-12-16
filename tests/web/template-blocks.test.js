@@ -110,7 +110,7 @@ run('{{field}} on its own line is an output', () => checkOk('{{#each items}}\n{{
 // ---- refused, with the line to fix ----
 for (const [name, text, expect] of [
   ['indented tag (unit.hbs today)', '{{#each flows}}\n  {{#each x}}\n  {{/each}}\n{{/each}}', /^OK line 2: indented line/],
-  ['whitespace control (cylinder.hbs today)', '{{#each Commands~}}\n{{/each}}', /^OK line 1: "~" is not used/],
+  ['whitespace control (the old cylinder.hbs)', '{{#each Commands~}}\n{{/each}}', /^OK line 1: "~" is not used/],
   ['#unless', '{{#unless A}}\n{{/unless}}', /^OK line 1: \{\{#unless\}\} is not used in block form/],
   ['tag in the middle of a comment', ';{{CommandId}}{{#if A}} - work{{/if}}', /^OK line 1: "\{\{#if A\}\}": only \{\{field\}\}/],
   ['hand-written rung', '{{#each L}}{{x}}{{#unless @last}} & {{/unless}}{{/each}} -> OUT Y', /^OK line 1: rung: /],
