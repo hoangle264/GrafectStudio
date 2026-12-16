@@ -115,7 +115,7 @@ public class AssignmentActionTests
     public void Template_RendersAssignmentsInCaseBlock()
     {
         var templates = new TemplateManager(Handlebars.Create());
-        templates.LoadTemplate("uc.unitAuto",
+        templates.LoadTemplate("uc.main",
             "{{#each autoFlows}}CASE {{stepVar}} OF\n" +
             "{{#each steps}}{{StepValue}}:\n" +
             "{{#each continuousAssignments}}  {{assignTarget}} := {{assignValue}};\n{{/each}}" +
@@ -124,8 +124,6 @@ public class AssignmentActionTests
             "    {{../stepVar}} := {{NextStepValue}};\n" +
             "{{#each nextActivationAssignments}}    {{assignTarget}} := {{assignValue}};\n{{/each}}" +
             "  END_IF;\n{{/each}}END_CASE;{{/each}}");
-        templates.LoadTemplate("uc.unitOrigin", "");
-        templates.LoadTemplate("uc.unitMainOutput", "");
 
         var output = new KeyenceGenerator(templates, new SequenceResolver()).GenerateUnitContent(BuildPayload()).Replace("\r\n", "\n");
 
@@ -316,9 +314,7 @@ public class AssignmentActionTests
             var templates = new TemplateManager(Handlebars.Create());
             templates.RegisterPartial("device_servo",
                 "{{#each Commands}}{{#if IsValueCommand}}{{#each FlowCommands}}LD= {{StepVar}} #{{StepValue}}\n{{MoveInstruction}} {{ValueOperand}} {{ValueAddress}}\n{{/each}}{{/if}}{{/each}}");
-            templates.LoadTemplate("uc.unitAuto", "{{#each deviceOutputGroups}}{{renderDevice this}}{{/each}}");
-            templates.LoadTemplate("uc.unitOrigin", "");
-            templates.LoadTemplate("uc.unitMainOutput", "");
+            templates.LoadTemplate("uc.main", "{{#each deviceOutputGroups}}{{renderDevice this}}{{/each}}");
 
             var output = new KeyenceGenerator(templates, new SequenceResolver()).GenerateUnitContent(BuildServoPayload(path)).Replace("\r\n", "\n");
 
@@ -344,9 +340,7 @@ public class AssignmentActionTests
             var templates = new TemplateManager(Handlebars.Create());
             templates.RegisterPartial("device_servo",
                 "{{#each Commands}}{{#each FlowCommands}}{{CommandId}} skip={{flowVariable.signalAddresses.Skip}}\n{{/each}}{{/each}}");
-            templates.LoadTemplate("uc.unitAuto", "{{#each deviceOutputGroups}}{{renderDevice this}}{{/each}}");
-            templates.LoadTemplate("uc.unitOrigin", "");
-            templates.LoadTemplate("uc.unitMainOutput", "");
+            templates.LoadTemplate("uc.main", "{{#each deviceOutputGroups}}{{renderDevice this}}{{/each}}");
 
             var output = new KeyenceGenerator(templates, new SequenceResolver()).GenerateUnitContent(payload).Replace("\r\n", "\n");
 
@@ -416,9 +410,7 @@ public class AssignmentActionTests
                 "{{#each Commands}}{{#if (eq CommandId \"Cmd.ServoOn\")}}" +
                 "{{#each FlowGroups}}{{#unless @first}} | {{/unless}}{{StepCondition}}{{#if flowVariable.signalAddresses.Skip}} & !{{flowVariable.signalAddresses.Skip}}{{/if}}{{/each}}" +
                 " -> OUT {{PhysicalOutputRef}}\n{{/if}}{{/each}}");
-            templates.LoadTemplate("uc.unitAuto", "{{#each deviceOutputGroups}}{{renderDevice this}}{{/each}}");
-            templates.LoadTemplate("uc.unitOrigin", "");
-            templates.LoadTemplate("uc.unitMainOutput", "");
+            templates.LoadTemplate("uc.main", "{{#each deviceOutputGroups}}{{renderDevice this}}{{/each}}");
 
             var output = new KeyenceGenerator(templates, new SequenceResolver()).GenerateUnitContent(payload).Replace("\r\n", "\n");
 

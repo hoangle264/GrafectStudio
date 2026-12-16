@@ -84,6 +84,7 @@ interface ImportRawProjectPayload {
   plcConfig?: GrafcetStudioProject.PlcConfig;
   plcName?: string;
   loadedBaseline?: GrafcetStudioProject.LoadedBaseline;
+  codegenExport?: GrafcetStudioProject.CodegenExportSettings;
   diagrams?: ImportRawDiagramEntry[];
 }
 
@@ -163,6 +164,7 @@ function handleImport(e: Event): void {
             plcConfig: JSON.parse(JSON.stringify(raw.plcConfig || {})),
             plcName: raw.plcName || raw.plcConfig?.name || '',
             loadedBaseline: raw.loadedBaseline ? JSON.parse(JSON.stringify(raw.loadedBaseline)) : undefined,
+            codegenExport: raw.codegenExport ? JSON.parse(JSON.stringify(raw.codegenExport)) : undefined,
             diagrams: []
           };
           if (raw.devCategories) (project as unknown as { devCategories?: unknown[] }).devCategories = raw.devCategories.map(c => ({ ...c }));
@@ -303,6 +305,8 @@ function exportProject(): void {
     plcName: project.plcName || '',
     // Output as last loaded into the PLC (docs/DESIGN_OUTPUT_DIFF.md), so the diff survives export/import.
     loadedBaseline: project.loadedBaseline ? JSON.parse(JSON.stringify(project.loadedBaseline)) : undefined,
+    // Files unticked in the Generate dialog's Result step.
+    codegenExport: project.codegenExport ? JSON.parse(JSON.stringify(project.codegenExport)) : undefined,
     diagrams,
     version: '3.0',
     exported: new Date().toISOString()

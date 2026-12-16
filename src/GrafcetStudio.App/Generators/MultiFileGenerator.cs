@@ -1,3 +1,4 @@
+using GrafcetStudio.CodeGen.Template;
 using GrafcetStudio.Domain.Models;
 using System;
 using System.Collections.Generic;
@@ -17,19 +18,22 @@ public sealed class MultiFileGenerator : ICodeGenerator
     private readonly IDeviceManagerGenerator _deviceManagerGenerator;
     private readonly ISystemControlGenerator _systemControlGenerator;
     private readonly IMapIOGenerator _mapIoGenerator;
+    private readonly ICustomFileGenerator _customFileGenerator;
 
     public MultiFileGenerator(
         KeyenceGenerator keyenceGenerator,
         IErrorGenerator errorGenerator,
         IDeviceManagerGenerator deviceManagerGenerator,
         ISystemControlGenerator systemControlGenerator,
-        IMapIOGenerator mapIoGenerator)
+        IMapIOGenerator mapIoGenerator,
+        ICustomFileGenerator customFileGenerator)
     {
         _keyenceGenerator = keyenceGenerator;
         _errorGenerator = errorGenerator;
         _deviceManagerGenerator = deviceManagerGenerator;
         _systemControlGenerator = systemControlGenerator;
         _mapIoGenerator = mapIoGenerator;
+        _customFileGenerator = customFileGenerator;
     }
 
     public string Platform => "Keyence";
@@ -42,44 +46,56 @@ public sealed class MultiFileGenerator : ICodeGenerator
 
             yield return new CodegenFile
             {
-                Path = $"Units/Unit_{unitName}.mnm",
-                Content = _keyenceGenerator.GenerateUnitContent(unitPayload)
+                Path = OutputFileCatalog.UnitPath(unitName),
+                Content = _keyenceGenerator.GenerateUnitContent(unitPayload),
+                Kind = CodegenFileKind.Unit
             };
         }
 
         yield return new CodegenFile
         {
-            Path = "Error.mnm",
-            Content = _errorGenerator.Generate(payload)
+            Path = OutputFileCatalog.ErrorPath,
+            Content = _errorGenerator.Generate(payload),
+            Kind = CodegenFileKind.Error
         };
 
         yield return new CodegenFile
         {
-            Path = "System.mnm",
-            Content = _systemControlGenerator.GenerateSystem(payload)
+            Path = OutputFileCatalog.SystemPath,
+            Content = _systemControlGenerator.GenerateSystem(payload),
+            Kind = CodegenFileKind.System
         };
+
+        // User-added files (templates/files/project/*.hbs), one per project.
+        foreach (var file in _customFileGenerator.Generate(payload))
+        {
+            yield return file;
+        }
 
         if (payload.Flows.Any(flow => string.Equals(flow.Category, "orchestrator", StringComparison.OrdinalIgnoreCase)))
         {
             yield return new CodegenFile
             {
-                Path = "Orchestrator.mnm",
-                Content = _systemControlGenerator.GenerateOrchestrator(payload)
+                Path = OutputFileCatalog.OrchestratorPath,
+                Content = _systemControlGenerator.GenerateOrchestrator(payload),
+                Kind = CodegenFileKind.Orchestrator
             };
         }
 
         yield return new CodegenFile
         {
-            Path = "Devices/DeviceManager.mnm",
-            Content = _deviceManagerGenerator.Generate(payload)
+            Path = OutputFileCatalog.DeviceManagerPath,
+            Content = _deviceManagerGenerator.Generate(payload),
+            Kind = CodegenFileKind.DeviceManager
         };
 
         if ((payload.IOMapping?.PhysicalIOs?.Count ?? 0) > 0 || (payload.IOMapping?.Entries?.Count ?? 0) > 0)
         {
             yield return new CodegenFile
             {
-                Path = "Devices/IOMapping.mnm",
-                Content = _mapIoGenerator.Generate(payload, Array.Empty<GrafcetStudio.CodeGen.Runtime.Models.AggregatedOutputBinding>())
+                Path = OutputFileCatalog.IOMappingPath,
+                Content = _mapIoGenerator.Generate(payload, Array.Empty<GrafcetStudio.CodeGen.Runtime.Models.AggregatedOutputBinding>()),
+                Kind = CodegenFileKind.IoMapping
             };
         }
 
@@ -87,11 +103,13 @@ public sealed class MultiFileGenerator : ICodeGenerator
         yield return new CodegenFile
         {
             Path = Keyence.KeyenceDeclarationGenerator.FilePath,
-            Content = Keyence.KeyenceDeclarationGenerator.Generate(payload)
+            Content = Keyence.KeyenceDeclarationGenerator.Generate(payload),
+            Kind = CodegenFileKind.Declarations
         };
     }
 
-    private static IEnumerable<CodegenPayload> BuildUnitPayloads(CodegenPayload payload)
+    /// <summary>One payload per unit (the payload itself when it already targets one unit), as the unit files are split.</summary>
+    internal static IEnumerable<CodegenPayload> BuildUnitPayloads(CodegenPayload payload)
     {
         if (payload.Unit is not null)
         {

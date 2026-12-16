@@ -24,11 +24,7 @@ public static class TemplateCatalog
 {
     private static readonly Dictionary<string, string> Descriptions = new(StringComparer.OrdinalIgnoreCase)
     {
-        ["uc.unitError"] = "Unit error handling section",
-        ["uc.unitManual"] = "Unit manual mode section",
-        ["uc.unitAuto"] = "Unit auto mode section",
-        ["uc.unitOrigin"] = "Unit origin (homing) section",
-        ["uc.unitMainOutput"] = "Unit main output section",
+        ["uc.main"] = "Unit module: header, error, manual, origin, auto and output sections",
         ["uc.stepBody"] = "Step body partial shared by unit sections"
     };
 
@@ -53,6 +49,7 @@ public static class TemplateCatalog
             packmlActive ? string.Empty : "Not used: profile.txt is '" + profile + "', not 'packml'");
         AddFolder(entries, root, "devices", "Keyence", "Device partials", "Device partial", true);
         AddFolder(entries, root, "custom-devices", "Keyence", "Custom device partials", "Custom device partial", true);
+        AddOutputFiles(entries, root);
 
         AddAliasGroup(entries, root, new[] { "siemens-lad.hbs", "default.lad.hbs" }, "Siemens LAD", "Siemens LAD", "Ladder text template");
         return entries;
@@ -73,6 +70,28 @@ public static class TemplateCatalog
             Ignored = existing.Skip(1).ToList(),
             Note = existing.Count > 1 ? "Ignored aliases: " + string.Join(", ", existing.Skip(1)) : string.Empty
         });
+    }
+
+    /// <summary>User-added output files; a name the loader rejects is listed inactive with the reason.</summary>
+    private static void AddOutputFiles(List<TemplateCatalogEntry> entries, string root)
+    {
+        var path = System.IO.Path.Combine(root, OutputFileCatalog.ProjectFilesFolder);
+        if (!Directory.Exists(path)) return;
+
+        foreach (var file in Directory.EnumerateFiles(path, "*.hbs", SearchOption.TopDirectoryOnly).OrderBy(f => f, StringComparer.OrdinalIgnoreCase))
+        {
+            var name = System.IO.Path.GetFileNameWithoutExtension(file);
+            var problem = OutputFileCatalog.ValidateCustomName(name);
+            entries.Add(new TemplateCatalogEntry
+            {
+                Path = OutputFileCatalog.ProjectFilesFolder + "/" + System.IO.Path.GetFileName(file),
+                Platform = "Keyence",
+                Group = "Output files (one per project)",
+                Description = "Generates " + OutputFileCatalog.CustomPath(name),
+                Active = problem is null,
+                Note = problem is null ? string.Empty : "Not generated: " + problem
+            });
+        }
     }
 
     private static void AddFolder(List<TemplateCatalogEntry> entries, string root, string folder, string platform, string group, string description, bool active, string note = "")

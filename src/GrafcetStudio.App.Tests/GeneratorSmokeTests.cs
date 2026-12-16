@@ -80,7 +80,8 @@ public class GeneratorSmokeTests
             new ErrorGenerator(),
             new DeviceManagerGenerator(),
             new SystemControlGenerator(),
-            mapIoGenerator
+            mapIoGenerator,
+            new CustomFileGenerator(templateManager, keyenceGenerator)
         );
 
         var service = new CodeGeneratorService(new[] { multiFileGenerator }, templateManager);
@@ -150,7 +151,8 @@ public class GeneratorSmokeTests
             new ErrorGenerator(),
             new DeviceManagerGenerator(),
             new SystemControlGenerator(),
-            mapIoGenerator
+            mapIoGenerator,
+            new CustomFileGenerator(templateManager, keyenceGenerator)
         );
 
         var service = new CodeGeneratorService(new[] { multiFileGenerator }, templateManager);
@@ -905,12 +907,15 @@ public class GeneratorSmokeTests
     [Fact]
     public void MultiFileGenerator_ProjectScopedPayload_EmitsOneUnitFilePerUnit()
     {
+        var templates = new TemplateManager(Handlebars.Create());
+        var keyence = new KeyenceGenerator(templates, new SequenceResolver());
         var generator = new MultiFileGenerator(
-            new KeyenceGenerator(new TemplateManager(Handlebars.Create()), new SequenceResolver()),
+            keyence,
             new ErrorGenerator(),
             new DeviceManagerGenerator(),
             new SystemControlGenerator(),
-            new MapIOGenerator());
+            new MapIOGenerator(),
+            new CustomFileGenerator(templates, keyence));
 
         var payload = BuildPayload();
         payload.Unit = null;
@@ -1104,7 +1109,7 @@ public class GeneratorSmokeTests
     public void KeyenceGenerator_TemplateExpressionStylePostProcessesSingleOutputRungsToMnemonic()
     {
         var templates = new TemplateManager(Handlebars.Create());
-        templates.LoadTemplate("uc.unitAuto", """
+        templates.LoadTemplate("uc.main", """
         ; Expression-style template keeps HBS readable
         {{#each autoFlows}}
         {{#each steps}}

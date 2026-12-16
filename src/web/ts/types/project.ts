@@ -47,7 +47,15 @@ namespace GrafcetStudioProject {
     workbookLink?: WorkbookLink;
     /** Output as last loaded into the PLC, per generated file (docs/DESIGN_OUTPUT_DIFF.md). */
     loadedBaseline?: LoadedBaseline;
+    /** Which generated files the Result step exports (codegen/export-select.ts). */
+    codegenExport?: CodegenExportSettings;
     [key: string]: unknown;
+  }
+
+  /** Files left out of Copy all / Download ZIP / "Đánh dấu đã nạp": stored as exclusions so new files start ticked. */
+  export interface CodegenExportSettings {
+    /** Path of a unit or user-added file, kind of the others (error, system, declarations...). */
+    excluded: string[];
   }
 
   /** The variable workbook (.xlsx) a project is linked to (docs/DESIGN_EXCEL_SOURCE_OF_TRUTH.md, phase 4). */
@@ -293,6 +301,8 @@ namespace GrafcetStudioProject {
   export interface CodegenFile {
     path: string;
     content: string;
+    /** unit, error, system, orchestrator, deviceManager, ioMapping, declarations or custom (CodegenFileKind in C#). */
+    kind?: string;
     /** Keyence .mnm only: the file's rungs with stable keys (docs/DESIGN_OUTPUT_DIFF.md). */
     rungs?: GeneratedRung[];
   }

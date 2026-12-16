@@ -32,7 +32,7 @@ src/GrafcetStudio.Mcp.Contracts       giao thức pipe dùng chung App ↔ exe M
 | `siemens-db` | `SiemensDbUdtGenerator` | XML UDT/DB |
 | `runtime-plan` | `RuntimePlanGenerator` | JSON debug |
 
-Template Handlebars nằm ở `templates/`, nạp bởi `TemplateLoader` theo tên chuẩn (unitAuto, unitOrigin, step-body, devices/*.hbs...). Đầu ra Keyence dạng `điều kiện -> INST đích` được `MnemonicEmitter` đổi thành mnemonic.
+Template Handlebars nằm ở `templates/`, nạp bởi `TemplateLoader` theo tên chuẩn: `unit.hbs` (cả module của một unit: header, Error, Manual, Origin, Auto, Output), `step-body.hbs`, `devices/*.hbs`, `simple/*.hbs`, `files/project/*.hbs` (file xuất tự thêm)... Đầu ra Keyence dạng `điều kiện -> INST đích` được `MnemonicEmitter` đổi thành mnemonic.
 
 ## Giao thức bridge
 **Web → C#** (`chrome.webview.postMessage({ type, payload })`):

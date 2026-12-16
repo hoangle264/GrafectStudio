@@ -1079,6 +1079,24 @@ textarea.prop-input{resize:vertical;min-height:70px;height:auto;padding:6px 8px;
 .od-old pre{color:var(--text3);}
 .cg-generating{display:flex;align-items:center;gap:10px;padding:16px;color:var(--text2);font-size:var(--fs-md);}
 #cg-files{flex:1;min-height:0;display:flex;flex-direction:column;}
+/* Result step: tick the files to export (codegen/export-select.ts) */
+.cg-result-body{flex:1;min-height:0;display:grid;grid-template-columns:220px minmax(0,1fr);gap:12px;}
+.cg-result-body.cg-no-pick{grid-template-columns:minmax(0,1fr);}
+.cg-result-view{display:flex;flex-direction:column;min-height:0;min-width:0;}
+.cg-pick{overflow:auto;min-height:0;padding:6px 8px;border:1px solid var(--border);border-radius:var(--radius);background:var(--s1);}
+.cg-pick-head{display:flex;align-items:center;gap:6px;font-size:var(--fs-xs);color:var(--text2);padding:2px 0 4px;}
+.cg-pick-head strong{color:var(--text);font-weight:600;}
+.cg-pick-group{margin-top:8px;}
+.cg-pick-group-head{display:flex;align-items:center;gap:6px;font-size:var(--fs-xs);color:var(--text3);padding:2px 0 3px;margin-bottom:2px;border-bottom:1px solid var(--border);}
+.cg-pick-tag{font-size:10px;padding:0 5px;border-radius:3px;background:var(--s3);color:var(--text2);font-family:var(--font-mono);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.cg-pick-row{display:flex;align-items:center;gap:7px;padding:3px 4px;border-radius:var(--radius-sm);cursor:pointer;user-select:none;font-family:var(--font-mono);font-size:var(--fs-xs);color:var(--text);}
+.cg-pick-row:hover{background:var(--ide-hover);}
+.cg-pick-row input[type=checkbox]{margin:0;width:auto;flex-shrink:0;accent-color:var(--blue);}
+.cg-pick-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.cg-pick-row.off .cg-pick-name{color:var(--text3);text-decoration:line-through;}
+.cg-pick-chg{margin-left:auto;flex-shrink:0;font-style:normal;font-size:10px;padding:0 5px;border-radius:3px;color:var(--amber);background:var(--amber3);white-space:nowrap;}
+.cg-pick-hint{margin-top:10px;padding-top:6px;border-top:1px dashed var(--border);font-size:10px;line-height:1.45;color:var(--text3);}
+.cg-foot .btn:disabled,.cg-file-bar .btn:disabled{opacity:.45;cursor:default;}
 .cg-mode-row label{white-space:nowrap;}
 .cg-mode-row input[type=radio]{width:auto;}
 

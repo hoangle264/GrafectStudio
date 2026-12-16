@@ -33,7 +33,8 @@ public sealed class TemplateVariableNode
 /// <summary>
 /// Describes the variables a template can reference, built from the current project payload.
 /// Unit templates see the GeneratorContext; Error/System/DeviceManager/MapIO templates see the JSON
-/// model their generator emits (see CodeGeneratorService), so the scope depends on the file.
+/// model their generator emits (see CodeGeneratorService); files/project templates see the System model
+/// plus one GeneratorContext per unit (see CustomFileGenerator), so the scope depends on the file.
 /// </summary>
 public static class TemplateVariableCatalog
 {
@@ -55,6 +56,13 @@ public static class TemplateVariableCatalog
         var normalized = relativePath.Replace('\\', '/');
         var folder = (Path.GetDirectoryName(normalized) ?? string.Empty).Replace('\\', '/');
         var name = Path.GetFileNameWithoutExtension(normalized).ToLowerInvariant();
+
+        if (string.Equals(folder, OutputFileCatalog.ProjectFilesFolder, StringComparison.OrdinalIgnoreCase))
+        {
+            var sequenceResolver = new SequenceResolver();
+            var model = CustomFileGenerator.BuildModel(payload, unitPayload => GeneratorContextBuilder.Build(unitPayload, sequenceResolver));
+            return FromElement("", JsonSerializer.SerializeToElement(model, ContextJson), 0);
+        }
 
         var root = FromJsonText(TryGenerateModel(folder, name, payload));
         if (root is not null) return root;

@@ -16,7 +16,7 @@ namespace GrafcetStudio.App.Generators.Keyence;
 /// </summary>
 public static class KeyenceDeclarationGenerator
 {
-    public const string FilePath = "Declarations/KV_Declarations.txt";
+    public const string FilePath = "Declarations/" + GrafcetStudio.CodeGen.Template.OutputFileCatalog.Declarations + ".txt";
 
     private static readonly Dictionary<string, string> PrimitiveTypes = new(StringComparer.OrdinalIgnoreCase)
     {

@@ -84,10 +84,8 @@ public class NumericStepModeTests
     public void Template_RendersCaseBlockFromNumericData()
     {
         var templates = new TemplateManager(Handlebars.Create());
-        templates.LoadTemplate("uc.unitAuto",
+        templates.LoadTemplate("uc.main",
             "{{#each autoFlows}}{{#if isNumericStep}}CASE {{stepVar}} OF\n{{#each steps}}{{StepValue}}: ; {{StepLabel}}\n{{#if OutTransition}}IF {{OutTransition.Condition}} THEN {{../stepVar}} := {{NextStepValue}}; END_IF;\n{{/if}}{{/each}}END_CASE;{{/if}}{{/each}}");
-        templates.LoadTemplate("uc.unitOrigin", "");
-        templates.LoadTemplate("uc.unitMainOutput", "");
         var generator = new KeyenceGenerator(templates, new SequenceResolver());
 
         var output = generator.GenerateUnitContent(BuildPayload()).Replace("\r\n", "\n");

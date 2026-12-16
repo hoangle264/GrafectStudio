@@ -36,6 +36,7 @@ public partial class App : PrismApplication
         containerRegistry.RegisterSingleton<ICodeGenerator, SiemensLadDslGenerator>();
         containerRegistry.RegisterSingleton<KeyenceGenerator>();
         containerRegistry.RegisterSingleton<ISystemControlGenerator, SystemControlGenerator>();
+        containerRegistry.RegisterSingleton<ICustomFileGenerator, CustomFileGenerator>();
         containerRegistry.RegisterSingleton<ICodeGenerator, MultiFileGenerator>();
         containerRegistry.RegisterSingleton<IMapIOGenerator, MapIOGenerator>();
         containerRegistry.RegisterSingleton<IErrorGenerator, ErrorGenerator>();
