@@ -16,7 +16,7 @@ namespace GrafcetStudio.App.Tests;
 /// <summary>Step Skip tick (SET the flow's Skip bit) and D actions (MOV the delay into the flow's DelayStep).</summary>
 public class StepSkipDelayTests
 {
-    // The Skip / delay part of templates/unitAuto.hbs.
+    // The Skip / delay part of the auto section of templates/unit.hbs.
     private const string AutoTemplate =
         "{{#each autoFlows}}\n" +
         "{{#each steps}}\n" +
@@ -144,9 +144,7 @@ public class StepSkipDelayTests
     private static string[] Generate(CodegenPayload payload)
     {
         var templates = new TemplateManager(Handlebars.Create());
-        templates.LoadTemplate("uc.unitAuto", AutoTemplate);
-        templates.LoadTemplate("uc.unitOrigin", "");
-        templates.LoadTemplate("uc.unitMainOutput", "");
+        templates.LoadTemplate("uc.main", AutoTemplate);
         var output = new KeyenceGenerator(templates, new SequenceResolver()).GenerateUnitContent(payload);
         return output.Replace("\r", string.Empty).Split('\n')
             .Select(line => Regex.Replace(line.Trim(), @"\s+", " "))

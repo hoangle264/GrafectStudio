@@ -1109,7 +1109,7 @@ public class GeneratorSmokeTests
     public void KeyenceGenerator_TemplateExpressionStylePostProcessesSingleOutputRungsToMnemonic()
     {
         var templates = new TemplateManager(Handlebars.Create());
-        templates.LoadTemplate("uc.unitAuto", """
+        templates.LoadTemplate("uc.main", """
         ; Expression-style template keeps HBS readable
         {{#each autoFlows}}
         {{#each steps}}

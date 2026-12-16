@@ -90,7 +90,7 @@ public class DeviceCommandFlowOutput
     public string SourceDoneBit { get; init; } = string.Empty;
 
     /// <summary>
-    /// The source flow's struct Flow variable, as in unitAuto.hbs. Device templates:
+    /// The source flow's struct Flow variable, as in unit.hbs. Device templates:
     /// <c>{{#each FlowCommands}}{{flowVariable.signalAddresses.Skip}}{{/each}}</c>. Null when the flow has none.
     /// </summary>
     public GrafcetStudio.Domain.Models.DeviceVariable? flowVariable { get; init; }

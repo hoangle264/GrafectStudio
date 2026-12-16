@@ -24,11 +24,7 @@ public static class TemplateCatalog
 {
     private static readonly Dictionary<string, string> Descriptions = new(StringComparer.OrdinalIgnoreCase)
     {
-        ["uc.unitError"] = "Unit error handling section",
-        ["uc.unitManual"] = "Unit manual mode section",
-        ["uc.unitAuto"] = "Unit auto mode section",
-        ["uc.unitOrigin"] = "Unit origin (homing) section",
-        ["uc.unitMainOutput"] = "Unit main output section",
+        ["uc.main"] = "Unit module: header, error, manual, origin, auto and output sections",
         ["uc.stepBody"] = "Step body partial shared by unit sections"
     };
 

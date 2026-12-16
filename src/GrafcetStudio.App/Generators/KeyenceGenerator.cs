@@ -15,14 +15,6 @@ namespace GrafcetStudio.App.Generators;
 public class KeyenceGenerator : LegacyCodeGeneratorBase
 {
     private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };
-    private static readonly string[] SectionTemplateOrder =
-    [
-        "uc.unitError",
-        "uc.unitManual",
-        "uc.unitOrigin",
-        "uc.unitAuto"
-    ];
-
     private static readonly string[] ExpressionSectionTemplateOrder =
     [
         "uc.main",
@@ -93,18 +85,6 @@ public class KeyenceGenerator : LegacyCodeGeneratorBase
         {
             yield return "uc.flows";
         }
-        else
-        {
-            foreach (var templateName in SectionTemplateOrder)
-            {
-                if (_templates.IsTemplateLoaded(templateName)) yield return templateName;
-            }
-        }
-
-        if (_templates.IsTemplateLoaded("uc.unitMainOutput"))
-        {
-            yield return "uc.unitMainOutput";
-        }
     }
 
     private void RegisterPartials()
@@ -136,7 +116,7 @@ public class KeyenceGenerator : LegacyCodeGeneratorBase
     private GeneratorContext BuildContext(CodegenPayload payload)
         => GeneratorContextBuilder.Build(payload, _sequenceResolver);
 
-    /// <summary>The exact context unitAuto.hbs and the other unit templates render for this unit's payload.</summary>
+    /// <summary>The exact context unit.hbs renders for this unit's payload.</summary>
     public GeneratorContext BuildUnitContext(CodegenPayload unitPayload) => BuildContext(unitPayload);
 
     /// <summary>Registers the unit partials (step_body, device_*...) so other templates can call them too.</summary>

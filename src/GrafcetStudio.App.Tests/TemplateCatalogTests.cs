@@ -20,13 +20,13 @@ public class TemplateCatalogTests
     [Fact]
     public void List_ShowsOnlyTheCanonicalName()
     {
-        var root = MakeRoot("unit-error.hbs", "unitError.hbs", "error.hbs");
+        var root = MakeRoot("unit-error.hbs", "unitError.hbs", "unit.hbs");
         try
         {
             var entries = TemplateCatalog.List(root);
-            var error = Assert.Single(entries);
-            Assert.Equal("unitError.hbs", error.Path);
-            Assert.Empty(error.Ignored);
+            var unit = Assert.Single(entries);
+            Assert.Equal("unit.hbs", unit.Path);
+            Assert.Empty(unit.Ignored);
         }
         finally { Directory.Delete(root, true); }
     }
@@ -34,14 +34,48 @@ public class TemplateCatalogTests
     [Fact]
     public void Load_ReportsFormerAliasNamesAsErrors()
     {
-        var root = MakeRoot("unit-error.hbs", "output.hbs", "MapIO.hbs", "unitError.hbs");
+        var root = MakeRoot("unit-error.hbs", "output.hbs", "MapIO.hbs", "unit.hbs");
         try
         {
             var result = TemplateLoader.LoadFromPath(root);
             Assert.False(result.IsValid);
-            Assert.Contains(result.Errors, e => e.Contains("'unit-error.hbs'") && e.Contains("unitError.hbs"));
-            Assert.Contains(result.Errors, e => e.Contains("'output.hbs'") && e.Contains("unitMainOutput.hbs"));
+            Assert.Contains(result.Errors, e => e.Contains("'unit-error.hbs'") && e.Contains("unit.hbs"));
+            Assert.Contains(result.Errors, e => e.Contains("'output.hbs'") && e.Contains("unit.hbs"));
             Assert.Contains(result.Errors, e => e.Contains("'MapIO.hbs'") && e.Contains("simple/MapIO.hbs"));
+        }
+        finally { Directory.Delete(root, true); }
+    }
+
+    [Theory]
+    [InlineData("unitError.hbs")]
+    [InlineData("unitManual.hbs")]
+    [InlineData("unitOrigin.hbs")]
+    [InlineData("unitAuto.hbs")]
+    [InlineData("unitMainOutput.hbs")]
+    public void Load_ReportsTheFiveFormerUnitSectionsAsErrors(string name)
+    {
+        var root = MakeRoot("unit.hbs", name);
+        try
+        {
+            var result = TemplateLoader.LoadFromPath(root);
+            Assert.False(result.IsValid);
+            var error = Assert.Single(result.Errors);
+            Assert.Contains($"'{name}'", error);
+            Assert.Contains("move its content into 'unit.hbs'", error);
+        }
+        finally { Directory.Delete(root, true); }
+    }
+
+    [Fact]
+    public void Load_ReadsUnitHbsAsTheUnitModuleTemplate()
+    {
+        var root = MakeRoot("unit.hbs");
+        try
+        {
+            var result = TemplateLoader.LoadFromPath(root);
+            Assert.True(result.IsValid, string.Join("; ", result.Errors));
+            Assert.True(result.Templates.ContainsKey("uc.main"));
+            Assert.False(result.Templates["uc.main"].IsPartial);
         }
         finally { Directory.Delete(root, true); }
     }
@@ -104,7 +138,7 @@ public class TemplatePreviewServiceTests
     {
         var root = Path.Combine(Path.GetTempPath(), "tplprev-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(root);
-        var file = Path.Combine(root, "unitMainOutput.hbs");
+        var file = Path.Combine(root, "unit.hbs");
         File.WriteAllText(file, "ON-DISK");
         WriteBaseTemplates(root);
         try
@@ -168,7 +202,7 @@ public class TemplateVariableCatalogTests
     [Fact]
     public void Build_UnitTemplate_ExposesGeneratorContext()
     {
-        var root = TemplateVariableCatalog.Build("unitAuto.hbs", Payload());
+        var root = TemplateVariableCatalog.Build("unit.hbs", Payload());
         Assert.Contains(root.Children, c => c.Name == "devices" && c.Kind == "list");
         var devices = root.Children.Single(c => c.Name == "devices");
         Assert.Contains(devices.Children, c => c.Name == "label" && c.Sample == "UnitMain");

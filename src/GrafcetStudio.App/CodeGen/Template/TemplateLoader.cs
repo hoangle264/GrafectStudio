@@ -56,31 +56,37 @@ public static class TemplateLoader
         return result;
     }
 
+    /// <summary>The whole unit module (header, error, manual, origin, auto, output) in one template.</summary>
+    internal const string UnitTemplateFile = "unit.hbs";
+
     // Each template has exactly one accepted file name.
     internal static readonly (string[] Filenames, string Id, bool IsPartial)[] StandardMappings =
     {
-        (new[] { "unitError.hbs" }, "uc.unitError", false),
-        (new[] { "unitManual.hbs" }, "uc.unitManual", false),
-        (new[] { "unitAuto.hbs" }, "uc.unitAuto", false),
-        (new[] { "unitOrigin.hbs" }, "uc.unitOrigin", false),
-        (new[] { "unitMainOutput.hbs" }, "uc.unitMainOutput", false),
+        (new[] { UnitTemplateFile }, "uc.main", false),
         (new[] { "step-body.hbs" }, "uc.stepBody", true)
     };
 
-    // Former alias names. They are no longer read, so their presence is reported instead of silently skipped.
+    // Former names. They are no longer read, so their presence is reported instead of silently skipped.
     internal static readonly (string Name, string Canonical)[] UnsupportedNames =
     {
-        ("unit-error.hbs", "unitError.hbs"),
-        ("error.hbs", "unitError.hbs"),
-        ("unit-manual.hbs", "unitManual.hbs"),
-        ("manual.hbs", "unitManual.hbs"),
-        ("unit-auto.hbs", "unitAuto.hbs"),
-        ("auto.hbs", "unitAuto.hbs"),
-        ("unit-origin.hbs", "unitOrigin.hbs"),
-        ("origin.hbs", "unitOrigin.hbs"),
-        ("unit-main-output.hbs", "unitMainOutput.hbs"),
-        ("main-output.hbs", "unitMainOutput.hbs"),
-        ("output.hbs", "unitMainOutput.hbs"),
+        // The five unit sections, merged into unit.hbs.
+        ("unitError.hbs", UnitTemplateFile),
+        ("unitManual.hbs", UnitTemplateFile),
+        ("unitOrigin.hbs", UnitTemplateFile),
+        ("unitAuto.hbs", UnitTemplateFile),
+        ("unitMainOutput.hbs", UnitTemplateFile),
+        // Older aliases of those sections.
+        ("unit-error.hbs", UnitTemplateFile),
+        ("error.hbs", UnitTemplateFile),
+        ("unit-manual.hbs", UnitTemplateFile),
+        ("manual.hbs", UnitTemplateFile),
+        ("unit-auto.hbs", UnitTemplateFile),
+        ("auto.hbs", UnitTemplateFile),
+        ("unit-origin.hbs", UnitTemplateFile),
+        ("origin.hbs", UnitTemplateFile),
+        ("unit-main-output.hbs", UnitTemplateFile),
+        ("main-output.hbs", UnitTemplateFile),
+        ("output.hbs", UnitTemplateFile),
         ("MapIO.hbs", "simple/MapIO.hbs")
     };
 
@@ -90,7 +96,9 @@ public static class TemplateLoader
         {
             if (File.Exists(Path.Combine(rootPath, name)))
             {
-                result.Errors.Add($"Unsupported template file '{name}'. Rename it to '{canonical}'.");
+                result.Errors.Add(canonical == UnitTemplateFile
+                    ? $"Unsupported template file '{name}'. The unit sections are one file now: move its content into '{UnitTemplateFile}' and delete '{name}'."
+                    : $"Unsupported template file '{name}'. Rename it to '{canonical}'.");
             }
         }
 

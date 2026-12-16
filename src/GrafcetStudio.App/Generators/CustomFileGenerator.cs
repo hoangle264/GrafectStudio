@@ -16,7 +16,7 @@ public interface ICustomFileGenerator
 /// <summary>
 /// Renders each loaded <c>file.project.&lt;Name&gt;</c> template into <c>&lt;Name&gt;.mnm</c>.
 /// The template sees what System.hbs sees (project, system, units, variables) plus <c>unitContexts</c>:
-/// for every unit, the same context unitAuto.hbs gets, so Init/Interlock can walk all devices, flows and steps.
+/// for every unit, the same context unit.hbs gets, so Init/Interlock can walk all devices, flows and steps.
 /// </summary>
 public sealed class CustomFileGenerator : ICustomFileGenerator
 {
