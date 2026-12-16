@@ -298,12 +298,204 @@ namespace GrafcetStudioLadderExpr {
     }
   }
 
+  // ---------- editing (P3) ----------
+  // An element path walks from rung.series: [2] is item 2; [2, 'b', 1, 0] is item 0 of branch 1 of the
+  // parallel at 2; [3, 'body', 0] is item 0 inside the AND loop at 3. A list path is an element path
+  // without its last index; [2, 'b', 1] is also how an OR-loop branch itself is selected.
+
+  export type ElStep = number | 'b' | 'body';
+  export type ElPath = ElStep[];
+
+  export function cloneRung(rung: Rung): Rung {
+    return JSON.parse(JSON.stringify(rung));
+  }
+
+  export function pathKey(path: ElPath): string {
+    return path.join('/');
+  }
+
+  export function parsePath(key: string): ElPath {
+    return key ? key.split('/').map(step => /^\d+$/.test(step) ? Number(step) : step as ElStep) : [];
+  }
+
+  /** The list of elements at a list path ([] = the rung's main row). */
+  export function listAt(rung: Rung, listPath: ElPath): Elem[] | null {
+    let list = rung.series;
+    let i = 0;
+    while (i < listPath.length) {
+      const elem = list[listPath[i] as number];
+      if (!elem) return null;
+      if (listPath[i + 1] === 'b' && elem.kind === 'par') {
+        const branch = elem.branches[listPath[i + 2] as number];
+        if (!branch) return null;
+        list = branch.kind === 'orEach' ? branch.body : branch.items;
+        i += 3;
+      } else if (listPath[i + 1] === 'body' && elem.kind === 'andEach') {
+        list = elem.body;
+        i += 2;
+      } else {
+        return null;
+      }
+    }
+    return list;
+  }
+
+  export function elemAt(rung: Rung, path: ElPath): Elem | null {
+    if (!path.length || typeof path[path.length - 1] !== 'number') return null;
+    const list = listAt(rung, path.slice(0, -1));
+    return list ? list[path[path.length - 1] as number] || null : null;
+  }
+
+  /** The OR-loop branch selected by [..., parIndex, 'b', j]. */
+  export function branchAt(rung: Rung, path: ElPath): Branch | null {
+    if (path.length < 3 || path[path.length - 2] !== 'b') return null;
+    const par = elemAt(rung, path.slice(0, -2));
+    return par && par.kind === 'par' ? par.branches[path[path.length - 1] as number] || null : null;
+  }
+
+  /** FOR EACH lists of the loops around a path, outermost first (the scopes its fields are read in). */
+  export function loopLists(rung: Rung, path: ElPath): string[] {
+    const lists: string[] = [];
+    let list = rung.series;
+    let i = 0;
+    while (i < path.length - 1) {
+      const elem = list[path[i] as number];
+      if (!elem) break;
+      if (path[i + 1] === 'b' && elem.kind === 'par') {
+        const branch = elem.branches[path[i + 2] as number];
+        if (!branch) break;
+        if (i + 3 > path.length - 1 && branch.kind === 'orEach') break;    // the branch itself: its list is read outside
+        if (branch.kind === 'orEach') lists.push(branch.list);
+        list = branch.kind === 'orEach' ? branch.body : branch.items;
+        i += 3;
+      } else if (path[i + 1] === 'body' && elem.kind === 'andEach') {
+        lists.push(elem.list);
+        list = elem.body;
+        i += 2;
+      } else {
+        break;
+      }
+    }
+    return lists;
+  }
+
+  /** Removes empty loops, branches and groups; a group left with one plain branch melts into its row. */
+  export function normalize(rung: Rung): Rung {
+    const fix = (items: Elem[]): Elem[] => {
+      const out: Elem[] = [];
+      for (const item of items) {
+        if (item.kind === 'andEach') {
+          item.body = fix(item.body);
+          if (item.body.length) out.push(item);
+        } else if (item.kind === 'par') {
+          item.branches = item.branches
+            .map(branch => branch.kind === 'orEach' ? { ...branch, body: fix(branch.body) } : { ...branch, items: fix(branch.items) })
+            .filter(branch => (branch.kind === 'orEach' ? branch.body : branch.items).length > 0) as Branch[];
+          const only = item.branches.length === 1 ? item.branches[0] : null;
+          if (only && only.kind === 'series') out.push(...only.items);
+          else if (item.branches.length) out.push(item);
+        } else {
+          out.push(item);
+        }
+      }
+      return out;
+    };
+    rung.series = fix(rung.series);
+    return rung;
+  }
+
+  export function newContact(kind: 'tag' | 'cmp' | 'expr' = 'tag'): Contact {
+    if (kind === 'cmp') return { kind: 'cmp', a: '{{Field}}', b: '#0', op: '=' };
+    if (kind === 'expr') return { kind: 'expr', path: 'Field' };
+    return { kind: 'tag', ref: '{{Field}}', nc: false };
+  }
+
+  export type RungEdit =
+    | { op: 'insert'; listPath: ElPath; index: number; elem: Elem }
+    | { op: 'remove'; path: ElPath }
+    | { op: 'replace'; path: ElPath; elem: Elem }
+    /** "+ OR": a new branch beside the element (added to its group when it is alone in a branch). */
+    | { op: 'parallel'; path: ElPath; branch: Branch }
+    | { op: 'removeBranch'; path: ElPath }
+    | { op: 'coil'; index: number; coil: Coil | null; insert?: boolean };
+
+  /** A copy of the rung with one edit applied and normalized; throws with a message when it cannot apply. */
+  export function editRung(rung: Rung, edit: RungEdit): Rung {
+    const next = cloneRung(rung);
+    const listOf = (listPath: ElPath): Elem[] => {
+      const list = listAt(next, listPath);
+      if (!list) throw new Error('no row at ' + pathKey(listPath));
+      return list;
+    };
+    switch (edit.op) {
+      case 'insert':
+        listOf(edit.listPath).splice(edit.index, 0, JSON.parse(JSON.stringify(edit.elem)));
+        break;
+      case 'remove':
+      case 'replace': {
+        const list = listOf(edit.path.slice(0, -1));
+        const index = edit.path[edit.path.length - 1] as number;
+        if (!list[index]) throw new Error('no element at ' + pathKey(edit.path));
+        if (edit.op === 'remove') list.splice(index, 1);
+        else list[index] = JSON.parse(JSON.stringify(edit.elem));
+        break;
+      }
+      case 'parallel': {
+        const listPath = edit.path.slice(0, -1);
+        const list = listOf(listPath);
+        const index = edit.path[edit.path.length - 1] as number;
+        const elem = list[index];
+        if (!elem) throw new Error('no element at ' + pathKey(edit.path));
+        const branch = JSON.parse(JSON.stringify(edit.branch)) as Branch;
+        const inBranch = listPath.length >= 3 && listPath[listPath.length - 2] === 'b' ? elemAt(next, listPath.slice(0, -2)) : null;
+        if (elem.kind === 'par') elem.branches.push(branch);
+        else if (inBranch && inBranch.kind === 'par' && list.length === 1) inBranch.branches.splice((listPath[listPath.length - 1] as number) + 1, 0, branch);
+        else list[index] = { kind: 'par', branches: [{ kind: 'series', items: [elem] }, branch] };
+        break;
+      }
+      case 'removeBranch': {
+        const par = elemAt(next, edit.path.slice(0, -2));
+        if (!par || par.kind !== 'par') throw new Error('no branch at ' + pathKey(edit.path));
+        par.branches.splice(edit.path[edit.path.length - 1] as number, 1);
+        break;
+      }
+      case 'coil':
+        if (edit.coil && edit.insert) next.coils.splice(edit.index, 0, { ...edit.coil, operands: [...edit.coil.operands] });
+        else if (edit.coil) next.coils[edit.index] = { ...edit.coil, operands: [...edit.coil.operands] };
+        else if (next.coils.length > 1) next.coils.splice(edit.index, 1);
+        else throw new Error('a rung needs at least one output');
+        break;
+    }
+    normalize(next);
+    if (!next.series.length) throw new Error('a rung needs at least one contact');
+    return next;
+  }
+
+  /** An operand as typed: address characters and {{field}} chips (MR100, T#2S, #{{StepValue}}). */
+  export function isOperand(text: string): boolean {
+    const match = text.match(OPERAND);
+    return !!match && match[0] === text && operandOk(text);
+  }
+
   export interface LadderExprApi {
     parseRung(line: string): ParseResult;
     printRung(rung: Rung): string;
     printCondition(series: Elem[]): string;
     isPath(text: string): boolean;
+    isOperand(text: string): boolean;
+    pathKey(path: ElPath): string;
+    parsePath(key: string): ElPath;
+    listAt(rung: Rung, listPath: ElPath): Elem[] | null;
+    elemAt(rung: Rung, path: ElPath): Elem | null;
+    branchAt(rung: Rung, path: ElPath): Branch | null;
+    loopLists(rung: Rung, path: ElPath): string[];
+    editRung(rung: Rung, edit: RungEdit): Rung;
+    newContact(kind?: 'tag' | 'cmp' | 'expr'): Contact;
+    cloneRung(rung: Rung): Rung;
   }
 
-  export const api: LadderExprApi = { parseRung, printRung, printCondition, isPath };
+  export const api: LadderExprApi = {
+    parseRung, printRung, printCondition, isPath, isOperand, pathKey, parsePath, listAt, elemAt, branchAt,
+    loopLists, editRung, newContact, cloneRung
+  };
 }

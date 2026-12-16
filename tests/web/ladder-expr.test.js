@@ -91,3 +91,32 @@ for (const [name, line, expect] of [
   ['no arrow', 'A & B', /no "->"/],
   ['negated compare', '!CMP(A, B, =) -> OUT Y', /cannot be drawn/]
 ]) run('refused: ' + name, () => refuse(line), new RegExp('^OK .*' + expect.source));
+
+// ---- editing (P3): element paths, insert / remove / parallel / coils, normalizing ----
+const rungOf = line => { const r = L.parseRung(line); if (!r.ok) throw new Error(r.error); return r.rung; };
+const edited = (line, edit) => L.printRung(L.editRung(rungOf(line), edit));
+const T = (ref, nc) => ({ kind: 'tag', ref, nc: !!nc });
+
+run('element path into a parallel branch', () => JSON.stringify(L.elemAt(rungOf('A & (B | C & D) -> OUT Y'), L.parsePath('1/b/1/1'))), 'OK {"kind":"tag","ref":"D","nc":false}');
+run('loop lists around a path', () => L.loopLists(rungOf(CYLINDER), L.parsePath('0/b/0/1')).join(','), 'OK FlowGroups');
+run('an OR-loop branch reads its own list outside', () => L.loopLists(rungOf(CYLINDER), L.parsePath('0/b/1')).length, 'OK 0');
+run('insert a contact in series', () => edited('A & B -> OUT Y', { op: 'insert', listPath: [], index: 1, elem: T('X') }), 'OK A & X & B -> OUT Y');
+run('+ OR on a contact wraps it in a group', () => edited('A & B -> OUT Y', { op: 'parallel', path: [1], branch: { kind: 'series', items: [T('C')] } }), 'OK A & (B | C) -> OUT Y');
+run('+ OR on a contact alone in a branch adds to that group', () => edited('A & (B | C) -> OUT Y', { op: 'parallel', path: [1, 'b', 0, 0], branch: { kind: 'series', items: [T('D')] } }), 'OK A & (B | D | C) -> OUT Y');
+run('+ OR in a longer branch nests a group', () => edited('(A & B | C) -> OUT Y', { op: 'parallel', path: [0, 'b', 0, 1], branch: { kind: 'series', items: [T('D')] } }), 'OK (A & (B | D) | C) -> OUT Y');
+run('+ OR loop branch', () => edited('A -> OUT Y', { op: 'parallel', path: [0], branch: { kind: 'orEach', list: 'L', body: [T('{{x}}')] } }), 'OK (A{{#each L}} | {{x}}{{/each}}) -> OUT Y');
+run('removing a branch melts a two-branch group', () => edited('A & (B | C) -> OUT Y', { op: 'remove', path: [1, 'b', 1, 0] }), 'OK A & B -> OUT Y');
+run('removing the last contact of a loop removes the loop', () => edited('A{{#each L}} & {{x}}{{/each}} -> OUT Y', { op: 'remove', path: [1, 'body', 0] }), 'OK A -> OUT Y');
+run('remove an OR-loop branch', () => edited(CYLINDER, { op: 'removeBranch', path: [0, 'b', 1] }),
+  'OK ({{#each FlowGroups}} | ({{StepCondition}}){{#if flowVariable.signalAddresses.Skip}} & !{{flowVariable.signalAddresses.Skip}}{{/if}}{{/each}}) -> SET {{PhysicalOutputRef}}, RES {{../SignalAddresses.Cmd.CtrlHome}}');
+run('replace: NO -> NC', () => edited('A & B -> OUT Y', { op: 'replace', path: [1], elem: T('B', true) }), 'OK A & !B -> OUT Y');
+run('add, change and remove outputs', () => {
+  let r = L.editRung(rungOf('A -> OUT Y'), { op: 'coil', index: 1, coil: { instr: 'MOV', operands: ['#1', 'DM0'] }, insert: true });
+  r = L.editRung(r, { op: 'coil', index: 0, coil: { instr: 'SET', operands: ['Y'] } });
+  const both = L.printRung(r);
+  r = L.editRung(r, { op: 'coil', index: 0, coil: null });
+  return both + ' / ' + L.printRung(r);
+}, 'OK A -> SET Y, MOV #1 DM0 / A -> MOV #1 DM0');
+run('the last output cannot be removed', () => edited('A -> OUT Y', { op: 'coil', index: 0, coil: null }), /^ERR a rung needs at least one output/);
+run('the last contact cannot be removed', () => edited('A -> OUT Y', { op: 'remove', path: [0] }), /^ERR a rung needs at least one contact/);
+run('operands: address, chip, mixed; not a helper', () => ['MR100', '{{a.b}}', '#{{v}}', 'T#2S', '{{#if x}}', 'A B'].map(L.isOperand).join(','), 'OK true,true,true,true,false,false');

@@ -170,8 +170,8 @@ Phác thảo cylinder ở dạng chuẩn:
 |---|---|---|
 | P0 | **Đã làm** (nhánh `feat/template-blocks-p0`): C# (a)(b)(c)(d) cùng test, `unit.hbs` 53–54 sang `->`. 565 test C# và test web đều qua; golden không đổi | — |
 | P1 | **Đã làm** (120c023): mô hình, parser/printer dạng chuẩn (cả dòng Rung), kiểm tra khi mở file, xem chỉ đọc (nút Blocks). Nhãn giao diện bằng tiếng Anh như phần còn lại của app; CSS ở file riêng `css/template-blocks.css`. `simple/MapIO.hbs` đã đúng dạng chuẩn | — |
-| P2 | **Đã làm** (chưa commit): panel thư viện (khối + trường theo phạm vi của khối đang chọn), chip (đỏ khi không tìm thấy), kéo thả (khối, trường: danh sách thành FOR EACH, trường khác thành IF, tự thêm `../`), nhấp đúp để sửa, sửa điều kiện IF (is set / is empty / == / !=, AND/OR, +/×, ELSE), Del, thu gọn, Ctrl+Z/Ctrl+Y. Rung tạm sửa bằng text (một dòng `->`) cho tới P3 | — |
-| P3 | Trình sửa ladder: tiếp điểm, song song, lặp AND/OR, guard, nhiều cuộn, MOV, nhân bản rung | khoảng 700 |
+| P2 | **Đã làm** (5255b4a): panel thư viện (khối + trường theo phạm vi của khối đang chọn), chip (đỏ khi không tìm thấy), kéo thả (khối, trường: danh sách thành FOR EACH, trường khác thành IF, tự thêm `../`), nhấp đúp để sửa, sửa điều kiện IF (is set / is empty / == / !=, AND/OR, +/×, ELSE), Del, thu gọn, Ctrl+Z/Ctrl+Y. Rung tạm sửa bằng text (một dòng `->`) cho tới P3 | — |
+| P3 | **Đã làm** (chưa commit): bấm chọn tiếp điểm / vòng lặp / nhánh OR / cuộn; thanh công cụ dưới rung (loại tiếp điểm, NO↔NC, sườn, phép so sánh, "Only if…", + AND, + OR, + AND each, + OR each, lọc, xoá, lệnh ra OUT/SET/RES/RST/MOV, + Output, "Edit as text"); bấm ký hiệu để đổi NO/NC; nhấp đúp toán hạng để gõ (gợi ý trường theo phạm vi, tên trường tự bọc `{{ }}`, địa chỉ giữ nguyên); thả trường lên toán hạng (tự thêm `../`); Del xoá phần đang chọn; nút nhân bản cho mọi khối. "Only if…" bị tắt ở tiếp điểm đầu hàng (dạng chuẩn không cho) | khoảng 700 |
 | P4 | Khi cần: else-if, partial, copy/dán khối, xem ladder của output đã render | — |
 
 ## Test
