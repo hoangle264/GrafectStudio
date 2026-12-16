@@ -36,7 +36,9 @@ public static class MnemonicEmitter
 
     public static KeyenceInstruction? ToInstruction(string instruction, string target, IList<DeviceVariable> vars)
     {
-        if (string.IsNullOrWhiteSpace(instruction) || string.IsNullOrWhiteSpace(target)) return null;
+        if (string.IsNullOrWhiteSpace(instruction)) return null;
+        if (string.Equals(instruction.Trim(), "MOV", StringComparison.OrdinalIgnoreCase)) return ToMove(target, vars);
+        if (string.IsNullOrWhiteSpace(target)) return null;
 
         var resolvedTarget = AddressResolver.Resolve(target, vars.ToList(), PlcAddressFormats.Keyence);
         return instruction.Trim().ToUpperInvariant() switch
@@ -47,6 +49,22 @@ public static class MnemonicEmitter
             "RES" => KeyenceOutputInstruction.Create(KeyenceInstructionType.Res, resolvedTarget),
             _ => null
         };
+    }
+
+    /// <summary>"MOV src dst": both operands go through the variable table; a constant source (#10, $FF, T#2S) stays as written.</summary>
+    private static KeyenceCustomInstruction ToMove(string? operands, IList<DeviceVariable> vars)
+    {
+        var parts = (operands ?? string.Empty).Split(new[] { ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length != 2)
+        {
+            throw new LogicExpressionParseException($"MOV needs a source and a destination (MOV src dst), got \"MOV {(operands ?? string.Empty).Trim()}\"");
+        }
+
+        var source = parts[0].Contains('#') || parts[0].StartsWith('$')
+            ? parts[0]
+            : AddressResolver.Resolve(parts[0], vars.ToList(), PlcAddressFormats.Keyence);
+        var destination = AddressResolver.Resolve(parts[1], vars.ToList(), PlcAddressFormats.Keyence);
+        return new KeyenceCustomInstruction { Mnemonic = "MOV", Operands = new[] { source, destination } };
     }
 
     public static string ConvertPseudoExpressions(string rendered, IList<DeviceVariable> vars, string? sourceName = null)
@@ -95,20 +113,36 @@ public static class MnemonicEmitter
 
         var condition = trimmed[..arrowIndex].Trim();
         var instructionPart = trimmed[(arrowIndex + 2)..].Trim();
-        var instructionSplit = instructionPart.Split(new[] { ' ', '\t' }, 2, StringSplitOptions.RemoveEmptyEntries);
-        if (instructionSplit.Length < 2) return false;
 
-        var instruction = instructionSplit[0].Trim();
-        var target = instructionSplit[1].Trim();
-        if (string.IsNullOrWhiteSpace(instruction)
-            || string.IsNullOrWhiteSpace(target)
-            || target.Contains("->", StringComparison.Ordinal))
+        // "cond -> SET a, RES b": one condition, several outputs, all after the same logic result.
+        var parts = instructionPart.Split(',');
+        var instructions = new List<KeyenceInstruction>(parts.Length);
+        foreach (var part in parts)
         {
-            return false;
+            var split = part.Trim().Split(new[] { ' ', '\t' }, 2, StringSplitOptions.RemoveEmptyEntries);
+            var target = split.Length == 2 ? split[1].Trim() : string.Empty;
+            var instruction = split.Length == 0 || target.Contains("->", StringComparison.Ordinal)
+                ? null
+                : ToInstruction(split[0], target, vars);
+            if (instruction is null)
+            {
+                // A single unknown instruction is not a rung line: it stays as written (as before).
+                if (parts.Length == 1) return false;
+                throw new LogicExpressionParseException($"\"{part.Trim()}\" is not an output instruction (OUT, SET, RST, RES or MOV src dst)");
+            }
+
+            instructions.Add(instruction);
         }
 
-        mnemonicLines = EmitRungLines(condition, instruction, target, vars);
-        return mnemonicLines.Count > 0;
+        // An empty condition writes the outputs alone, as before ("{{#if isFirst}} -> SET {{execAddress}}").
+        var lines = EmitConditionLines(condition, vars).ToList();
+        foreach (var instruction in instructions)
+        {
+            lines.AddRange(SplitMnemonicLines(KeyenceMnemonicInstructionEmitter.Format(instruction)));
+        }
+
+        mnemonicLines = lines;
+        return true;
     }
 
     public static string JoinMnemonicLines(IEnumerable<string> lines)

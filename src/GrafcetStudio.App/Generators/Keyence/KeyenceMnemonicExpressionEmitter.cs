@@ -49,7 +49,8 @@ public static class KeyenceMnemonicExpressionEmitter
     public static LogicExpressionParserOptions ParserOptions { get; } = new()
     {
         ExpressionDescription = "Keyence mnemonic expression",
-        TagDescription = KeyenceTagDescription
+        TagDescription = KeyenceTagDescription,
+        AllowLeadingOperator = true
     };
 
     public static LogicExpression Parse(string expression)

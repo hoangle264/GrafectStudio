@@ -20,7 +20,7 @@ public static class LogicExpressionParser
 
         try
         {
-            return BuildExpressionParser(tagTokenParser).Parse(expr).Normalize();
+            return BuildExpressionParser(tagTokenParser, options.AllowLeadingOperator).Parse(expr).Normalize();
         }
         catch (ParseException ex)
         {
@@ -28,7 +28,7 @@ public static class LogicExpressionParser
         }
     }
 
-    private static Parser<LogicExpression> BuildExpressionParser(Parser<string> tagTokenParser)
+    private static Parser<LogicExpression> BuildExpressionParser(Parser<string> tagTokenParser, bool allowLeadingOperator)
     {
         Parser<LogicExpression> orExpression = default!;
         Parser<LogicExpression> andExpression = default!;
@@ -36,8 +36,15 @@ public static class LogicExpressionParser
         Parser<LogicExpression> primary = default!;
         Parser<LogicExpression> parenthesizedExpression = default!;
 
+        // Where a group may start: one '&' or '|' is skipped there when allowed (see the option).
+        var groupBody = allowLeadingOperator
+            ? from lead in Sprache.Parse.Chars('&', '|').Token().Optional()
+              from expr in Sprache.Parse.Ref(() => orExpression)
+              select expr
+            : Sprache.Parse.Ref(() => orExpression);
+
         var tagToken = tagTokenParser.Token();
-        var expression = Sprache.Parse.Ref(() => orExpression).End();
+        var expression = groupBody.End();
         orExpression = Chain(Sprache.Parse.Char('|').Token(), Sprache.Parse.Ref(() => andExpression), "OR");
         andExpression = Chain(Sprache.Parse.Char('&').Token(), Sprache.Parse.Ref(() => unary), "AND");
         unary =
@@ -86,7 +93,7 @@ public static class LogicExpressionParser
 
         parenthesizedExpression =
             from open in Sprache.Parse.Char('(').Token()
-            from expr in Sprache.Parse.Ref(() => orExpression)
+            from expr in groupBody
             from close in Sprache.Parse.Char(')').Token()
             select expr;
 
@@ -164,8 +171,9 @@ public static class LogicExpressionParser
         var ch = expr[position];
         if (ch == ')')
         {
-            return position > 0 && expr[position - 1] == '('
-                ? "unexpected ')'; expected a tag, '!', or '(' after '('"
+            var previous = expr[..position].TrimEnd().LastOrDefault();
+            return previous is '(' or '&' or '|' or '!'
+                ? $"unexpected ')'; expected a tag, '!', or '(' after '{previous}'"
                 : "unexpected ')'; expected '&', '|', or end of expression";
         }
 

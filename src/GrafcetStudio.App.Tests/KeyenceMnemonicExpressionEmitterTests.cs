@@ -149,4 +149,114 @@ public class KeyenceMnemonicExpressionEmitterTests
         Assert.Contains("\"Lamp_1 ON -> OUT R500\"", ex.Message);
         Assert.Contains("Invalid Keyence mnemonic expression at position 7", ex.Message);
     }
+
+    // A looping template writes the joiner before every item, so the first item of a group starts with one.
+    [Theory]
+    [InlineData("| A | B", new[] { "LD   A", "OR   B" })]
+    [InlineData("& A & B", new[] { "LD   A", "AND  B" })]
+    [InlineData("A & ( | B | C)", new[] { "LD   A", "LD   B", "OR   C", "ANL" })]
+    [InlineData("( | (MR100 | MR102) & !MR2105 | CMP(DM0, #10, =))", new[] { "LD   MR100", "OR   MR102", "ANB  MR2105", "OR=  DM0 #10" })]
+    [InlineData("DONE & ( & A & B)", new[] { "LD   DONE", "AND  A", "AND  B" })]
+    public void EmitCondition_LeadingOperatorOfAGroup_IsIgnored(string expression, string[] expected)
+    {
+        var lines = KeyenceMnemonicExpressionEmitter.EmitCondition(expression, Array.Empty<DeviceVariable>());
+
+        Assert.Equal(expected, lines);
+    }
+
+    [Theory]
+    [InlineData("( | )")]
+    [InlineData("A & ( | )")]
+    [InlineData("A & ()")]
+    [InlineData("| |A")]
+    [InlineData("|")]
+    public void Parse_EmptyGroupOrDoubleLeadingOperator_StillFails(string expression)
+    {
+        var ex = Assert.Throws<GrafcetStudio.App.Expressions.LogicExpressionParseException>(
+            () => KeyenceMnemonicExpressionEmitter.Parse(expression));
+
+        Assert.Contains("Invalid Keyence mnemonic expression", ex.Message);
+    }
+
+    [Fact]
+    public void Parse_EmptyGroupAtTheStart_SaysWhatIsMissing()
+    {
+        var ex = Assert.Throws<GrafcetStudio.App.Expressions.LogicExpressionParseException>(
+            () => KeyenceMnemonicExpressionEmitter.Parse("( | )"));
+
+        Assert.True(ex.Message.Contains("expected a tag, '!', or '(' after '|'"), ex.Message);
+    }
+
+    [Fact]
+    public void ConvertPseudoExpressions_Mov_EmitsConditionThenMove()
+    {
+        var vars = new List<DeviceVariable>
+        {
+            new() { Label = "Flow1", SignalAddresses = new Dictionary<string, string> { ["DelayStep"] = "DM100" } }
+        };
+
+        var output = MnemonicEmitter.ConvertPseudoExpressions("MR100 & !MR101 -> MOV T#2S Flow1.DelayStep\nMR102 -> MOV DM5 DM6", vars);
+
+        Assert.Equal(new[] { "LD   MR100", "ANB  MR101", "MOV  T#2S DM100", "LD   MR102", "MOV  DM5 DM6" }, SplitLines(output));
+    }
+
+    [Theory]
+    [InlineData("MR100 -> MOV DM10")]
+    [InlineData("MR100 -> MOV DM10 DM11 DM12")]
+    [InlineData("MR100 -> MOV")]
+    public void ConvertPseudoExpressions_MovWithoutTwoOperands_ErrorNamesFileAndLine(string line)
+    {
+        var ex = Assert.Throws<GrafcetStudio.App.Expressions.LogicExpressionParseException>(
+            () => MnemonicEmitter.ConvertPseudoExpressions(";x\n" + line, new List<DeviceVariable>(), "Units/U1.mnm"));
+
+        Assert.Contains("Units/U1.mnm, line 2", ex.Message);
+        Assert.Contains("MOV needs a source and a destination", ex.Message);
+    }
+
+    [Fact]
+    public void ConvertPseudoExpressions_SeveralOutputs_ShareOneCondition()
+    {
+        var vars = new List<DeviceVariable>
+        {
+            new() { Label = "Cyl1", SignalAddresses = new Dictionary<string, string> { ["Home"] = "MR501" } }
+        };
+
+        var output = MnemonicEmitter.ConvertPseudoExpressions("( | A | B) & !C -> SET MR500, RES Cyl1.Home, MOV #1 DM0", vars);
+
+        Assert.Equal(new[] { "LD   A", "OR   B", "ANB  C", "SET  MR500", "RES  MR501", "MOV  #1 DM0" }, SplitLines(output));
+    }
+
+    [Theory]
+    [InlineData("A -> SET MR500, FOO MR501", "\"FOO MR501\" is not an output instruction")]
+    [InlineData("A -> SET MR500, ", "\"\" is not an output instruction")]
+    [InlineData("( | ) -> OUT MR500", "Invalid Keyence mnemonic expression")]
+    public void ConvertPseudoExpressions_BadRung_ErrorNamesFileAndLine(string line, string expectedFragment)
+    {
+        var ex = Assert.Throws<GrafcetStudio.App.Expressions.LogicExpressionParseException>(
+            () => MnemonicEmitter.ConvertPseudoExpressions(line, new List<DeviceVariable>(), "Units/U1.mnm"));
+
+        Assert.Contains("Units/U1.mnm, line 1", ex.Message);
+        Assert.Contains(expectedFragment, ex.Message);
+    }
+
+    [Fact]
+    public void ConvertPseudoExpressions_EmptyCondition_KeepsTheBareOutputs()
+    {
+        // As before: "{{#if isFirst}} -> SET {{execAddress}}" writes the output alone (see the Keyence golden snapshot).
+        var output = MnemonicEmitter.ConvertPseudoExpressions(" -> SET MR500, RES MR501", new List<DeviceVariable>());
+
+        Assert.Equal(new[] { "SET  MR500", "RES  MR501" }, SplitLines(output));
+    }
+
+    [Theory]
+    [InlineData("A -> FOO MR500")]
+    [InlineData("A -> OUT")]
+    [InlineData("; A -> OUT MR500")]
+    public void ConvertPseudoExpressions_NotARungLine_StaysAsWritten(string line)
+    {
+        Assert.Equal(line, MnemonicEmitter.ConvertPseudoExpressions(line, new List<DeviceVariable>()));
+    }
+
+    private static string[] SplitLines(string text)
+        => text.Replace("\r", string.Empty).Split('\n', StringSplitOptions.RemoveEmptyEntries);
 }

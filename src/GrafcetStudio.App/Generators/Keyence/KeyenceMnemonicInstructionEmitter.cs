@@ -74,7 +74,7 @@ public static class KeyenceMnemonicInstructionEmitter
         var operands = instruction.Operands.Count == 0
             ? string.Empty
             : " " + string.Join(" ", instruction.Operands);
-        var line = $"{instruction.Mnemonic}{operands}";
+        var line = $"{instruction.Mnemonic,-4}{operands}";
         return string.IsNullOrWhiteSpace(instruction.Comment)
             ? line
             : $"{line}; {instruction.Comment}";

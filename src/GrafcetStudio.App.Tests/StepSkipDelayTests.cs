@@ -28,8 +28,7 @@ public class StepSkipDelayTests
         "{{/if}}\n" +
         "{{#if HasDelay}}\n" +
         "{{#if ../flowVariable.signalAddresses.DelayStep}}\n" +
-        "LD   {{ExecAddress}}\n" +
-        "MOV  {{DelayTime}} {{../flowVariable.signalAddresses.DelayStep}}\n" +
+        "{{ExecAddress}} -> MOV {{DelayTime}} {{../flowVariable.signalAddresses.DelayStep}}\n" +
         "{{/if}}\n" +
         "{{/if}}\n" +
         "{{/each}}\n" +

@@ -19,7 +19,7 @@ namespace GrafcetStudioTemplateEditor {
   const EMPTY_PRESET: Preset = { id: '', label: '', path: '' };
   let PRESETS: Preset[] = [];
 
-  const HELPERS: Suggestion[] = ['pad', 'padStart2', 'eq', 'renderDevice'].map(name => ({ label: name, insert: name + ' ', detail: 'helper' }));
+  const HELPERS: Suggestion[] = ['pad', 'padStart2', 'eq', 'ne', 'and', 'or', 'not', 'renderDevice'].map(name => ({ label: name, insert: name + ' ', detail: 'helper' }));
 
   const SUGGESTIONS: Suggestion[] = [
     { label: '{{#each }}', insert: '{{#each items}}\n  \n{{/each}}', cursorToken: 'items' },

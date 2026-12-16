@@ -83,6 +83,22 @@ public class TemplateManager
             return Equals(arguments[0], arguments[1]);
         });
 
+        // Condition helpers for {{#if (...)}}: truthy as in Handlebars (null, false, "", 0 and empty lists are false).
+        _handlebars.RegisterHelper("ne", (context, arguments) =>
+        {
+            if (arguments.Length < 2) return true;
+            return !Equals(arguments[0], arguments[1]);
+        });
+
+        _handlebars.RegisterHelper("not", (context, arguments)
+            => arguments.Length == 0 || HandlebarsUtils.IsFalsyOrEmpty(arguments[0]));
+
+        _handlebars.RegisterHelper("and", (context, arguments)
+            => arguments.Length > 0 && arguments.All(argument => !HandlebarsUtils.IsFalsyOrEmpty(argument)));
+
+        _handlebars.RegisterHelper("or", (context, arguments)
+            => arguments.Any(argument => !HandlebarsUtils.IsFalsyOrEmpty(argument)));
+
         _handlebars.RegisterHelper("padStart2", (writer, context, parameters) =>
         {
             var value = parameters.Length > 0 ? parameters[0]?.ToString() ?? string.Empty : string.Empty;
