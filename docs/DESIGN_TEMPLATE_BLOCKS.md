@@ -169,7 +169,7 @@ Phác thảo cylinder ở dạng chuẩn:
 | | Nội dung | Ước lượng |
 |---|---|---|
 | P0 | **Đã làm** (nhánh `feat/template-blocks-p0`): C# (a)(b)(c)(d) cùng test, `unit.hbs` 53–54 sang `->`. 565 test C# và test web đều qua; golden không đổi | — |
-| P1 | Mô hình, parser/printer dạng chuẩn (cả dòng Rung), kiểm tra khi mở file, xem chỉ đọc | khoảng 450 |
+| P1 | **Đã làm** (chưa commit): mô hình, parser/printer dạng chuẩn (cả dòng Rung), kiểm tra khi mở file, xem chỉ đọc (nút Blocks). Nhãn giao diện bằng tiếng Anh như phần còn lại của app; CSS ở file riêng `css/template-blocks.css`. `simple/MapIO.hbs` đã đúng dạng chuẩn | — |
 | P2 | Panel thư viện, chip, kéo thả, sửa khối và điều kiện Nếu, hoàn tác, lưu | khoảng 550 |
 | P3 | Trình sửa ladder: tiếp điểm, song song, lặp AND/OR, guard, nhiều cuộn, MOV, nhân bản rung | khoảng 700 |
 | P4 | Khi cần: else-if, partial, copy/dán khối, xem ladder của output đã render | — |

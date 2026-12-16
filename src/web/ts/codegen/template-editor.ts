@@ -52,6 +52,9 @@ namespace GrafcetStudioTemplateEditor {
   let previewFiles: { path: string; content: string }[] = [];
   let previewSelected = '';
   let variableRoot: VarNode | null = null;
+  /** Blocks view (docs/DESIGN_TEMPLATE_BLOCKS.md): read-only in P1; only canonical Keyence files open in it. */
+  let blocksOn = false;
+  let blocksCheck: GrafcetStudioTemplateBlocks.CheckResult | null = null;
   let variablesToken = 0;
   const pendingTemplateReads: Record<string, PendingRead> = {};
 
@@ -189,6 +192,7 @@ namespace GrafcetStudioTemplateEditor {
           <span class="modal-title-accent">&#8862; TEMPLATE EDITOR</span>
           <span id="template-editor-title" class="modal-subtitle"></span>
           <div class="modal-actions">
+            <button id="template-editor-blocks-toggle" class="btn" onclick="toggleTemplateEditorBlocks()">Blocks</button>
             <button id="template-editor-preview-toggle" class="btn" onclick="toggleTemplateEditorPreview()">Preview</button>
             <button class="btn" onclick="openTemplateEditorReset()">Reset to default</button>
             <button class="btn" onclick="closeTemplateEditor()">Cancel</button>
@@ -217,6 +221,7 @@ namespace GrafcetStudioTemplateEditor {
             <pre id="template-editor-highlight" class="template-editor-highlight" aria-hidden="true"></pre>
             <textarea id="template-editor-textarea" class="template-editor-textarea" spellcheck="false" oninput="onTemplateEditorInput()" onscroll="syncTemplateEditorScroll()" onkeydown="onTemplateEditorKeydown(event)"></textarea>
           </div>
+          <div id="template-editor-blocks" class="template-editor-blocks is-hidden"></div>
           <div id="template-editor-completions" class="template-editor-completions is-hidden" role="listbox"></div>
           <div id="template-editor-preview" class="template-editor-preview is-hidden">
             <div class="template-editor-preview-bar">
@@ -521,7 +526,60 @@ namespace GrafcetStudioTemplateEditor {
       status.textContent = `Handlebars: ${hostSyntaxError}`;
       return;
     }
-    status.textContent = currentText === loadedText ? 'No changes' : 'Edited';
+    status.textContent = (currentText === loadedText ? 'No changes' : 'Edited') + (blocksOn ? ' - blocks view (read-only)' : '');
+  }
+
+  function blocksAvailable(): boolean {
+    return typeof GrafcetStudioTemplateBlocks !== 'undefined' && typeof GrafcetStudioTemplateBlocksUi !== 'undefined'
+      && presetById(activeId).platform !== 'Siemens LAD';
+  }
+
+  function showBlocks(on: boolean): void {
+    blocksOn = on;
+    el('template-editor-blocks')?.classList.toggle('is-hidden', !on);
+    el('template-editor-modal')?.querySelector('.template-editor-code-wrap')?.classList.toggle('is-hidden', on);
+    el('template-editor-blocks-toggle')?.classList.toggle('a', on);
+    if (on) showCompletions(false);
+  }
+
+  // Re-checks the text: the Blocks button says why a file is not in block form; the view follows the text.
+  function refreshBlocks(): void {
+    const button = el<HTMLButtonElement>('template-editor-blocks-toggle');
+    if (!blocksAvailable() || loadError) {
+      blocksCheck = null;
+      if (blocksOn) showBlocks(false);
+      if (button) button.classList.add('is-hidden');
+      return;
+    }
+    blocksCheck = GrafcetStudioTemplateBlocks.api.check(currentText);
+    if (button) {
+      button.classList.remove('is-hidden');
+      button.classList.toggle('is-off', !blocksCheck.ok);
+      button.title = blocksCheck.ok
+        ? 'Show this template as blocks (read-only for now)'
+        : `Not in block form - line ${blocksCheck.line}: ${blocksCheck.message}`;
+    }
+    if (!blocksOn) return;
+    const view = el<HTMLElement>('template-editor-blocks');
+    if (blocksCheck.ok && view) GrafcetStudioTemplateBlocksUi.api.render(view, blocksCheck.blocks);
+    else showBlocks(false);
+  }
+
+  function toggleTemplateEditorBlocks(): void {
+    if (blocksOn) {
+      showBlocks(false);
+      updateStatus();
+      return;
+    }
+    refreshBlocks();
+    if (!blocksCheck) return;
+    if (!blocksCheck.ok) {
+      updateStatus(`Blocks: line ${blocksCheck.line}: ${blocksCheck.message}`);
+      return;
+    }
+    showBlocks(true);
+    refreshBlocks();
+    updateStatus();
   }
 
   function syncFromTextarea(): void {
@@ -531,6 +589,7 @@ namespace GrafcetStudioTemplateEditor {
     currentText = input.value;
     highlight.innerHTML = renderHighlight(currentText) + '<br>';
     syncTemplateEditorScroll();
+    refreshBlocks();
     updateStatus();
     updateCompletions();
     scheduleHostValidation();
@@ -1002,6 +1061,7 @@ namespace GrafcetStudioTemplateEditor {
   }).GrafcetTemplateEditor = api;
   (window as Window & any).switchTemplateEditorPlatform = switchTemplateEditorPlatform;
   (window as Window & any).toggleTemplateEditorPreview = toggleTemplateEditorPreview;
+  (window as Window & any).toggleTemplateEditorBlocks = toggleTemplateEditorBlocks;
   (window as Window & any).refreshTemplateEditorPreviewData = refreshTemplateEditorPreviewData;
   (window as Window & any).selectTemplateEditorPreviewFile = selectTemplateEditorPreviewFile;
   (window as Window & any).onTemplateRootChanged = onTemplateRootChanged;

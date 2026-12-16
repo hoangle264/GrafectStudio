@@ -1,0 +1,68 @@
+/* Template Editor: blocks view (docs/DESIGN_TEMPLATE_BLOCKS.md). Layout after TwinCAT HMI "Actions and conditions":
+   IF amber, THEN green, ELSE red, FOR EACH blue; each "->" line drawn as a ladder row. Prefix .tb-* */
+.template-editor-blocks{width:100%;height:100%;overflow:auto;border:1px solid var(--border);border-radius:var(--radius);background:#111827;padding:12px 14px;}
+.template-editor-blocks.is-hidden{display:none;}
+.template-editor-body.has-preview .template-editor-blocks{flex:1 1 50%;width:auto;min-width:0;}
+#template-editor-blocks-toggle.is-off{opacity:.55;}
+
+.tb-view{display:flex;flex-direction:column;gap:4px;font-family:var(--font-ui);font-size:var(--fs-sm);color:var(--text);}
+.tb-body{display:flex;flex-direction:column;gap:4px;min-width:0;}
+.tb-block{border:1px solid var(--border2);border-radius:var(--radius-sm);padding:5px 8px;min-width:0;}
+.tb-head{display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin-bottom:5px;}
+.tb-kw{font-weight:600;font-size:var(--fs-xs);letter-spacing:.04em;color:var(--text2);min-width:14px;}
+.tb-join{color:var(--amber);}
+.tb-op{color:var(--text3);font-family:var(--font-mono);font-size:var(--fs-xs);}
+.tb-val{font-family:var(--font-mono);color:#fbbf24;}
+.tb-blank{height:6px;}
+.tb-empty{color:var(--text3);font-style:italic;}
+
+.tb-comment{display:flex;align-items:center;gap:6px;border-style:dashed;color:var(--text2);font-family:var(--font-mono);}
+.tb-note{border-style:dotted;color:var(--text3);font-style:italic;font-family:var(--font-mono);font-size:var(--fs-xs);white-space:pre-wrap;}
+.tb-output{display:flex;align-items:center;gap:6px;background:rgba(167,139,250,.08);border-color:rgba(167,139,250,.4);}
+
+.tb-if{background:rgba(245,166,35,.07);border-color:var(--amber2);}
+.tb-branch-box{display:flex;gap:8px;align-items:flex-start;border-radius:var(--radius-sm);padding:5px 6px;margin-top:4px;}
+.tb-branch-box > .tb-kw{padding-top:4px;min-width:38px;}
+.tb-branch-box > .tb-body{flex:1;}
+.tb-then{background:var(--green3);border:1px solid var(--green2);}
+.tb-else{background:var(--red2);border:1px solid rgba(227,90,79,.45);}
+.tb-each{background:var(--blue3);border-color:var(--blue2);}
+.tb-each > .tb-body{padding-left:10px;border-left:2px solid var(--blue);}
+
+/* field chips: E item field, up outer scope, R top-level, A fixed address */
+.tb-chip{display:inline-flex;align-items:center;gap:4px;padding:1px 6px 1px 2px;border-radius:3px;font-family:var(--font-mono);font-size:var(--fs-xs);background:var(--s3);color:var(--text);white-space:nowrap;}
+.tb-chip i{font-style:normal;font-weight:700;font-size:10px;min-width:14px;text-align:center;border-radius:2px;padding:0 2px;color:#111;}
+.tb-chip-item i{background:var(--cyan);}
+.tb-chip-up i{background:var(--purple);}
+.tb-chip-root i{background:var(--amber);}
+.tb-chip-addr i{background:var(--text3);}
+
+/* ladder row */
+.tb-rung{background:var(--s1);padding:8px 6px;overflow-x:auto;}
+.tb-ladder{display:flex;align-items:center;min-width:max-content;}
+.tb-rail{align-self:stretch;width:2px;background:var(--text3);min-height:26px;}
+.tb-wire{display:inline-block;width:12px;height:1px;background:var(--text3);flex:none;}
+.tb-wire.tb-grow{flex:1;min-width:12px;}
+.tb-series{display:inline-flex;align-items:center;}
+.tb-series::before,.tb-series::after{content:'';width:6px;height:1px;background:var(--text3);}
+.tb-contact,.tb-coil{display:inline-flex;align-items:center;gap:4px;padding:2px 5px;border:1px solid var(--border2);border-radius:3px;background:var(--bg);white-space:nowrap;}
+.tb-sym{font-family:var(--font-mono);color:var(--green);font-weight:600;}
+.tb-cmp{border-color:rgba(34,211,238,.45);}
+.tb-expr{border-style:dashed;}
+.tb-guarded{flex-direction:column;align-items:flex-start;border-style:dashed;border-color:var(--amber2);gap:2px;}
+.tb-guarded-body{display:inline-flex;align-items:center;gap:4px;}
+.tb-guard{font-size:10px;color:var(--amber);display:inline-flex;align-items:center;gap:3px;}
+.tb-coils{display:inline-flex;flex-direction:column;gap:3px;}
+.tb-coil .tb-sym{color:var(--amber);}
+.tb-box{border-color:var(--amber2);}
+.tb-box b{font-family:var(--font-mono);font-size:var(--fs-xs);color:var(--amber);}
+
+.tb-par{display:inline-flex;flex-direction:column;gap:4px;border-left:1px solid var(--text3);border-right:1px solid var(--text3);padding:2px 0;}
+.tb-branch{display:flex;align-items:center;}
+.tb-branch::after{content:'';flex:1;height:1px;background:var(--text3);min-width:6px;}
+.tb-loop{display:inline-flex;flex-direction:column;align-items:flex-start;gap:3px;border:1px dashed var(--cyan);border-radius:4px;padding:2px 6px 4px;}
+.tb-loop-row{display:inline-flex;align-items:center;gap:4px;}
+.tb-loop-or{box-shadow:3px 3px 0 -1px #111827,3px 3px 0 0 rgba(34,211,238,.45),6px 6px 0 -1px #111827,6px 6px 0 0 rgba(34,211,238,.25);margin:0 6px 6px 0;}
+.tb-loop-label{font-size:10px;color:var(--cyan);display:inline-flex;align-items:center;gap:3px;white-space:nowrap;}
+.tb-loop-label .tb-chip{font-size:10px;padding:0 4px 0 1px;}
+.tb-times{font-size:10px;color:var(--cyan);}

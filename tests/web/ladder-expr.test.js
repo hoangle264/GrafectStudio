@@ -1,0 +1,93 @@
+// Ladder rung <-> "->" line (docs/DESIGN_TEMPLATE_BLOCKS.md): the printer's canonical form reads back to the
+// same rung; anything the printer would not write is refused. Runs against the compiled src/web/js.
+const fs = require('fs'), vm = require('vm'), path = require('path');
+const repo = path.resolve(__dirname, '..', '..');
+const sandbox = { console };
+vm.createContext(sandbox);
+vm.runInContext(fs.readFileSync(path.join(repo, 'src/web/js/codegen/ladder-expr.js'), 'utf8') + '\nthis.L = GrafcetStudioLadderExpr.api;', sandbox);
+const L = sandbox.L;
+
+const run = (name, fn, expect) => {
+  let got;
+  try { got = 'OK ' + fn(); } catch (e) { got = 'ERR ' + e.message; }
+  const pass = expect instanceof RegExp ? expect.test(got) : got === expect;
+  console.log(pass ? 'PASS' : 'FAIL', name, '=>', got);
+  if (!pass) process.exitCode = 1;
+};
+
+const roundTrip = line => {
+  const result = L.parseRung(line);
+  if (!result.ok) throw new Error(result.error);
+  const printed = L.printRung(result.rung);
+  return printed === line ? 'same' : 'printed ' + printed;
+};
+const refuse = line => {
+  const result = L.parseRung(line);
+  return result.ok ? 'accepted ' + L.printRung(result.rung) : result.error;
+};
+/** Compact shape of a series: kinds, with guards, loops and branches spelled out. */
+const shape = items => items.map(item => {
+  if (item.kind === 'par') return 'par[' + item.branches.map(b => b.kind === 'orEach' ? `orEach ${b.list}${b.filter ? '?' + b.filter : ''}{${shape(b.body)}}` : shape(b.items)).join(' | ') + ']';
+  if (item.kind === 'andEach') return `andEach ${item.list}${item.filter ? '?' + item.filter : ''}{${shape(item.body)}}`;
+  const guard = item.guard ? `if ${item.guard}: ` : '';
+  if (item.kind === 'tag') return guard + (item.nc ? 'NC ' : '') + item.ref + (item.edge ? '^' + item.edge : '');
+  if (item.kind === 'cmp') return guard + `CMP ${item.a} ${item.op} ${item.b}`;
+  return guard + 'expr ' + item.path;
+}).join(', ');
+const parsed = line => {
+  const result = L.parseRung(line);
+  if (!result.ok) throw new Error(result.error);
+  return shape(result.rung.series) + ' -> ' + result.rung.coils.map(c => c.instr + ' ' + c.operands.join(' ')).join(', ');
+};
+
+const STEP_DONE = '{{DoneAddress}}{{#each Actions}}{{#if Complete.Address}} & {{Complete.Address}}{{/if}}{{/each}}{{#if OutTransitionCondition}} & ({{OutTransitionCondition}}){{/if}} -> OUT {{NextExecAddress}}';
+const CYLINDER = '({{#each FlowGroups}} | ({{StepCondition}}){{#if flowVariable.signalAddresses.Skip}} & !{{flowVariable.signalAddresses.Skip}}{{/if}}{{/each}}{{#each FlowCommands}}{{#if IsNumericStep}} | CMP({{StepVar}}, #{{StepValue}}, =){{/if}}{{/each}}) -> SET {{PhysicalOutputRef}}, RES {{../SignalAddresses.Cmd.CtrlHome}}';
+
+// ---- canonical lines read back unchanged ----
+for (const [name, line] of [
+  ['NC contact from the parent scope', '!{{../flowVariable.signalAddresses.Busy}} -> OUT {{ExecAddress}}'],
+  ['series of field and address', '{{ExecAddress}} & CR2003 -> SET {{../flowVariable.signalAddresses.Skip}}'],
+  ['step done: AND loop with filter, guarded expression', STEP_DONE],
+  ['cylinder: two OR loops, several outputs', CYLINDER],
+  ['nested parallel', 'A & (B | C & D) & !E -> OUT Y'],
+  ['edges', 'X^P & !Y^F -> SET Z'],
+  ['MOV', '{{ExecAddress}} -> MOV {{DelayTime}} {{../flowVariable.signalAddresses.DelayStep}}'],
+  ['compare with a chip after #', 'CMP({{StepVar}}, #{{StepValue}}, =) & A -> OUT B'],
+  ['branch then OR loop', '(A | B & C{{#each L}} | {{x}}{{/each}}) -> OUT Y'],
+  ['OR loop then branch', '({{#each L}} | {{x}} & !{{y}}{{/each}} | A) -> RST Y'],
+  ['AND loop whose body is a parallel', 'A{{#each L}} & ({{x}} | {{y}}){{/each}} -> OUT Y']
+]) run('round trip: ' + name, () => roundTrip(line), 'OK same');
+
+// ---- what the rung is ----
+run('step done reads as contact, AND loop, guarded expression', () => parsed(STEP_DONE),
+  'OK {{DoneAddress}}, andEach Actions?Complete.Address{{{Complete.Address}}}, if OutTransitionCondition: expr OutTransitionCondition -> OUT {{NextExecAddress}}');
+run('cylinder reads as one parallel of two OR loops and two outputs', () => parsed(CYLINDER),
+  'OK par[orEach FlowGroups{expr StepCondition, if flowVariable.signalAddresses.Skip: NC {{flowVariable.signalAddresses.Skip}}} | orEach FlowCommands?IsNumericStep{CMP {{StepVar}} = #{{StepValue}}}] -> SET {{PhysicalOutputRef}}, RES {{../SignalAddresses.Cmd.CtrlHome}}');
+run('& binds tighter than | inside a group', () => parsed('(A & B | C) -> OUT Y'), 'OK par[A, B | C] -> OUT Y');
+
+// ---- printer from a model ----
+run('printer: guard and loops write their joiner first', () => L.printRung({
+  series: [
+    { kind: 'tag', ref: '{{A}}', nc: false },
+    { kind: 'andEach', list: 'L', body: [{ kind: 'tag', ref: '{{x}}', nc: true }] },
+    { kind: 'tag', ref: 'MR1', nc: false, guard: 'G' },
+    { kind: 'par', branches: [{ kind: 'orEach', list: 'M', filter: 'F', body: [{ kind: 'expr', path: 'E' }] }, { kind: 'series', items: [{ kind: 'tag', ref: 'B', nc: false }] }] }
+  ],
+  coils: [{ instr: 'SET', operands: ['{{Out}}'] }, { instr: 'MOV', operands: ['#1', 'DM0'] }]
+}), 'OK {{A}}{{#each L}} & !{{x}}{{/each}}{{#if G}} & MR1{{/if}} & ({{#each M}}{{#if F}} | ({{E}}){{/if}}{{/each}} | B) -> SET {{Out}}, MOV #1 DM0');
+
+// ---- refused: not drawable or not canonical ----
+for (const [name, line, expect] of [
+  ['NOT of a group', '!(A | B) -> OUT Y', /cannot be drawn/],
+  ['brackets around one row', '(A & B) -> OUT Y', /not needed/],
+  ['empty condition', ' -> OUT Y', /empty/],
+  ['MOV with one operand', 'A -> MOV X', /source and a destination/],
+  ['unknown output', 'A -> FOO X', /not an output/],
+  ['guarded contact first', '{{#if G}} & A{{/if}} -> OUT Y', /cannot be the first/],
+  ['loop first', '{{#each L}} & {{x}}{{/each}} -> OUT Y', /cannot be the first/],
+  ['hand-written join with #unless', '{{#each L}}{{x}}{{#unless @last}} & {{/unless}}{{/each}} -> OUT Y', /cannot be drawn/],
+  ['helper in a guard', '{{DoneAddress}}{{#if (eq a "b")}} & A{{/if}} -> OUT Y', /only a field name/],
+  ['double operator', 'A & & B -> OUT Y', /expected a contact/],
+  ['no arrow', 'A & B', /no "->"/],
+  ['negated compare', '!CMP(A, B, =) -> OUT Y', /cannot be drawn/]
+]) run('refused: ' + name, () => refuse(line), new RegExp('^OK .*' + expect.source));
