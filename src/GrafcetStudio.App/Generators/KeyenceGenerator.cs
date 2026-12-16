@@ -135,6 +135,12 @@ public class KeyenceGenerator : LegacyCodeGeneratorBase
 
     private GeneratorContext BuildContext(CodegenPayload payload)
         => GeneratorContextBuilder.Build(payload, _sequenceResolver);
+
+    /// <summary>The exact context unitAuto.hbs and the other unit templates render for this unit's payload.</summary>
+    public GeneratorContext BuildUnitContext(CodegenPayload unitPayload) => BuildContext(unitPayload);
+
+    /// <summary>Registers the unit partials (step_body, device_*...) so other templates can call them too.</summary>
+    public void EnsurePartials() => RegisterPartials();
 }
 
 

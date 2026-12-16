@@ -32,6 +32,18 @@ public class TemplateManager
         _compiled.Remove(name);
     }
 
+    /// <summary>
+    /// Forgets every template whose id starts with <paramref name="prefix"/>. Used before a reload so a
+    /// user-added output file whose .hbs was deleted stops being generated.
+    /// </summary>
+    public void ResetTemplatesWithPrefix(string prefix)
+    {
+        foreach (var name in _sources.Keys.Where(key => key.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)).ToList())
+        {
+            ResetTemplate(name);
+        }
+    }
+
     public string? GetTemplateSource(string name)
         => _sources.TryGetValue(name, out var source) ? source : null;
 

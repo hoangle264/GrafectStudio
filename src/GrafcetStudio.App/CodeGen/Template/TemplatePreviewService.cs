@@ -50,12 +50,14 @@ public static class TemplatePreviewService
         templates.RegisterTemplates(entries);
 
         var keyence = new KeyenceGenerator(templates, new SequenceResolver());
-        var multiFile = new MultiFileGenerator(keyence, new ErrorGenerator(), new DeviceManagerGenerator(), new SystemControlGenerator(), new MapIOGenerator());
+        var multiFile = new MultiFileGenerator(keyence, new ErrorGenerator(), new DeviceManagerGenerator(), new SystemControlGenerator(), new MapIOGenerator(), new CustomFileGenerator(templates, keyence));
         var service = new CodeGeneratorService(new GrafcetStudio.App.Generators.ICodeGenerator[] { multiFile }, templates);
 
         payload.TemplateRootPath = templateRoot;
         payload.EnrichVariables();
-        result.Files.AddRange(service.Generate("Keyence", payload).Files);
+        var output = service.Generate("Keyence", payload);
+        result.Files.AddRange(output.Files);
+        result.Warnings.AddRange(output.Warnings);
         result.Warnings.AddRange(GrafcetStudio.CodeGen.Runtime.DeviceActionChecker.Check(payload));
         result.Warnings.AddRange(GrafcetStudio.CodeGen.Runtime.AssignmentActionChecker.Check(payload));
         return result;

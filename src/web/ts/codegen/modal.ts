@@ -133,9 +133,9 @@ function showGenerateCodeModal(): void {
         <button class="btn" onclick="cgGoStep(2)">Back</button>
         <span id="cg-stat" class="cg-stat"></span>
         <button class="btn" onclick="openTemplateEditor()">Template Editor</button>
-        <button class="btn" id="cg-mark-loaded" onclick="cgMarkLoaded()" title="Lưu output vừa sinh làm mốc: lần sau chỉ hiện các rung thay đổi so với bản này">Đánh dấu đã nạp</button>
-        <button class="btn" onclick="cgCopyAllFiles()">Copy all</button>
-        <button class="btn a" onclick="cgDownloadAllFiles()">Download ZIP</button>
+        <button class="btn" id="cg-mark-loaded" onclick="cgMarkLoaded()" title="Lưu các file đang tích làm mốc: lần sau chỉ hiện các rung thay đổi so với bản này">Đánh dấu đã nạp</button>
+        <button class="btn" id="cg-copy-all" onclick="cgCopyAllFiles()">Copy all</button>
+        <button class="btn a" id="cg-download-zip" onclick="cgDownloadAllFiles()">Download ZIP</button>
       </div>
     </div>`;
 
@@ -162,26 +162,152 @@ function cgGoStep(step: number): void {
   });
 }
 
+function cgAllFiles(): MdCodegenFile[] {
+  return (window.GrafcetStudio && (window.GrafcetStudio as unknown as { codegenLastFiles?: MdCodegenFile[] }).codegenLastFiles) || [];
+}
+
+function cgSelectedFileIndex(): number {
+  const index = window.GrafcetStudio && (window.GrafcetStudio as unknown as { codegenSelectedFileIndex?: number }).codegenSelectedFileIndex;
+  return typeof index === 'number' ? index : -1;
+}
+
+function cgSetSelectedFileIndex(index: number): void {
+  if (window.GrafcetStudio) (window.GrafcetStudio as unknown as { codegenSelectedFileIndex?: number }).codegenSelectedFileIndex = index;
+}
+
+function cgExportSettings(): GrafcetStudioProject.CodegenExportSettings | undefined {
+  return typeof project !== 'undefined' && project ? project.codegenExport : undefined;
+}
+
+/** The generated files ticked in the Result step: the FILE list, Copy all, Download ZIP and "Đánh dấu đã nạp" use only these. */
+function cgSelectedFiles(): MdCodegenFile[] {
+  const files = cgAllFiles();
+  // A single file has no picker (cgRenderGeneratedFiles), so it cannot be unticked: it is always exported.
+  return files.length > 1 ? GrafcetStudioExportSelect.api.selectedFiles(files, cgExportSettings()) : files;
+}
+
 function cgRenderGeneratedFiles(files: MdCodegenFile[]): void {
   const root = document.getElementById('cg-files');
   if (!root) return;
   if (!window.GrafcetStudio) window.GrafcetStudio = {};
   (window.GrafcetStudio as unknown as { codegenLastFiles?: MdCodegenFile[] }).codegenLastFiles = Array.isArray(files) ? files : [];
-  (window.GrafcetStudio as unknown as { codegenSelectedFileIndex?: number }).codegenSelectedFileIndex = 0;
+  cgSetSelectedFileIndex(-1);
   cgUpdateMarkLoadedButton();
 
   if (!files || !files.length) {
     root.innerHTML = '<div class="cg-empty">No files generated yet.</div>';
+    cgUpdateExportButtons();
     return;
   }
 
-  const options = files.map((file, index) => `<option value="${index}">${esc2(cgFileOptionLabel(file))}</option>`).join('');
-  const firstChanged = files.findIndex(file => { const diff = cgDiffOf(file); return !!diff && diff.changed > 0; });
-  root.innerHTML = `<div class="cg-file-bar"><label>FILE</label><select id="cg-file-select" class="cg-select cg-file-select" onchange="cgShowGeneratedFile(this.value)">${options}</select>`
+  // One file (Siemens LAD) needs no picker.
+  const pick = files.length > 1;
+  root.innerHTML = `<div class="cg-result-body${pick ? '' : ' cg-no-pick'}">`
+    + (pick ? '<aside id="cg-pick" class="cg-pick" aria-label="File xuất"></aside>' : '')
+    + `<section class="cg-result-view"><div class="cg-file-bar"><label for="cg-file-select">FILE</label><select id="cg-file-select" class="cg-select cg-file-select" onchange="cgShowGeneratedFile(this.value)"></select>`
     + `<span id="cg-view-toggle" class="od-view-toggle"><button class="btn" data-view="diff" onclick="cgSetDiffView('diff')">Thay đổi</button><button class="btn" data-view="full" onclick="cgSetDiffView('full')">Toàn bộ file</button></span>`
-    + `<span class="cg-foot-spacer"></span><button class="btn" onclick="cgCopySelectedFile()">Copy file</button><button class="btn" onclick="cgDownloadSelectedFile()">Download file</button></div>`
-    + `<div id="cg-file-meta" class="cg-file-meta"></div><pre id="cg-file-preview" class="cg-file-preview"></pre><div id="cg-diff-view" class="od-view"></div>`;
-  cgShowGeneratedFile(firstChanged >= 0 && cgHasBaseline() ? firstChanged : 0);
+    + `<span class="cg-foot-spacer"></span><button class="btn" id="cg-copy-file" onclick="cgCopySelectedFile()">Copy file</button><button class="btn" id="cg-download-file" onclick="cgDownloadSelectedFile()">Download file</button></div>`
+    + `<div id="cg-file-meta" class="cg-file-meta"></div><pre id="cg-file-preview" class="cg-file-preview"></pre><div id="cg-diff-view" class="od-view"></div></section></div>`;
+  cgRenderExportPick();
+  cgRefreshFileSelect();
+}
+
+/** The tick boxes of the Result step, grouped by kind (Units / Hệ thống / Thiết bị / Khai báo / Tự thêm). */
+function cgRenderExportPick(): void {
+  const root = document.getElementById('cg-pick');
+  const files = cgAllFiles();
+  if (root) {
+    const settings = cgExportSettings();
+    const groups = GrafcetStudioExportSelect.api.groupFiles(files).map(group => {
+      const rows = group.files.map(file => {
+        const index = files.indexOf(file);
+        const on = GrafcetStudioExportSelect.api.isSelected(file, settings);
+        const path = String(file.path || '');
+        const diff = cgHasBaseline() ? cgDiffOf(file) : null;
+        const changed = diff && diff.changed ? `<em class="cg-pick-chg" title="${diff.changed} rung thay đổi so với bản đã nạp">${diff.changed} đổi</em>` : '';
+        return `<label class="cg-pick-row${on ? '' : ' off'}" title="${esc2(path)}"><input type="checkbox" data-index="${index}"${on ? ' checked' : ''} onchange="cgToggleExportFile(${index}, this.checked)">`
+          + `<span class="cg-pick-name">${esc2(path.split('/').pop() || path)}</span>${changed}</label>`;
+      }).join('');
+      const tag = group.custom ? '<span class="cg-pick-tag">templates/files/project</span>' : '';
+      return `<div class="cg-pick-group"><div class="cg-pick-group-head">${esc2(group.label)}${tag}</div>${rows}</div>`;
+    }).join('');
+    root.innerHTML = `<div class="cg-pick-head"><strong>File xuất</strong><span id="cg-pick-count" class="cg-count"></span><span class="cg-foot-spacer"></span>`
+      + `<button class="cg-link-btn" onclick="cgSelectAllExportFiles(true)">tất cả</button><button class="cg-link-btn muted" onclick="cgSelectAllExportFiles(false)">bỏ hết</button></div>`
+      + groups
+      + '<div class="cg-pick-hint">Lựa chọn được lưu theo project. Thêm file: đặt Ten.hbs vào templates/files/project/.</div>';
+  }
+  cgUpdateExportButtons();
+}
+
+/** Counts and the buttons that act on the ticked files. */
+function cgUpdateExportButtons(): void {
+  const total = cgAllFiles().length;
+  const count = cgSelectedFiles().length;
+  const label = document.getElementById('cg-pick-count');
+  if (label) label.textContent = `${count}/${total} file`;
+  const zip = document.getElementById('cg-download-zip') as HTMLButtonElement | null;
+  if (zip) zip.textContent = total > 1 ? `Download ZIP (${count})` : 'Download ZIP';
+  ['cg-download-zip', 'cg-copy-all', 'cg-mark-loaded'].forEach(id => {
+    const button = document.getElementById(id) as HTMLButtonElement | null;
+    if (button) button.disabled = total > 0 && count === 0;
+  });
+}
+
+function cgToggleExportFile(index: number, selected: boolean): void {
+  const file = cgAllFiles()[index];
+  if (!file || typeof project === 'undefined' || !project) return;
+  project.codegenExport = GrafcetStudioExportSelect.api.setSelected(project.codegenExport, [file], selected);
+  saveProject();
+  // Update in place so the focused tick box keeps focus.
+  const box = document.querySelector<HTMLInputElement>(`#cg-pick input[data-index="${index}"]`);
+  if (box && box.parentElement) box.parentElement.classList.toggle('off', !selected);
+  cgUpdateExportButtons();
+  cgRefreshFileSelect();
+}
+
+function cgSelectAllExportFiles(selected: boolean): void {
+  if (typeof project === 'undefined' || !project) return;
+  project.codegenExport = GrafcetStudioExportSelect.api.setSelected(project.codegenExport, cgAllFiles(), selected);
+  saveProject();
+  cgRenderExportPick();
+  cgRefreshFileSelect();
+}
+
+/** Rebuilds the FILE list from the ticked files, keeping the shown file when it is still ticked. */
+function cgRefreshFileSelect(): void {
+  const files = cgAllFiles();
+  const selected = cgSelectedFiles();
+  const select = document.getElementById('cg-file-select') as HTMLSelectElement | null;
+  if (!select) return;
+  select.innerHTML = selected.map(file => `<option value="${files.indexOf(file)}">${esc2(cgFileOptionLabel(file))}</option>`).join('');
+  select.disabled = selected.length === 0;
+  ['cg-copy-file', 'cg-download-file'].forEach(id => {
+    const button = document.getElementById(id) as HTMLButtonElement | null;
+    if (button) button.disabled = selected.length === 0;
+  });
+
+  if (!selected.length) {
+    cgSetSelectedFileIndex(-1);
+    cgCurrentDiff = null;
+    cgCurrentGroups = [];
+    const preview = document.getElementById('cg-file-preview');
+    const meta = document.getElementById('cg-file-meta');
+    const diffRoot = document.getElementById('cg-diff-view');
+    const toggle = document.getElementById('cg-view-toggle');
+    if (preview) { preview.style.display = ''; preview.textContent = 'Chưa chọn file nào. Tích file ở cột bên trái để xem và xuất.'; }
+    if (meta) meta.textContent = '';
+    if (diffRoot) { diffRoot.style.display = 'none'; diffRoot.innerHTML = ''; }
+    if (toggle) toggle.style.display = 'none';
+    return;
+  }
+
+  const current = files[cgSelectedFileIndex()];
+  if (current && selected.includes(current)) {
+    cgShowGeneratedFile(cgSelectedFileIndex());
+    return;
+  }
+  const firstChanged = cgHasBaseline() ? selected.find(file => { const diff = cgDiffOf(file); return !!diff && diff.changed > 0; }) : undefined;
+  cgShowGeneratedFile(files.indexOf(firstChanged || selected[0]));
 }
 
 function cgShowGeneratedFile(index: number | string): void {
@@ -194,7 +320,7 @@ function cgShowGeneratedFile(index: number | string): void {
   const diffRoot = document.getElementById('cg-diff-view');
   const toggle = document.getElementById('cg-view-toggle');
   if (!file || !preview) return;
-  if (window.GrafcetStudio) (window.GrafcetStudio as unknown as { codegenSelectedFileIndex?: number }).codegenSelectedFileIndex = safeIndex;
+  cgSetSelectedFileIndex(safeIndex);
   if (select) select.value = String(safeIndex);
   preview.textContent = file.content || '';
   if (meta) meta.textContent = (file.path || 'file.st') + ' - ' + String((file.content || '').length) + ' chars';
@@ -217,8 +343,8 @@ function cgShowGeneratedFile(index: number | string): void {
 
 function cgSetDiffView(view: 'diff' | 'full'): void {
   cgDiffView = view;
-  const index = (window.GrafcetStudio && (window.GrafcetStudio as unknown as { codegenSelectedFileIndex?: number }).codegenSelectedFileIndex) || 0;
-  cgShowGeneratedFile(index);
+  const index = cgSelectedFileIndex();
+  if (index >= 0) cgShowGeneratedFile(index);
 }
 
 function cgBaseline(): GrafcetStudioProject.LoadedBaseline | null {
@@ -330,21 +456,26 @@ function cgOdCopyFlow(groupIndex: number): void {
 function cgUpdateMarkLoadedButton(): void {
   const button = document.getElementById('cg-mark-loaded');
   const baseline = cgBaseline();
-  if (button) button.title = 'Lưu output vừa sinh làm mốc: lần sau chỉ hiện các rung thay đổi so với bản này'
+  if (button) button.title = 'Lưu các file đang tích làm mốc: lần sau chỉ hiện các rung thay đổi so với bản này'
     + (baseline ? `\nMốc hiện tại: ${cgFormatTime(baseline.markedAt)}` : '\nChưa có mốc');
 }
 
-/** "Đánh dấu đã nạp": the output just generated is what is now in the PLC. */
+/**
+ * "Đánh dấu đã nạp": the output just generated is what is now in the PLC.
+ * Only the ticked files: a file that is not exported is not loaded either, so its old mark stays.
+ */
 async function cgMarkLoaded(): Promise<void> {
-  const files = (window.GrafcetStudio && (window.GrafcetStudio as unknown as { codegenLastFiles?: MdCodegenFile[] }).codegenLastFiles) || [];
-  const marked = files.filter(file => file && Array.isArray(file.rungs));
+  const files = cgAllFiles();
+  const marked = cgSelectedFiles().filter(file => file && Array.isArray(file.rungs));
   if (!marked.length) {
-    toast('Chưa có output Keyence (.mnm) để đánh dấu. Hãy sinh code trước.');
+    toast(files.some(file => file && Array.isArray(file.rungs))
+      ? 'Không có file .mnm nào đang được tích để đánh dấu.'
+      : 'Chưa có output Keyence (.mnm) để đánh dấu. Hãy sinh code trước.');
     return;
   }
   const ok = await confirmDialog(
     'Đánh dấu đã nạp',
-    `Lưu ${marked.length} file vừa sinh làm mốc "đã nạp"?\nLần sau, phần thay đổi sẽ so với bản này. Mốc cũ của các file này sẽ bị thay.`,
+    `Lưu ${marked.length} file đang tích làm mốc "đã nạp"?\nLần sau, phần thay đổi sẽ so với bản này. Mốc cũ của các file này sẽ bị thay.`,
     'Đánh dấu');
   if (!ok) return;
   project.loadedBaseline = GrafcetStudioOutputDiff.api.markLoaded(project.loadedBaseline, marked, new Date().toISOString());
@@ -354,31 +485,30 @@ async function cgMarkLoaded(): Promise<void> {
 }
 
 function cgCopySelectedFile(): void {
-  const files = (window.GrafcetStudio && (window.GrafcetStudio as unknown as { codegenLastFiles?: MdCodegenFile[] }).codegenLastFiles) || [];
-  const index = (window.GrafcetStudio && (window.GrafcetStudio as unknown as { codegenSelectedFileIndex?: number }).codegenSelectedFileIndex) || 0;
-  const file = files[index];
+  const file = cgAllFiles()[cgSelectedFileIndex()];
   if (!file) return;
   cgCopyText(file.content || '');
 }
 
 function cgDownloadSelectedFile(): void {
-  const files = (window.GrafcetStudio && (window.GrafcetStudio as unknown as { codegenLastFiles?: MdCodegenFile[] }).codegenLastFiles) || [];
-  const index = (window.GrafcetStudio && (window.GrafcetStudio as unknown as { codegenSelectedFileIndex?: number }).codegenSelectedFileIndex) || 0;
-  const file = files[index];
+  const file = cgAllFiles()[cgSelectedFileIndex()];
   if (!file) return;
   cgDownloadTextFile(cgSafeFilename(file.path || 'export.mnm'), file.content || '');
 }
 
 function cgCopyAllFiles(): void {
-  const files = (window.GrafcetStudio && (window.GrafcetStudio as unknown as { codegenLastFiles?: MdCodegenFile[] }).codegenLastFiles) || [];
+  const files = cgSelectedFiles();
   const text = files.map(file => `// FILE: ${file.path || 'file.st'}\n${file.content || ''}`).join('\n\n');
   if (text) cgCopyText(text);
 }
 
 function cgDownloadAllFiles(): void {
-  const files = (window.GrafcetStudio && (window.GrafcetStudio as unknown as { codegenLastFiles?: MdCodegenFile[] }).codegenLastFiles) || [];
+  const files = cgSelectedFiles();
   const platform = cgResolveHostPlatform((document.getElementById('cg-target') as HTMLSelectElement | null)?.value || 'Keyence');
-  if (!files.length) return;
+  if (!files.length) {
+    if (cgAllFiles().length) toast('Chưa chọn file nào để xuất.');
+    return;
+  }
   if (!cgExportViaHost(files, platform)) toast('Host export is unavailable');
 }
 

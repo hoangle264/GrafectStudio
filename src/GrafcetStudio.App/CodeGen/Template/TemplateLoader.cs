@@ -46,6 +46,7 @@ public static class TemplateLoader
         LoadBaseTemplates(rootPath, result, profile);
         LoadDevicePartials(rootPath, result);
         LoadCustomDevicePartials(rootPath, result);
+        LoadOutputTemplates(rootPath, result);
 
         if (result.LoadedCount == 0)
         {
@@ -165,6 +166,29 @@ public static class TemplateLoader
             var name = Path.GetFileNameWithoutExtension(file);
             var id = $"device_{name}";
             LoadMappedTemplate(file, id, Path.GetFileName(file), true, result, id);
+        }
+    }
+
+    /// <summary>
+    /// User-added output files: each <c>files/project/&lt;Name&gt;.hbs</c> becomes <c>&lt;Name&gt;.mnm</c>
+    /// (template id <c>file.project.&lt;Name&gt;</c>). A name the app already uses is an error, not an overwrite.
+    /// </summary>
+    internal static void LoadOutputTemplates(string rootPath, TemplateLoadResult result)
+    {
+        var folder = Path.Combine(rootPath, OutputFileCatalog.ProjectFilesFolder);
+        if (!Directory.Exists(folder)) return;
+
+        foreach (var file in Directory.EnumerateFiles(folder, "*.hbs", SearchOption.TopDirectoryOnly).OrderBy(f => f, StringComparer.OrdinalIgnoreCase))
+        {
+            var name = Path.GetFileNameWithoutExtension(file);
+            var problem = OutputFileCatalog.ValidateCustomName(name);
+            if (problem is not null)
+            {
+                result.Errors.Add($"Output file template '{OutputFileCatalog.ProjectFilesFolder}/{Path.GetFileName(file)}' cannot be used: {problem}. Rename it.");
+                continue;
+            }
+
+            LoadMappedTemplate(file, OutputFileCatalog.ProjectTemplatePrefix + name, Path.GetFileName(file), false, result);
         }
     }
 

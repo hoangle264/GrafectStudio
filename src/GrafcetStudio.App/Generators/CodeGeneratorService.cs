@@ -23,17 +23,30 @@ public class CodeGeneratorService : ICodeGeneratorService
         if (!_generators.TryGetValue(platform, out var generator))
             throw new InvalidOperationException($"Unsupported platform: {platform}");
 
-        var files = generator.GenerateFiles(data)
-            .Where(file => file is not null && !string.IsNullOrWhiteSpace(file.Content))
-            .Select(file => new CodegenFile
+        var output = new CodegenOutput();
+        foreach (var file in generator.GenerateFiles(data))
+        {
+            if (file is null) continue;
+            if (string.IsNullOrWhiteSpace(file.Content))
+            {
+                // Empty files are left out; say so for a user-added one, or it just seems to be missing.
+                if (file.Kind == CodegenFileKind.Custom)
+                {
+                    output.Warnings.Add($"{file.Path}: {OutputFileCatalog.ProjectFilesFolder}/{System.IO.Path.GetFileNameWithoutExtension(file.Path)}.hbs rendered an empty file, so it is not in the output.");
+                }
+                continue;
+            }
+
+            output.Files.Add(new CodegenFile
             {
                 Path = string.IsNullOrWhiteSpace(file.Path) ? $"{platform}.st" : file.Path,
-                Content = RenderIfTemplateExists(file, data.TemplateProfile, platform, data)
-            })
-            .ToList();
+                Content = RenderIfTemplateExists(file, data.TemplateProfile, platform, data),
+                Kind = file.Kind
+            });
+        }
 
-        AttachRungs(platform, data, files);
-        return new CodegenOutput { Files = files };
+        AttachRungs(platform, data, output.Files);
+        return output;
     }
 
     /// <summary>
@@ -53,6 +66,9 @@ public class CodeGeneratorService : ICodeGeneratorService
 
     private string RenderIfTemplateExists(CodegenFile file, string profile, string platform, CodegenPayload payload)
     {
+        // A user-added file is rendered by CustomFileGenerator already.
+        if (file.Kind == CodegenFileKind.Custom) return file.Content;
+
         var path = file.Path?.Replace('\\', '/') ?? string.Empty;
         if (!path.EndsWith(".st", StringComparison.OrdinalIgnoreCase) && !path.EndsWith(".mnm", StringComparison.OrdinalIgnoreCase))
         {
@@ -78,7 +94,8 @@ public class CodeGeneratorService : ICodeGeneratorService
         return rendered;
     }
 
-    private static object ParseModel(string content)
+    /// <summary>JSON text → case-insensitive dictionaries and lists, the shape the JSON-model templates render.</summary>
+    internal static object ParseModel(string content)
     {
         try
         {
@@ -132,13 +149,13 @@ public class CodeGeneratorService : ICodeGeneratorService
 
     private string? ResolveTemplateKey(string? folder, string fileName, string profile)
     {
-        if (string.Equals(folder, "Devices", StringComparison.OrdinalIgnoreCase))
+        if (string.Equals(folder, OutputFileCatalog.DevicesFolder, StringComparison.OrdinalIgnoreCase))
         {
-            if (string.Equals(fileName, "DeviceManager", StringComparison.OrdinalIgnoreCase))
+            if (string.Equals(fileName, OutputFileCatalog.DeviceManager, StringComparison.OrdinalIgnoreCase))
             {
                 return RequireTemplate($"{profile}.DeviceManager");
             }
-            if (string.Equals(fileName, "IOMapping", StringComparison.OrdinalIgnoreCase))
+            if (string.Equals(fileName, OutputFileCatalog.IOMapping, StringComparison.OrdinalIgnoreCase))
             {
                 return RequireTemplate($"{profile}.MapIO");
             }
@@ -146,10 +163,10 @@ public class CodeGeneratorService : ICodeGeneratorService
 
         if (string.IsNullOrWhiteSpace(folder))
         {
-            if (string.Equals(fileName, "Error", StringComparison.OrdinalIgnoreCase) ||
-                string.Equals(fileName, "System", StringComparison.OrdinalIgnoreCase) ||
-                string.Equals(fileName, "Orchestrator", StringComparison.OrdinalIgnoreCase) ||
-                string.Equals(fileName, "SystemControl", StringComparison.OrdinalIgnoreCase))
+            if (string.Equals(fileName, OutputFileCatalog.Error, StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(fileName, OutputFileCatalog.System, StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(fileName, OutputFileCatalog.Orchestrator, StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(fileName, OutputFileCatalog.SystemControl, StringComparison.OrdinalIgnoreCase))
             {
                 return RequireTemplate($"{profile}.{fileName}");
             }

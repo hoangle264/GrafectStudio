@@ -133,6 +133,14 @@ public class CodegenFile
     [JsonPropertyName("content")] public string Content { get; set; } = string.Empty;
 
     /// <summary>
+    /// What the file is (<see cref="GrafcetStudio.CodeGen.Template.CodegenFileKind"/>: unit, error, system, custom...),
+    /// so the UI groups files without parsing the path. Null for platforms that do not set it.
+    /// </summary>
+    [JsonPropertyName("kind")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Kind { get; set; }
+
+    /// <summary>
     /// The file's rungs with stable keys, for the output diff against the "loaded" baseline
     /// (docs/DESIGN_OUTPUT_DIFF.md). Null when the platform has no rung splitter (Keyence .mnm only for now).
     /// </summary>

@@ -108,6 +108,9 @@ public class CodegenRunner
 
             try
             {
+                // The singleton manager keeps what earlier runs registered: drop the user-added output files
+                // so one whose .hbs was deleted or renamed is not generated any more.
+                _templateManager.ResetTemplatesWithPrefix(OutputFileCatalog.ProjectTemplatePrefix);
                 _templateManager.RegisterTemplates(loadResult.Templates.Values.ToList());
             }
             catch (Exception ex)
