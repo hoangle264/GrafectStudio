@@ -160,7 +160,12 @@ function openTab(id) {
   if(id === VARS_TAB_ID) { openVarsTab(); return; }
   if(id === IO_MAPPING_TAB_ID) { openIOMappingTab(); return; }
   if(String(id).startsWith(STRUCT_TAB_PREFIX)) { openStructTab(String(id).slice(STRUCT_TAB_PREFIX.length)); return; }
-  if(id === TEMPLATE_TAB_ID) { openTemplateTab(); return; }
+  if(id === TEMPLATE_TAB_ID) {
+    openTemplateTab();
+    // fields read again only if the project changed while away (template-editor)
+    if(typeof templateEditorTabShown === 'function') templateEditorTabShown();
+    return;
+  }
   _showCanvas();
   // Flush current state if active
   if (activeDiagramId) flushState();

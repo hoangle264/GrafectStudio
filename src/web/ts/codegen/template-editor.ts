@@ -477,13 +477,37 @@ namespace GrafcetStudioTemplateEditor {
     el('template-editor-root')?.querySelector('.template-editor-body')?.classList.toggle('has-preview', previewOn);
     el('template-editor-preview-toggle')?.classList.toggle('a', previewOn);
     if (previewOn) {
-      buildPreviewPayload();
+      refreshProjectData();
       schedulePreview();
     }
   }
 
-  async function loadVariables(): Promise<void> {
-    variableRoot = null;
+  /** Project data the fields were last read from (JSON): showing the tab again asks the host only after a change. */
+  let dataKey = '';
+
+  /**
+   * Builds the project data again (quick, in the page) and asks the host for the fields and the preview only when
+   * it changed since the last read, or when the last read got no fields. force: always (Refresh data, first open).
+   * When the data cannot be built (project not ready), the fields read before are kept.
+   */
+  function refreshProjectData(force = false): void {
+    buildPreviewPayload();
+    if (!previewPayload) { schedulePreview(); return; }
+    const key = JSON.stringify(previewPayload);
+    if (!force && key === dataKey && variableRoot) return;
+    dataKey = key;
+    schedulePreview();
+    void loadVariables();
+  }
+
+  /** project.js calls this when the Template tab is shown again (back from a diagram, Variables, IO Mapping ...). */
+  function templateEditorTabShown(): void {
+    if (isOpen()) refreshProjectData();
+  }
+
+  /** Fields of the current file from the host. clear: drop the old ones first (another file has other fields). */
+  async function loadVariables(clear = false): Promise<void> {
+    if (clear) variableRoot = null;
     if (!previewPayload || !canUseHostBridge()) return;
     const token = ++variablesToken;
     try {
@@ -498,9 +522,7 @@ namespace GrafcetStudioTemplateEditor {
   }
 
   function refreshTemplateEditorPreviewData(): void {
-    buildPreviewPayload();
-    schedulePreview();
-    void loadVariables();
+    refreshProjectData(true);
   }
 
   function selectTemplateEditorPreviewFile(path: string): void {
@@ -945,16 +967,14 @@ namespace GrafcetStudioTemplateEditor {
     const wasOpen = isOpen();
     openTemplateTab();
     if (wasOpen) {
-      buildPreviewPayload();
-      void loadVariables();
+      refreshProjectData();
       if (id && id !== activeId) await switchTemplateEditorPreset(id);
       return;
     }
     activeId = id || activeId;
     await refreshPresets();
     setPresetOptions();
-    buildPreviewPayload();
-    void loadVariables();
+    refreshProjectData(true);
     showCompletions(false);
     await loadTemplate(activeId);
   }
@@ -1014,7 +1034,7 @@ namespace GrafcetStudioTemplateEditor {
     previewSelected = '';
     setPresetOptions();
     showCompletions(false);
-    void loadVariables();
+    void loadVariables(true);
     await loadTemplate(id);
   }
 
@@ -1120,6 +1140,7 @@ namespace GrafcetStudioTemplateEditor {
     pickTemplateEditorSuggestion?: typeof pickTemplateEditorSuggestion;
   }).GrafcetTemplateEditor = api;
   (window as Window & any).templateEditorCanClose = templateEditorCanClose;
+  (window as Window & any).templateEditorTabShown = templateEditorTabShown;
   (window as Window & any).templateEditorTabInfo = tabInfo;
   (window as Window & any).switchTemplateEditorPlatform = switchTemplateEditorPlatform;
   (window as Window & any).toggleTemplateEditorPreview = toggleTemplateEditorPreview;
