@@ -239,7 +239,6 @@ namespace GrafcetStudioTemplateBlocksUi {
       const cx = x + CW / 2;
       let name: string;
       let sub = '';
-      let sym = '';
       if (item.kind === 'cmp') {
         wire(x, y, x + 14, y);
         wire(x + CW - 14, y, x + CW, y);
@@ -259,13 +258,12 @@ namespace GrafcetStudioTemplateBlocksUi {
         if (item.kind === 'tag' && item.edge) svg += `<text class="tb-edge-t" x="${cx}" y="${y + 4}">${item.edge === 'P' ? '↑' : '↓'}</text>`;
         const label = item.kind === 'tag' ? cellLabel(item.ref, c, false) : cellLabel(item.path, c, true, '(X)');
         name = slot(el, item.kind === 'tag' ? 'ref' : 'path', label.html);
-        if (item.kind === 'tag') sym = `<span class="tb-cell-sym tb-sym-click" data-ract="nc" title="Click: normally open / closed"></span>`;
         sub = item.guard
           ? `<span class="tb-cell-sub tb-cell-guard">if ${slot(el, 'guard', cellLabel(item.guard, c, true).html)}</span>`
           : label.sample ? `<span class="tb-cell-sub">${esc(label.sample)}</span>` : '';
       }
       const kind = item.kind === 'expr' ? ' tb-cell-expr' : item.kind === 'cmp' ? ' tb-cell-cmp' : '';
-      cell(el, col, row, `<span class="tb-cell-name">${name}</span>${sym}${sub}${item.kind === 'cmp' ? guardBadge(el, item.guard) : ''}`, kind);
+      cell(el, col, row, `<span class="tb-cell-name">${name}</span>${sub}${item.kind === 'cmp' ? guardBadge(el, item.guard) : ''}`, kind);
     }
 
     /** The FB box: its first line with the fields named, the other lines on hover. */
@@ -419,7 +417,7 @@ namespace GrafcetStudioTemplateBlocksUi {
     let rows = propsRow('Kind', propsSelect('ract', 'type', CONTACT_KINDS, elem.kind));
     if (elem.kind === 'tag') {
       rows += propsRow('Address', propsOperand(key, rung, el, 'ref', 'field or address'), 'A field (typed bare, e.g. PhysicalOutputRef) or a fixed address (MR100)')
-        + propsRow('Contact', propsSelect('ract', 'nc', [['no', 'Normally open  -| |-'], ['nc', 'Normally closed  -|/|-']], elem.nc ? 'nc' : 'no'))
+        + propsRow('Contact', propsSelect('ract', 'nc', [['no', 'Normally open  -| |-'], ['nc', 'Normally closed  -|/|-']], elem.nc ? 'nc' : 'no'), 'Or press "/" with the contact picked')
         + propsRow('Edge', propsSelect('ract', 'edge', [['', 'none'], ['P', 'rising ↑'], ['F', 'falling ↓']], elem.edge || ''));
     } else if (elem.kind === 'cmp') {
       rows += propsRow('Left', propsOperand(key, rung, el, 'a'))
@@ -819,7 +817,7 @@ namespace GrafcetStudioTemplateBlocksUi {
       + PALETTE.map(([kind, label, hint]) => `<div class="tb-pal-item tb-pal-${kind}" draggable="true" data-new="${kind}" title="${esc(hint)}">${esc(label)}</div>`).join('')
       + '<div class="tb-pal-title">Fields <small>at the selected block</small></div>'
       + `<div class="tb-vars">${fieldsHtml()}</div>`
-      + '<div class="tb-pal-help">Drag blocks and fields into the template. Double-click a chip or comment to edit it. Click a block, or a contact / output in a rung, to change it in Properties. Del deletes the selected block or contact, Ctrl+Z / Ctrl+Y undo / redo.</div>';
+      + '<div class="tb-pal-help">Drag blocks and fields into the template. Double-click a chip or comment to edit it. Click a block, or a contact / output in a rung, to change it in Properties. "/" switches the picked contact between NO and NC. Del deletes the selected block or contact, Ctrl+Z / Ctrl+Y undo / redo.</div>';
   }
 
   // ---------- drawing ----------
@@ -1349,6 +1347,15 @@ namespace GrafcetStudioTemplateBlocksUi {
         event.preventDefault();
         const host = root ? root.querySelector<HTMLElement>(`.tb-block[data-addr="${picked.block}"]`) : null;
         if (host) rungAct('del', host);
+      }
+      else if (event.key === '/' && !ctrl && picked) {
+        // NO <-> NC from the keyboard only: a click on a contact picks it and never changes it
+        event.preventDefault();
+        const block = T().blockAt(model, T().parseAddr(picked.block));
+        const elem = block && block.kind === 'rung' && picked.el.startsWith('e:') ? L().elemAt(block.rung, elPath(picked.el)) : null;
+        const host = root ? root.querySelector<HTMLElement>(`.tb-block[data-addr="${picked.block}"]`) : null;
+        if (elem && elem.kind === 'tag' && host) rungAct('nc', host);
+        else status('"/" switches a contact between normally open and normally closed');
       }
       else if (event.key === 'Delete' && selected) { event.preventDefault(); apply(T().removeAt(model, T().parseAddr(selected)), ''); }
       else if (event.key === 'Escape' && picked) { event.preventDefault(); event.stopPropagation(); select(selected); }

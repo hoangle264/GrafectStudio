@@ -78,7 +78,7 @@ Dấu nối luôn đặt **trước** mỗi phần tử. Nhờ C# (b), cách nà
 Parser của dòng Rung chỉ đọc đúng dạng do printer sinh ra.
 
 ### Thao tác
-- Bấm vào ký hiệu tiếp điểm: đổi NO/NC.
+- Đổi NO/NC: chọn tiếp điểm rồi nhấn phím `/`, hoặc ô Contact trong Properties. Bấm vào tiếp điểm chỉ chọn nó, không bao giờ đổi logic (2026-12-17: bấm nhầm là đổi NO/NC mà không thấy, nguy hiểm).
 - Menu của tiếp điểm: sườn lên/xuống, thêm điều kiện (guard), xoá.
 - Nút: thêm tiếp điểm nối tiếp, thêm nhánh song song, thêm lặp AND, thêm nhánh lặp OR, thêm cuộn. Nhánh rỗng tự gộp lại.
 - Nút **nhân bản rung**: cần khi hai nhánh Nếu / Nếu không có rung gần giống nhau.
@@ -200,6 +200,7 @@ Phác thảo cylinder ở dạng chuẩn:
 | Giao diện bước 3 | **Đã làm** (2026-12-17, f6a087d): sửa qua panel Properties bên phải (`#template-props`; khi tab Template mở, `#props-area.is-template` chỉ hiện panel này). Chọn tiếp điểm: Kind, Address (hoặc Left / Compare / Right, Field), Contact NO/NC, Edge, Only if (trống = luôn có; tiếp điểm đầu hàng không có); vòng lặp: Each item of, Only items with (trống = mọi phần tử); lệnh ra: Instruction, Address (MOV: Source, Destination); rung (bấm chỗ trống trong ladder): cả dòng `->` để sửa; khối IF (Join, từng test, + Test, + / bỏ ELSE), FOR EACH, ghi chú, note, Write field. Nút + AND / + OR / + AND each / + OR each / + Output / Duplicate / Delete. Mọi sửa đi qua cùng đường với sửa tại chỗ, nên giá trị không đọc lại được thì bị từ chối như cũ. Ô gõ có gợi ý trường theo phạm vi; Enter (Ctrl+Enter với ô nhiều dòng) áp dụng, Escape trả lại. Bỏ thanh công cụ dưới rung; nhấp đúp sửa tại chỗ và kéo thả vẫn giữ. Chọn trong Blocks mà panel phải đang thu thì tự mở. Kèm sửa: file CRLF mở ra không còn báo Edited, lưu giữ nguyên CRLF | — |
 | Hộp FB | **Đã làm** (2026-12-17, 2b9f0ff): xem mục "Hộp Function Block". Còn phải thử trên KV STUDIO: một khối điều kiện `LD…` có áp cho nhiều dòng trong hộp không | — |
 | So sánh lấy từ trường | **Đã làm, chưa commit** (2026-12-17): CMP lấy phép so sánh từ dữ liệu, dạng chuẩn `CMP(a, b, {{{compare}}})` (ba ngoặc để `<` `>` không bị escape; chỉ một tên trường, không khoảng trắng). C# nhận `CMP(DM50, #3, >=)` sau Handlebars và tự chọn LD / AND / OR theo vị trí như CMP thường. Properties: Compare có "From a field…" và ô "Compare field"; ladder hiện `CMP [compare]`. `{{{field}}}` ở chỗ khác trong rung bị từ chối. Dùng cho cột Compare của các dòng Alarm (`ErrorAlarmBuilder`, giá trị = < > <= >=) | — |
+| Đổi NO/NC bằng phím | **Đã làm, chưa commit** (2026-12-17): bỏ thao tác bấm ký hiệu để đổi NO/NC (người dùng thấy nguy hiểm); thay bằng phím `/` khi đang chọn tiếp điểm. Phím `/` khi đang gõ trong ô thì không có tác dụng; chọn lệnh ra mà nhấn `/` thì trạng thái nhắc cách dùng | — |
 | P4 | Khi cần: else-if, partial, copy/dán khối, xem ladder của output đã render | — |
 
 ## Test
