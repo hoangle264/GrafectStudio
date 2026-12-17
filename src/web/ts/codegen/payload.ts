@@ -537,7 +537,8 @@ namespace GrafcetStudioCodegenPayload {
     unit: UnitInfo | null | undefined,
     flowsWithVariables: FlowBuildResult[]
   ): CodegenPayload {
-    assertValidIoMappingNames(context, platform);
+    const ioMapping = getGeneratedIoMapping(context);
+    assertValidIoMappingNames(ioMapping, platform);
     const allVars: DeviceVariable[] = [];
     const seenVars = new Set<string>();
     const addVar = (variable: DeviceVariable): void => {
@@ -604,9 +605,16 @@ namespace GrafcetStudioCodegenPayload {
       flows,
       variables: allVars,
       deviceTypes: getCSharpDeviceTypes(context),
-      ioMapping: JSON.parse(JSON.stringify((context.project && context.project.ioMapping) || { physicalIOs: [], entries: [] })),
+      ioMapping,
       unitConfig: JSON.parse(JSON.stringify((context.project && context.project.unitConfig) || {}))
     };
+  }
+
+  /** Copy of the IO mapping to generate: a row shown as unmatched is never wired, whatever variable it holds. */
+  function getGeneratedIoMapping(context: PayloadContext): GrafcetStudioProject.IOMapping {
+    const io: GrafcetStudioProject.IOMapping = JSON.parse(JSON.stringify((context.project && context.project.ioMapping) || { physicalIOs: [], entries: [] }));
+    (io.entries || []).forEach(entry => { if (entry && entry.status === 'unmatched') entry.appVariable = ''; });
+    return io;
   }
 
   // Keyence IOMapping.mnm writes each mapped row as "name -> OUT address" (or the reverse) and parses
@@ -618,10 +626,8 @@ namespace GrafcetStudioCodegenPayload {
     return parts.length > 0 && parts.every(part => isValidTagName(part.replace(/\^[PF]$/i, '')));
   }
 
-  function assertValidIoMappingNames(context: PayloadContext, platform: string): void {
+  function assertValidIoMappingNames(io: GrafcetStudioProject.IOMapping, platform: string): void {
     if (String(platform || '').toLowerCase() !== 'keyence') return;
-    const io = context.project && context.project.ioMapping;
-    if (!io) return;
     const byId = new Map((io.physicalIOs || []).map(p => [p.id, p] as [string, GrafcetStudioProject.PhysicalIO]));
     const problems: string[] = [];
     (io.entries || []).forEach(entry => {

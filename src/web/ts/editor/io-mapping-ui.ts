@@ -36,87 +36,291 @@ function ioResolveVariableAddressTarget(appVariable: string): IuiAddressTarget |
   };
 }
 
+function ioCurrentFilter(): string {
+  return (document.getElementById('iomap-filter') as HTMLSelectElement | null)?.value || 'All';
+}
+
 function ioSetEntryMapped(physicalIOId: string, appVariable: string): void {
-  const entry = ioGetApi().ioSetEntryMapped(ioGetContext(), physicalIOId, appVariable);
-  if (!entry) return;
-  saveProject();
-  renderIOMappingTable((document.getElementById('iomap-filter') as HTMLSelectElement | null)?.value || 'All');
+  if (!ioGetApi().ioSetEntryMapped(ioGetContext(), physicalIOId, appVariable)) return;
+  ioAfterEntryChange(physicalIOId);
 }
+
 function ioUnmapEntry(physicalIOId: string): void {
-  const entry = ioGetApi().ioUnmapEntry(ioGetContext(), physicalIOId);
-  if (!entry) return;
-  saveProject();
-  renderIOMappingTable((document.getElementById('iomap-filter') as HTMLSelectElement | null)?.value || 'All');
+  if (!ioGetApi().ioUnmapEntry(ioGetContext(), physicalIOId)) return;
+  ioAfterEntryChange(physicalIOId);
 }
-function ioConfirmManual(physicalIOId: string): void {
-  const sel = document.getElementById('iomap-sel-' + physicalIOId) as HTMLSelectElement | null;
-  if (!sel) return;
-  ioSetEntryMapped(physicalIOId, sel.value || '');
+
+/** Saves after a pause and redraws the one changed row: both lagged on large projects when done in full per click. */
+function ioAfterEntryChange(physicalIOId: string): void {
+  gvtScheduleSave();
+  const row = ioFindRow(physicalIOId);
+  const physical = project.ioMapping.physicalIOs.find(function (p) { return p.id === physicalIOId; });
+  const entry = project.ioMapping.entries.find(function (e) { return e.physicalIOId === physicalIOId; });
+  if (!row || !physical || !entry) {
+    renderIOMappingTable(ioCurrentFilter());
+    return;
+  }
+  if (!ioRowVisible(physical, entry, ioCurrentFilter())) {
+    const tbody = row.parentElement!;
+    row.remove();
+    if (!tbody.children.length) tbody.innerHTML = IO_EMPTY_ROW_HTML;
+    return;
+  }
+  row.outerHTML = ioRowHtml(physical, entry, ioGetLookup().resolveAddress);
+}
+
+const IO_EMPTY_ROW_HTML = '<tr><td colspan="8" class="vt-empty">No IO mapping rows</td></tr>';
+
+function ioFindRow(physicalIOId: string): HTMLTableRowElement | null {
+  const rows = (document.getElementById('iomap-tbody') as HTMLTableSectionElement | null)?.rows;
+  return Array.from(rows || []).find(function (row) { return row.dataset.io === physicalIOId; }) || null;
+}
+
+function ioRowVisible(p: IuiPhysicalIO, e: IuiIOMappingEntry, filter: string): boolean {
+  if (filter === 'Input' || filter === 'Output') return p.direction === filter;
+  if (filter === 'Unmatched') return e.status === 'unmatched';
+  return true;
+}
+
+type IuiResolveAddress = (appVariable: string) => GrafcetStudioIOMapping.AddressTarget | null;
+
+function ioRowHtml(p: IuiPhysicalIO, e: IuiIOMappingEntry, resolveAddress: IuiResolveAddress): string {
+  const unmatched = e.status === 'unmatched';
+  let variableCell: string;
+  if (unmatched) {
+    variableCell = '<input class="iomap-input" type="text" role="combobox" aria-expanded="false" aria-autocomplete="list" autocomplete="off" spellcheck="false" placeholder="Type to find a variable" aria-label="Variable for ' + esc2(p.deviceTag || p.id) + '">';
+  } else {
+    const mappedAddress = (e.appVariable && resolveAddress(e.appVariable)?.get()) || '';
+    variableCell = '<span class="iomap-var">' + esc2(e.appVariable || '') + '</span><span class="iomap-address">' + esc2(mappedAddress || p.plcAddress || '') + '</span>';
+  }
+  return '<tr data-io="' + esc2(p.id) + '"><td>' + esc2(p.deviceTag || '') + '</td><td class="vt-cell addr">' + esc2(p.plcAddress || '') + '</td><td>' + esc2(p.direction || '') + '</td><td>' + esc2(p.description || '') + '</td><td>' + variableCell
+    + '</td><td><span class="iomap-status ' + (unmatched ? 'iomap-status-unmapped' : 'iomap-status-mapped') + '">' + esc2(e.status || 'unmatched') + '</span></td><td>' + esc2(String(e.matchScore ?? 0))
+    + '</td><td class="iomap-actions">' + (unmatched ? '' : '<button class="panel-head-btn" data-io-unmap>Unmap</button>') + '</td></tr>';
 }
 
 function renderIOMappingTable(filter?: string): void {
   if (typeof ensureProjectIOMapping === 'function') ensureProjectIOMapping();
   const tbody = document.getElementById('iomap-tbody');
   if (!tbody) return;
+  ioCloseSuggestions();
+  ioLookup = null;
   const io = project.ioMapping || { physicalIOs: [], entries: [] };
   const byId: Record<string, IuiIOMappingEntry> = Object.create(null);
   (io.entries || []).forEach(function (e) { byId[e.physicalIOId] = e; });
-  const eff = filter || 'All';
-  const rows = io.physicalIOs.filter(function (p) {
-    const e = byId[p.id] || { status: 'unmatched' };
-    if (eff === 'Input') return p.direction === 'Input';
-    if (eff === 'Output') return p.direction === 'Output';
-    if (eff === 'Unmatched') return e.status === 'unmatched';
-    return true;
+  const eff = filter || ioCurrentFilter();
+  const resolveAddress = ioGetLookup().resolveAddress;
+  const html: string[] = [];
+  io.physicalIOs.forEach(function (p) {
+    const e: IuiIOMappingEntry = byId[p.id] || { physicalIOId: p.id, appVariable: '', status: 'unmatched', matchScore: 0 };
+    if (ioRowVisible(p, e, eff)) html.push(ioRowHtml(p, e, resolveAddress));
   });
-  if (!rows.length) {
-    tbody.innerHTML = '<tr><td colspan="8" class="vt-empty">No IO mapping rows</td></tr>';
+  tbody.innerHTML = html.length ? html.join('') : IO_EMPTY_ROW_HTML;
+  ioBindTableEvents(tbody);
+}
+
+// ── Variable suggestions ─────────────────────────────────────────────────────
+// One list shared by every row, filled with the best matches only, so the DOM stays small
+// however many variables the project has.
+
+const IO_SUGGEST_LIMIT = 50;
+
+interface IuiLookup {
+  resolveAddress: IuiResolveAddress;
+  /** Searchable variables; built the first time a row asks for suggestions. */
+  index: GrafcetStudioIOMapping.SearchIndex | null;
+}
+
+/** Variables indexed for the rendered table; dropped by the next renderIOMappingTable. */
+let ioLookup: IuiLookup | null = null;
+
+function ioGetLookup(): IuiLookup {
+  if (!ioLookup) ioLookup = { resolveAddress: ioGetApi().ioCreateAddressResolver(ioGetContext()), index: null };
+  return ioLookup;
+}
+
+interface IuiSuggestions {
+  input: HTMLInputElement;
+  physical: IuiPhysicalIO;
+  /** Variable -> physical IO it is already mapped to. */
+  used: Map<string, string>;
+  items: GrafcetStudioIOMapping.CandidateVariable[];
+  /** Highlighted row; -1 while nothing was typed, so Enter cannot map a variable by accident. */
+  active: number;
+}
+
+let ioSuggest: IuiSuggestions | null = null;
+
+function ioSuggestBox(): HTMLElement {
+  let box = document.getElementById('iomap-suggest');
+  if (!box) {
+    box = document.createElement('div');
+    box.id = 'iomap-suggest';
+    box.className = 'iomap-suggest is-hidden';
+    box.setAttribute('role', 'listbox');
+    // Keep the focus in the input, so a click is not first seen as leaving it.
+    box.addEventListener('mousedown', function (ev) { ev.preventDefault(); });
+    box.addEventListener('click', function (ev) {
+      const option = (ev.target as HTMLElement).closest('[data-index]') as HTMLElement | null;
+      if (option) ioPickSuggestion(Number(option.dataset.index), false);
+    });
+    document.body.appendChild(box);
+  }
+  return box;
+}
+
+function ioOpenSuggestions(input: HTMLInputElement): void {
+  const id = (input.closest('tr') as HTMLTableRowElement | null)?.dataset.io;
+  const physical = project.ioMapping.physicalIOs.find(function (p) { return p.id === id; });
+  if (!physical) return;
+  const tags = new Map(project.ioMapping.physicalIOs.map(function (p) { return [p.id, p.deviceTag || p.plcAddress || p.id] as [string, string]; }));
+  const used = new Map<string, string>();
+  project.ioMapping.entries.forEach(function (e) {
+    if (e.appVariable && e.status !== 'unmatched') used.set(e.appVariable, tags.get(e.physicalIOId) || e.physicalIOId);
+  });
+  ioSuggest = { input, physical, used, items: [], active: -1 };
+  ioUpdateSuggestions();
+}
+
+function ioUpdateSuggestions(): void {
+  const open = ioSuggest;
+  if (!open) return;
+  const api = ioGetApi();
+  const lookup = ioGetLookup();
+  if (!lookup.index) lookup.index = api.ioBuildSearchIndex(api.ioCollectCandidateVariables(ioGetContext()));
+  const query = open.input.value.trim();
+  const result = api.ioSearchCandidates(lookup.index, {
+    direction: open.physical.direction || '',
+    query,
+    deviceTag: open.physical.deviceTag || '',
+    description: open.physical.description,
+    used: open.used,
+    limit: IO_SUGGEST_LIMIT
+  });
+  open.items = result.items;
+  open.active = query && result.items.length ? 0 : -1;
+  const html = result.items.map(function (item, index) {
+    const address = lookup.resolveAddress(item.appVariable)?.get() || '';
+    const usedBy = open.used.get(item.appVariable);
+    return '<div class="iomap-option' + (index === open.active ? ' active' : '') + '" id="iomap-option-' + index + '" role="option" aria-selected="' + (index === open.active) + '" data-index="' + index + '">'
+      + '<span class="iomap-option-name">' + esc2(item.appVariable) + '</span>'
+      + (address ? '<span class="iomap-option-addr">' + esc2(address) + '</span>' : '')
+      + (usedBy ? '<span class="iomap-option-used">mapped to ' + esc2(usedBy) + '</span>' : '')
+      + (item.comment ? '<span class="iomap-option-comment">' + esc2(item.comment) + '</span>' : '')
+      + '</div>';
+  });
+  if (!result.total) html.push('<div class="iomap-suggest-note">No ' + esc2((open.physical.direction || '').toLowerCase()) + ' variable matches</div>');
+  else if (result.total > result.items.length) html.push('<div class="iomap-suggest-note">' + (result.total - result.items.length) + ' more, type to narrow the list</div>');
+  const box = ioSuggestBox();
+  box.innerHTML = html.join('');
+  box.classList.remove('is-hidden');
+  box.scrollTop = 0;
+  open.input.setAttribute('aria-expanded', 'true');
+  open.input.setAttribute('aria-controls', box.id);
+  ioMarkActive();
+  ioPlaceSuggestions();
+}
+
+function ioMarkActive(): void {
+  if (!ioSuggest) return;
+  const box = ioSuggestBox();
+  box.querySelectorAll('.iomap-option.active').forEach(function (el) { el.classList.remove('active'); el.setAttribute('aria-selected', 'false'); });
+  const el = ioSuggest.active >= 0 ? document.getElementById('iomap-option-' + ioSuggest.active) : null;
+  if (!el) {
+    ioSuggest.input.removeAttribute('aria-activedescendant');
     return;
   }
-  // Collect variables and index them once per render; per-row scans made large projects take seconds.
-  const api = ioGetApi();
-  const context = ioGetContext();
-  const candidates = api.ioCollectCandidateVariables(context);
-  const resolveAddress = api.ioCreateAddressResolver(context);
-  ioOptionsHtmlByDirection = Object.create(null);
-  const html: string[] = [];
-  rows.forEach(function (p) {
-    const e: IuiIOMappingEntry = byId[p.id] || { physicalIOId: p.id, appVariable: '', status: 'unmatched', matchScore: 0 };
-    const direction = p.direction || '';
-    let manualCell: string;
-    if (e.status === 'unmatched') {
-      if (!(direction in ioOptionsHtmlByDirection)) {
-        ioOptionsHtmlByDirection[direction] = api.ioFilterCandidateOptions(candidates, direction)
-          .map(function (o) { return '<option value="' + esc2(o) + '">' + esc2(o) + '</option>'; }).join('');
-      }
-      // Options are filled on first focus/click (ioFillManualSelect): one full list per row made the DOM huge.
-      manualCell = '<select id="iomap-sel-' + p.id + '" class="dp-select iomap-select" data-dir="' + esc2(direction) + '"><option value=""></option></select>';
-    } else {
-      const mappedAddress = (e.appVariable && resolveAddress(e.appVariable)?.get()) || '';
-      manualCell = '<span class="iomap-var">' + esc2(e.appVariable || '') + '</span><span class="iomap-address">' + esc2(mappedAddress || p.plcAddress || '') + '</span>';
-    }
-    const statusClass = e.status === 'unmatched' ? 'iomap-status-unmapped' : 'iomap-status-mapped';
-    const action = e.status === 'unmatched'
-      ? '<button class="panel-head-btn btn-cyan" onclick="ioConfirmManual(\'' + p.id + '\')">Map</button>'
-      : '<button class="panel-head-btn" onclick="ioUnmapEntry(\'' + p.id + '\')">Unmap</button>';
-    html.push('<tr><td>' + esc2(p.deviceTag || '') + '</td><td class="vt-cell addr">' + esc2(p.plcAddress || '') + '</td><td>' + esc2(p.direction || '') + '</td><td>' + esc2(p.description || '') + '</td><td>' + manualCell + '</td><td><span class="iomap-status ' + statusClass + '">' + esc2(e.status || 'unmatched') + '</span></td><td>' + esc2(String(e.matchScore ?? 0)) + '</td><td class="iomap-actions">' + action + '</td></tr>');
-  });
-  tbody.innerHTML = html.join('');
-  if (!tbody.dataset.iomapLazy) {
-    tbody.dataset.iomapLazy = '1';
-    tbody.addEventListener('mousedown', ioFillManualSelect, true);
-    tbody.addEventListener('focusin', ioFillManualSelect);
+  el.classList.add('active');
+  el.setAttribute('aria-selected', 'true');
+  el.scrollIntoView({ block: 'nearest' });
+  ioSuggest.input.setAttribute('aria-activedescendant', el.id);
+}
+
+/** Puts the list under its input, or above it when there is more room there. */
+function ioPlaceSuggestions(): void {
+  if (!ioSuggest) return;
+  const input = ioSuggest.input;
+  const rect = input.getBoundingClientRect();
+  const view = input.closest('.panel-scroll')?.getBoundingClientRect();
+  if (!rect.width || (view && (rect.bottom < view.top || rect.top > view.bottom))) {
+    ioCloseSuggestions(); // scrolled away or the tab was hidden
+    return;
+  }
+  const box = ioSuggestBox();
+  const below = window.innerHeight - rect.bottom - 8;
+  const above = rect.top - 8;
+  const up = below < 220 && above > below;
+  const width = Math.min(Math.max(rect.width, 420), window.innerWidth - 16);
+  box.style.width = width + 'px';
+  box.style.left = Math.max(8, Math.min(rect.left, window.innerWidth - width - 8)) + 'px';
+  box.style.maxHeight = Math.min(320, up ? above : below) + 'px';
+  box.style.top = up ? '' : (rect.bottom + 2) + 'px';
+  box.style.bottom = up ? (window.innerHeight - rect.top + 2) + 'px' : '';
+}
+
+function ioCloseSuggestions(): void {
+  if (!ioSuggest) return;
+  ioSuggest.input.setAttribute('aria-expanded', 'false');
+  ioSuggest.input.removeAttribute('aria-activedescendant');
+  ioSuggest = null;
+  ioSuggestBox().classList.add('is-hidden');
+}
+
+/** Maps the row to a suggestion; with the keyboard, goes on to the next row without a variable. */
+function ioPickSuggestion(index: number, goToNext: boolean): void {
+  const open = ioSuggest;
+  const item = open && open.items[index];
+  if (!open || !item) return;
+  let next = (open.input.closest('tr') as HTMLTableRowElement).nextElementSibling as HTMLElement | null;
+  while (next && !next.querySelector('.iomap-input')) next = next.nextElementSibling as HTMLElement | null;
+  ioCloseSuggestions();
+  ioSetEntryMapped(open.physical.id, item.appVariable);
+  if (goToNext && next) (next.querySelector('.iomap-input') as HTMLInputElement).focus();
+}
+
+function ioOnInputKeydown(ev: KeyboardEvent): void {
+  const input = ev.target as HTMLElement;
+  if (!input.classList.contains('iomap-input') || ev.isComposing) return;
+  if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') {
+    ev.preventDefault();
+    if (!ioSuggest) { ioOpenSuggestions(input as HTMLInputElement); return; }
+    const last = ioSuggest.items.length - 1;
+    ioSuggest.active = ev.key === 'ArrowDown' ? Math.min(last, ioSuggest.active + 1) : Math.max(Math.min(0, last), ioSuggest.active - 1);
+    ioMarkActive();
+  } else if (ev.key === 'Enter') {
+    ev.preventDefault();
+    if (ioSuggest) ioPickSuggestion(ioSuggest.active, true);
+    else ioOpenSuggestions(input as HTMLInputElement);
+  } else if (ev.key === 'Escape' && ioSuggest) {
+    ev.preventDefault();
+    ev.stopPropagation();
+    ioCloseSuggestions();
   }
 }
 
-// Candidate <option> HTML per direction, from the last renderIOMappingTable.
-let ioOptionsHtmlByDirection: Record<string, string> = Object.create(null);
-
-function ioFillManualSelect(ev: Event): void {
-  const sel = ev.target as HTMLSelectElement | null;
-  if (!sel || sel.tagName !== 'SELECT' || !sel.classList.contains('iomap-select') || sel.dataset.filled) return;
-  sel.dataset.filled = '1';
-  sel.insertAdjacentHTML('beforeend', ioOptionsHtmlByDirection[sel.dataset.dir || ''] || '');
+function ioBindTableEvents(tbody: HTMLElement): void {
+  if (tbody.dataset.iomapBound) return;
+  tbody.dataset.iomapBound = '1';
+  const isInput = function (target: EventTarget | null): target is HTMLInputElement {
+    return target instanceof HTMLInputElement && target.classList.contains('iomap-input');
+  };
+  tbody.addEventListener('focusin', function (ev) { if (isInput(ev.target)) ioOpenSuggestions(ev.target); });
+  tbody.addEventListener('focusout', function (ev) { if (isInput(ev.target)) ioCloseSuggestions(); });
+  tbody.addEventListener('input', function (ev) {
+    if (!isInput(ev.target)) return;
+    if (ioSuggest) ioUpdateSuggestions();
+    else ioOpenSuggestions(ev.target);
+  });
+  tbody.addEventListener('keydown', ioOnInputKeydown);
+  tbody.addEventListener('click', function (ev) {
+    const target = ev.target as HTMLElement;
+    // Click on an input that kept the focus after Escape: open the list again.
+    if (isInput(target) && !ioSuggest) ioOpenSuggestions(target);
+    if (!target.closest('[data-io-unmap]')) return;
+    const id = (target.closest('tr') as HTMLTableRowElement).dataset.io;
+    if (id) ioUnmapEntry(id);
+  });
+  tbody.closest('.panel-scroll')?.addEventListener('scroll', ioPlaceSuggestions, { passive: true });
+  window.addEventListener('resize', ioPlaceSuggestions);
 }
 
 async function clearIOMappingImport(): Promise<void> {
@@ -132,7 +336,7 @@ async function clearIOMappingImport(): Promise<void> {
     project.ioMapping.physicalIOs = [];
     project.ioMapping.entries = [];
     saveProject();
-    renderIOMappingTable((document.getElementById('iomap-filter') as HTMLSelectElement | null)?.value || 'All');
+    renderIOMappingTable(ioCurrentFilter());
   });
 }
 

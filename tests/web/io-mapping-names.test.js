@@ -47,4 +47,12 @@ run('space in variable -> error naming the row', () => build([['Lamp', 'R2611', 
   /^ERR IO Mapping has names the Keyence generator cannot use .*Lamp \(R2611\): variable "bPower OnLamp"/);
 run('every bad row listed', () => build([['Lamp', 'R2611', 'bPower OnLamp'], ['Cyl', 'R 500', 'Cyl1.CoilA']]),
   /variable "bPower OnLamp"; Cyl \(R 500\): PLC address "R 500"\.$/);
+const mapped = (status) => {
+  const context = project([['Door', 'R5', 'bStart']]);
+  context.project.ioMapping.entries[0].status = status;
+  const entry = P.buildCSharpUnitPayload(context, 'Keyence', 'u1').ioMapping.entries[0];
+  return entry.appVariable + '|' + context.project.ioMapping.entries[0].appVariable;
+};
+run('unmatched row: its leftover variable is not generated, project untouched', () => mapped('unmatched'), 'OK |bStart');
+run('matched and mapped rows are generated', () => mapped('matched') + ' ' + mapped('mapped'), 'OK bStart|bStart bStart|bStart');
 run('Siemens not checked', () => build([['Lamp', 'R2611', 'bPower OnLamp']], 'Siemens'), 'OK 1');
