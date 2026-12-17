@@ -12,24 +12,41 @@
 const VARS_TAB_ID = '__vars__';
 const IO_MAPPING_TAB_ID = '__io_mapping__';
 const STRUCT_TAB_PREFIX = '__struct__:';
+/** Template Editor (Tools > Template Editor): one tab, its file picker switches the file. Not restored on reload. */
+const TEMPLATE_TAB_ID = '__template__';
 
 function showMainView(view) {
   const panels = {
     vars: document.getElementById('gvt-main-panel'),
     struct: document.getElementById('struct-main-panel'),
     iomap: document.getElementById('iomap-main-panel'),
+    template: document.getElementById('template-main-panel'),
     canvas: document.getElementById('canvas-wrap'),
     vartable: document.getElementById('vartable-panel')
   };
   if(panels.vars) panels.vars.style.display = view === 'vars' ? 'flex' : 'none';
   if(panels.struct) panels.struct.style.display = view === 'struct' ? 'flex' : 'none';
   if(panels.iomap) panels.iomap.style.display = view === 'iomap' ? 'flex' : 'none';
+  if(panels.template) panels.template.style.display = view === 'template' ? 'flex' : 'none';
   if(panels.canvas) panels.canvas.style.display = view === 'canvas' ? '' : 'none';
   if(panels.vartable) panels.vartable.style.display = view === 'canvas' ? '' : 'none';
+  // Properties show the Template Editor's selection while its tab is open
+  document.getElementById('props-area')?.classList.toggle('is-template', view === 'template');
 }
 
 function isVirtualTab(id) {
-  return id === VARS_TAB_ID || id === IO_MAPPING_TAB_ID || String(id).startsWith(STRUCT_TAB_PREFIX);
+  return id === VARS_TAB_ID || id === IO_MAPPING_TAB_ID || id === TEMPLATE_TAB_ID || String(id).startsWith(STRUCT_TAB_PREFIX);
+}
+
+/** Shows the Template Editor tab; the editor itself (codegen/template-editor) fills #template-main-panel. */
+function openTemplateTab() {
+  flushActiveDiagramIfNeeded();
+  if(!openTabs.find(t=>t.id===TEMPLATE_TAB_ID)) openTabs.push({id:TEMPLATE_TAB_ID});
+  activeDiagramId = TEMPLATE_TAB_ID;
+  showMainView('template');
+  selIds.clear();
+  renderTabs();
+  renderTree();
 }
 
 function flushActiveDiagramIfNeeded() {
@@ -143,6 +160,12 @@ function openTab(id) {
   if(id === VARS_TAB_ID) { openVarsTab(); return; }
   if(id === IO_MAPPING_TAB_ID) { openIOMappingTab(); return; }
   if(String(id).startsWith(STRUCT_TAB_PREFIX)) { openStructTab(String(id).slice(STRUCT_TAB_PREFIX.length)); return; }
+  if(id === TEMPLATE_TAB_ID) {
+    openTemplateTab();
+    // fields read again only if the project changed while away (template-editor)
+    if(typeof templateEditorTabShown === 'function') templateEditorTabShown();
+    return;
+  }
   _showCanvas();
   // Flush current state if active
   if (activeDiagramId) flushState();
@@ -179,7 +202,9 @@ function openTab(id) {
 
 function closeTab(id, e) {
   if (e) e.stopPropagation();
-  if (activeDiagramId === id && id !== VARS_TAB_ID && id !== IO_MAPPING_TAB_ID && !String(id).startsWith(STRUCT_TAB_PREFIX)) flushState();
+  // Unsaved template edits: the editor asks first and may keep the tab open.
+  if (id === TEMPLATE_TAB_ID && typeof templateEditorCanClose === 'function' && !templateEditorCanClose()) return;
+  if (activeDiagramId === id && !isVirtualTab(id)) flushState();
   openTabs = openTabs.filter(t=>t.id!==id);
   if (activeDiagramId === id) {
     if (openTabs.length > 0) openTab(openTabs[openTabs.length-1].id);

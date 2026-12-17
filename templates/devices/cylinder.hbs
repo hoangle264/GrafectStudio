@@ -1,26 +1,20 @@
+{{!--
+  Cylinder output (Keyence mnemonic), in block form: open it with Template Editor > Blocks.
+  EXECUTE set (templates): commands follow the steps' Execute bits. The Done set (templates-done) uses DoneCondition.
+  One rung per command: the OR of
+    - each FlowGroup (bit-mode flow): (StepCondition) & !Skip, the Skip contact only when the flow has one
+    - each CASE (numeric-step) flow command: CMP(StepVar, #StepValue, =)
+  then SET the output and RES the opposite command.
+--}}
 ;{{DeviceLabel}}
-{{#each Commands~}}
-;{{CommandId}}
-{{#each FlowCommands~}}
-{{#if IsNumericStep}}
-{{#if IsFirst}}
-LD=  {{StepVar}} #{{StepValue}}
+{{#each Commands}}
+{{#if FlowCommands}}
+{{#if (eq CommandId "Cmd.CtrlWork")}}
+;{{CommandId}} - work
+({{#each FlowGroups}} | ({{StepCondition}}){{#if flowVariable.signalAddresses.Skip}} & !{{flowVariable.signalAddresses.Skip}}{{/if}}{{/each}}{{#each FlowCommands}}{{#if IsNumericStep}} | CMP({{StepVar}}, #{{StepValue}}, =){{/if}}{{/each}}) -> SET {{PhysicalOutputRef}}, RES {{../SignalAddresses.Cmd.CtrlHome}}
 {{else}}
-OR=  {{StepVar}} #{{StepValue}}
+;{{CommandId}} - home
+({{#each FlowGroups}} | ({{StepCondition}}){{#if flowVariable.signalAddresses.Skip}} & !{{flowVariable.signalAddresses.Skip}}{{/if}}{{/each}}{{#each FlowCommands}}{{#if IsNumericStep}} | CMP({{StepVar}}, #{{StepValue}}, =){{/if}}{{/each}}) -> SET {{PhysicalOutputRef}}, RES {{../SignalAddresses.Cmd.CtrlWork}}
 {{/if}}
-{{else}}
-{{#if IsFirst}}
-LD   {{SourceDoneBit}}
-{{else}}
-AND   {{SourceDoneBit}}
-{{/if}}
-{{/if}}
-{{/each}}
-{{#if (eq CommandId "Cmd.CtrlWork")~}}
-SET  {{PhysicalOutputRef}}    ;work
-RES  {{../SignalAddresses.Cmd.CtrlHome}}
-{{else~}}
-SET  {{PhysicalOutputRef}}    ;home
-RES  {{../SignalAddresses.Cmd.CtrlWork}}
 {{/if}}
 {{/each}}

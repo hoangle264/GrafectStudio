@@ -946,7 +946,6 @@ textarea.prop-input{resize:vertical;min-height:70px;height:auto;padding:6px 8px;
 
 
 /* Template Editor */
-.template-editor-modal{min-height:620px;}
 .template-editor-toolbar{display:grid;grid-template-columns:minmax(220px,360px) 1fr minmax(220px,360px);gap:12px;padding:12px 18px;border-bottom:1px solid var(--border);background:var(--s1);align-items:end;}
 .template-editor-pickers{display:flex;gap:6px;}.template-editor-pickers #template-editor-platform{flex:0 0 auto;width:auto;max-width:42%;}.template-editor-pickers #template-editor-select{flex:1;min-width:0;}
 .template-editor-field{min-width:0;}

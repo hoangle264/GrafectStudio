@@ -35,6 +35,14 @@ public static class LogicExpressionUtilities
             Nodes = nodes.ToList()
         };
 
+    public const string FalseType = "FALSE";
+
+    /// <summary>An empty group "()": a loop that rendered no item. It is never true (see LogicExpressionParserOptions.AllowLeadingOperator).</summary>
+    public static LogicExpression CreateFalse() => new() { Type = FalseType };
+
+    public static bool IsFalse(LogicExpression? expression)
+        => expression is not null && string.Equals(expression.Type, FalseType, StringComparison.OrdinalIgnoreCase);
+
     public static LogicExpression CreateNot(LogicExpression node)
         => new()
         {

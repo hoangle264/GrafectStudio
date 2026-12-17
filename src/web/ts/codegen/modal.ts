@@ -132,7 +132,7 @@ function showGenerateCodeModal(): void {
       <div class="cg-foot" data-step="3">
         <button class="btn" onclick="cgGoStep(2)">Back</button>
         <span id="cg-stat" class="cg-stat"></span>
-        <button class="btn" onclick="openTemplateEditor()">Template Editor</button>
+        <button class="btn" onclick="closeModal('modal-codegen'); openTemplateEditor()" title="Open the Template Editor tab">Template Editor</button>
         <button class="btn" id="cg-mark-loaded" onclick="cgMarkLoaded()" title="Lưu các file đang tích làm mốc: lần sau chỉ hiện các rung thay đổi so với bản này">Đánh dấu đã nạp</button>
         <button class="btn" id="cg-copy-all" onclick="cgCopyAllFiles()">Copy all</button>
         <button class="btn a" id="cg-download-zip" onclick="cgDownloadAllFiles()">Download ZIP</button>
@@ -654,9 +654,13 @@ function cgSetTemplateRoot(path: string): void {
 }
 
 function cgGetCodegenAssets(): { deviceLibraryPath: string; templateRootPath: string; outputPath: string } {
-  const devPath = (document.getElementById('cg-device-library-path') as HTMLInputElement | null)?.value || 'config/Devices.json';
+  // Before Generate Code has opened its inputs do not exist yet (the Template Editor builds payloads
+  // too), so fall back to the paths the host saved, like cgGetTemplateRoot does.
+  const devInput = document.getElementById('cg-device-library-path') as HTMLInputElement | null;
+  const outInput = document.getElementById('cg-output-root-path') as HTMLInputElement | null;
+  const devPath = (devInput ? devInput.value : cgSavedPaths.deviceLibraryPath) || 'config/Devices.json';
   const tplRoot = cgGetTemplateRoot() || 'templates';
-  const outRoot = (document.getElementById('cg-output-root-path') as HTMLInputElement | null)?.value || '';
+  const outRoot = (outInput ? outInput.value : cgSavedPaths.outputPath) || '';
   return {
     deviceLibraryPath: devPath.trim(),
     templateRootPath: tplRoot.trim(),

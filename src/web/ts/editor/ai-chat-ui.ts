@@ -259,7 +259,7 @@ function aiChatAddMessage(role: 'user' | 'assistant', text: string, options?: Pa
 }
 
 function aiChatReloadActiveCanvasFromStorage(): boolean {
-  if (!activeDiagramId || activeDiagramId === VARS_TAB_ID || activeDiagramId === IO_MAPPING_TAB_ID || String(activeDiagramId).indexOf("__struct__:") === 0) return false;
+  if (!activeDiagramId || isVirtualTab(activeDiagramId)) return false;
   if (typeof loadDiagramData !== "function") return false;
   const data = loadDiagramData(activeDiagramId);
   if (!data) return false;

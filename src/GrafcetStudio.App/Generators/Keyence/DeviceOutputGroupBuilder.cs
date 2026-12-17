@@ -256,7 +256,6 @@ internal static class DeviceOutputGroupBuilder
             .Select((group, index) =>
             {
                 var first = group.First();
-                var bits = group.Select(command => command.SourceExecuteBit.Trim()).DistinctIgnoreCase().ToList();
                 return new DeviceCommandFlowGroup
                 {
                     Id = first.Id,
@@ -267,13 +266,30 @@ internal static class DeviceOutputGroupBuilder
                     modeFlagAddress = first.modeFlagAddress,
                     flowVariable = first.flowVariable,
                     Steps = group.ToList(),
-                    StepCondition = bits.Count == 1 ? bits[0] : $"({string.Join(" | ", bits)})",
+                    StepCondition = OrBits(group.Select(command => command.SourceExecuteBit)),
+                    DoneCondition = OrBits(group.Select(command => command.SourceDoneBit)),
                     Index = index,
                     IsFirst = index == 0,
                     IsLast = index == groups.Count - 1
                 };
             })
             .ToList();
+    }
+
+    /// <summary>"MR100", "(MR100 | MR102)", or empty: blank bits left out, repeats once.</summary>
+    private static string OrBits(IEnumerable<string?> bits)
+    {
+        var distinct = bits
+            .Where(bit => !string.IsNullOrWhiteSpace(bit))
+            .Select(bit => bit!.Trim())
+            .DistinctIgnoreCase()
+            .ToList();
+        return distinct.Count switch
+        {
+            0 => string.Empty,
+            1 => distinct[0],
+            _ => $"({string.Join(" | ", distinct)})"
+        };
     }
 
     private static string BuildInterlockExpression(string? interlockAddress, string? requiredState)

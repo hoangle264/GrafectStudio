@@ -24,7 +24,7 @@ interface DiagramHistory {
 const diagramHistories = new Map<string, DiagramHistory>();
 
 function historyIsCanvasDiagram(id: string | null): id is string {
-  return !!id && id !== VARS_TAB_ID && id !== IO_MAPPING_TAB_ID && !String(id).startsWith(STRUCT_TAB_PREFIX);
+  return !!id && !isVirtualTab(id);
 }
 
 function historySerialize(): string {

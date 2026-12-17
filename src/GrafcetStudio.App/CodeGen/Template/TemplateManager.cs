@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Collections.Generic;
 using System.Reflection;
 using HandlebarsDotNet;
@@ -80,8 +81,24 @@ public class TemplateManager
         _handlebars.RegisterHelper("eq", (context, arguments) =>
         {
             if (arguments.Length < 2) return false;
-            return Equals(arguments[0], arguments[1]);
+            return ValuesEqual(arguments[0], arguments[1]);
         });
+
+        // Condition helpers for {{#if (...)}}: truthy as in Handlebars (null, false, "", 0 and empty lists are false).
+        _handlebars.RegisterHelper("ne", (context, arguments) =>
+        {
+            if (arguments.Length < 2) return true;
+            return !ValuesEqual(arguments[0], arguments[1]);
+        });
+
+        _handlebars.RegisterHelper("not", (context, arguments)
+            => arguments.Length == 0 || HandlebarsUtils.IsFalsyOrEmpty(arguments[0]));
+
+        _handlebars.RegisterHelper("and", (context, arguments)
+            => arguments.Length > 0 && arguments.All(argument => !HandlebarsUtils.IsFalsyOrEmpty(argument)));
+
+        _handlebars.RegisterHelper("or", (context, arguments)
+            => arguments.Any(argument => !HandlebarsUtils.IsFalsyOrEmpty(argument)));
 
         _handlebars.RegisterHelper("padStart2", (writer, context, parameters) =>
         {
@@ -142,6 +159,30 @@ public class TemplateManager
         _registeredPartials.Add(name);
         _sources[name] = source;
     }
+
+    /// <summary>
+    /// eq/ne: two numbers compare by value, so a JSON number (long) equals the same number written in the template (int).
+    /// A number and a string stay different, as before ("5" is not 5).
+    /// </summary>
+    internal static bool ValuesEqual(object? left, object? right)
+    {
+        if (IsNumber(left) && IsNumber(right))
+        {
+            try
+            {
+                return Convert.ToDecimal(left, CultureInfo.InvariantCulture) == Convert.ToDecimal(right, CultureInfo.InvariantCulture);
+            }
+            catch (OverflowException)
+            {
+                return Convert.ToDouble(left, CultureInfo.InvariantCulture).Equals(Convert.ToDouble(right, CultureInfo.InvariantCulture));
+            }
+        }
+
+        return Equals(left, right);
+    }
+
+    private static bool IsNumber(object? value)
+        => value is sbyte or byte or short or ushort or int or uint or long or ulong or float or double or decimal;
 
     public void RegisterHelper(string name, HandlebarsHelper helper)
         => _handlebars.RegisterHelper(name, helper);

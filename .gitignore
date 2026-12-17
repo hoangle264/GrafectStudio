@@ -45,6 +45,7 @@ node_modules/
 
 #template
 templates/**
+templates-done/**
 !templates/siemens-lad/
 templates/siemens-lad/**
 !templates/siemens-lad/default.lad.json
@@ -115,6 +116,9 @@ src/web/js/ai/flow-relations-ops.js
 src/web/js/editor/device-library.js
 src/web/js/editor/device-library-ui.js
 src/web/js/editor/export-drawio.js
+src/web/js/codegen/ladder-expr.js
+src/web/js/codegen/template-blocks.js
+src/web/js/codegen/template-blocks-ui.js
 # Generated icons
 assets/icons/
 
