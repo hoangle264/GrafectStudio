@@ -93,6 +93,7 @@
 .tb-pal-if{border-left:3px solid var(--amber);}
 .tb-pal-each{border-left:3px solid var(--blue);}
 .tb-pal-rung{border-left:3px solid var(--green);}
+.tb-pal-fb{border-left:3px solid var(--amber);}
 .tb-pal-help{margin-top:auto;padding-top:8px;color:var(--text3);line-height:1.45;}
 .tb-vars{display:flex;flex-direction:column;gap:1px;font-family:var(--font-mono);}
 .tb-vars details > :not(summary){margin-left:12px;}
@@ -169,3 +170,11 @@ textarea.tb-edit{width:100%;resize:vertical;}
 .tb-props-inline{display:flex;gap:6px;padding:6px 10px;}
 .tb-props-acts{display:flex;flex-wrap:wrap;gap:6px;padding:8px 10px;}
 .tb-props-acts .btn,.tb-props-inline .btn{font-size:var(--fs-xs);padding:3px 9px;}
+
+/* FB box: a lone box in the output column, its first line shown, all lines in the tooltip */
+.tb-fb-box{fill:#141b2b;stroke:var(--amber);stroke-width:1.6;}
+.tb-fb-t{fill:var(--amber);font-family:var(--font-mono);font-size:9px;font-weight:700;}
+.tb-cell-fb .tb-fb-text{position:absolute;left:30px;right:16px;top:40px;display:block;font-family:var(--font-mono);font-size:11px;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:left;}
+.tb-cell-fb .tb-fb-more{position:absolute;right:16px;top:27px;font-size:9px;color:var(--text3);}
+.tb-dragging .tb-cell-fb{outline:1px dashed var(--cyan);}
+.tb-cell-fb.is-over{outline:2px solid var(--cyan);}

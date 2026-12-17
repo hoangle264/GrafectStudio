@@ -120,3 +120,21 @@ run('add, change and remove outputs', () => {
 run('the last output cannot be removed', () => edited('A -> OUT Y', { op: 'coil', index: 0, coil: null }), /^ERR a rung needs at least one output/);
 run('the last contact cannot be removed', () => edited('A -> OUT Y', { op: 'remove', path: [0] }), /^ERR a rung needs at least one contact/);
 run('operands: address, chip, mixed; not a helper', () => ['MR100', '{{a.b}}', '#{{v}}', 'T#2S', '{{#if x}}', 'A B'].map(L.isOperand).join(','), 'OK true,true,true,true,false,false');
+
+// ---- FB box: "cond -> FB", its lines as typed, END_FB ----
+const FB = '{{ExecAddress}} & !{{../Skip}} -> FB\nFBCALL {{input1}} ??? true {{input2}}\n  second  line\nEND_FB';
+run('FB box: round trip', () => L.printRung(rungOf(FB)) === FB ? 'same' : L.printRung(rungOf(FB)), 'OK same');
+run('FB box: lines kept as typed, no outputs', () => { const r = rungOf(FB); return r.fb.join('|') + ' coils=' + r.coils.length + ' contacts=' + r.series.length; },
+  'OK FBCALL {{input1}} ??? true {{input2}}|  second  line coils=0 contacts=2');
+run('FB box without a condition: called always', () => { const r = rungOf('-> FB\nFBCALL X\nEND_FB'); return r.series.length + ' ' + L.printRung(r).split('\n').join(' | '); },
+  'OK 0 -> FB | FBCALL X | END_FB');
+run('FB box: last contact can be deleted (the box is then called always)', () => L.printRung(L.editRung(rungOf('A -> FB\nFBCALL X\nEND_FB'), { op: 'remove', path: [0] })).split('\n')[0], 'OK -> FB');
+run('FB box: no other output can be added', () => L.editRung(rungOf('A -> FB\nFBCALL X\nEND_FB'), { op: 'coil', index: 0, coil: { instr: 'OUT', operands: ['Y'] }, insert: true }), /^ERR an FB box stands alone/);
+for (const [name, text, expect] of [
+  ['no END_FB', 'A -> FB\nFBCALL X', /ends with an END_FB/],
+  ['empty box', 'A -> FB\nEND_FB', /the FB box is empty/],
+  ['empty line inside', 'A -> FB\nFBCALL X\n\nEND_FB', /line 2 is empty/],
+  ['IF inside the box', 'A -> FB\nFBCALL {{#if x}}X{{/if}}\nEND_FB', /only a field is allowed/],
+  ['helper inside the box', 'A -> FB\nFBCALL {{eq a b}}\nEND_FB', /only a field is allowed/],
+  ['two lines without FB', 'A -> OUT Y\nB', /one line/]
+]) run('FB box refused: ' + name, () => refuse(text), new RegExp('^OK .*' + expect.source));

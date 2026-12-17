@@ -179,7 +179,15 @@ namespace GrafcetStudioTemplateBlocks {
       }
 
       if (line.includes('->')) {
-        const result = ladder().parseRung(line);
+        // an FB box: "cond -> FB", its lines as typed, END_FB
+        let text = line;
+        if (/->\s*FB$/.test(line)) {
+          const end = lines.indexOf(ladder().FB_END, i + 1);
+          if (end < 0) throw new BlockError(n, `the FB box is not closed with ${ladder().FB_END}`);
+          text = lines.slice(i, end + 1).join('\n');
+          i = end;
+        }
+        const result = ladder().parseRung(text);
         if (!result.ok) throw new BlockError(n, 'rung: ' + result.error);
         target().push({ kind: 'rung', rung: result.rung });
         continue;
@@ -218,7 +226,7 @@ namespace GrafcetStudioTemplateBlocks {
           printInto(block.body, out);
           out.push('{{/each}}');
           break;
-        case 'rung': out.push(ladder().printRung(block.rung)); break;
+        case 'rung': out.push(...ladder().printRung(block.rung).split('\n')); break;
         case 'output': out.push(block.helper ? `{{${block.helper} ${block.path}}}` : `{{${block.path}}}`); break;
       }
     }
@@ -260,7 +268,7 @@ namespace GrafcetStudioTemplateBlocks {
 
   export type Step = number | 'then' | 'else' | 'body';
   export type Addr = Step[];
-  export type NewKind = 'if' | 'each' | 'rung' | 'comment' | 'note' | 'output' | 'blank';
+  export type NewKind = 'if' | 'each' | 'rung' | 'fb' | 'comment' | 'note' | 'output' | 'blank';
 
   export function addrKey(addr: Addr): string {
     return addr.join('/');
@@ -348,6 +356,7 @@ namespace GrafcetStudioTemplateBlocks {
       case 'if': return { kind: 'if', join: 'and', conds: [{ field: 'Field', op: 'truthy' }], then: [], else: null };
       case 'each': return { kind: 'each', list: 'List', body: [] };
       case 'rung': return { kind: 'rung', rung: { series: [{ kind: 'tag', ref: '{{Field}}', nc: false }], coils: [{ instr: 'OUT', operands: ['{{Target}}'] }] } };
+      case 'fb': return { kind: 'rung', rung: { series: [{ kind: 'tag', ref: '{{Field}}', nc: false }], coils: [], fb: ['FBCALL {{Field}}'] } };
       case 'comment': return { kind: 'comment', text: 'comment' };
       case 'note': return { kind: 'note', lines: ['note'] };
       case 'output': return { kind: 'output', helper: '', path: 'Field' };

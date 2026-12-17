@@ -300,6 +300,81 @@ public class KeyenceMnemonicExpressionEmitterTests
         Assert.Equal(line, MnemonicEmitter.ConvertPseudoExpressions(line, new List<DeviceVariable>()));
     }
 
+    [Fact]
+    public void ConvertPseudoExpressions_FunctionBlock_ConditionThenBoxLinesAsTyped()
+    {
+        var vars = new List<DeviceVariable>
+        {
+            new() { Label = "Cyl1", SignalAddresses = new Dictionary<string, string> { ["Home"] = "MR501" } }
+        };
+        // The box lines are not resolved or re-spaced; ??? (left out, the FB takes its default) stays.
+        var rendered = ";call\nMR300 & !Cyl1.Home -> FB\nFBCALL  MR100 ??? true Cyl1.Home\n\n  second line\nEND_FB\nMR102 -> OUT MR502";
+
+        var output = MnemonicEmitter.ConvertPseudoExpressions(rendered, vars);
+
+        Assert.Equal(new[]
+        {
+            ";call",
+            "LD   MR300",
+            "ANB  MR501",
+            "FBCALL  MR100 ??? true Cyl1.Home",
+            "  second line",
+            "LD   MR102",
+            "OUT  MR502"
+        }, SplitLines(output));
+    }
+
+    [Fact]
+    public void ConvertPseudoExpressions_FunctionBlockWithoutCondition_IsCalledAlways()
+    {
+        var output = MnemonicEmitter.ConvertPseudoExpressions(" -> FB\nFBCALL MR100 &#x3D; &quot;x&quot;\nEND_FB", new List<DeviceVariable>());
+
+        // Handlebars escapes values; the box gets them back as typed, as a rung line does.
+        Assert.Equal(new[] { "FBCALL MR100 = \"x\"" }, SplitLines(output));
+    }
+
+    [Fact]
+    public void ConvertPseudoExpressions_FunctionBlockConditionOnlyEmptyGroups_IsSkippedWithAComment()
+    {
+        var output = MnemonicEmitter.ConvertPseudoExpressions("( | ) -> FB\nFBCALL MR100 ???\nEND_FB\nMR102 -> OUT MR502", new List<DeviceVariable>());
+
+        Assert.Equal(new[] { "; skipped, no condition: FB FBCALL MR100 ???", "LD   MR102", "OUT  MR502" }, SplitLines(output));
+    }
+
+    [Fact]
+    public void FunctionBlock_TemplateInBlockForm_RendersTheCallAfterTheCondition()
+    {
+        // What the block editor writes for an FB box, through Handlebars and the rung conversion.
+        var template = "{{#each Devices}}\n{{ExecAddress}} & !{{../Skip}} -> FB\nFBCALL {{Input1}} ??? true {{Input2}}\nEND_FB\n{{/each}}\n";
+        var model = new Dictionary<string, object?>
+        {
+            ["Skip"] = "MR1200",
+            ["Devices"] = new List<object>
+            {
+                new Dictionary<string, object?> { ["ExecAddress"] = "MR300", ["Input1"] = "MR100", ["Input2"] = "DM10" }
+            }
+        };
+        var templates = new GrafcetStudio.CodeGen.Template.TemplateManager(HandlebarsDotNet.Handlebars.Create());
+        templates.LoadTemplate("t", template);
+
+        var output = MnemonicEmitter.ConvertPseudoExpressions(templates.Render("t", model), new List<DeviceVariable>());
+
+        Assert.Equal(new[] { "LD   MR300", "ANB  MR1200", "FBCALL MR100 ??? true DM10" }, SplitLines(output));
+    }
+
+    [Theory]
+    [InlineData(";x\nA -> FB\nFBCALL MR100\nB -> OUT MR500", "Units/U1.mnm, line 2", "needs a closing END_FB")]
+    [InlineData(";x\nA -> FB\nEND_FB", "Units/U1.mnm, line 2", "the FB box is empty")]
+    [InlineData(";x\nFBCALL MR100\nEND_FB", "Units/U1.mnm, line 3", "END_FB without")]
+    public void ConvertPseudoExpressions_BadFunctionBlock_ErrorNamesFileAndLine(string rendered, string where, string expectedFragment)
+    {
+        var ex = Assert.Throws<GrafcetStudio.App.Expressions.LogicExpressionParseException>(
+            () => MnemonicEmitter.ConvertPseudoExpressions(rendered, new List<DeviceVariable>(), "Units/U1.mnm"));
+
+        Assert.Contains(where, ex.Message);
+        Assert.Contains(expectedFragment, ex.Message);
+    }
+
     private static string[] SplitLines(string text)
         => text.Replace("\r", string.Empty).Split('\n', StringSplitOptions.RemoveEmptyEntries);
 }

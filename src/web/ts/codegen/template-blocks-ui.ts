@@ -35,6 +35,7 @@ namespace GrafcetStudioTemplateBlocksUi {
     ['if', 'IF', 'IF / ELSE on fields'],
     ['each', 'FOR EACH', 'Repeat for each item of a list'],
     ['rung', 'RUNG', 'Ladder rung (one "->" line)'],
+    ['fb', 'FB BOX', 'Function block call: a box whose lines you type in Properties, after an optional condition'],
     ['comment', '; COMMENT', 'Comment line written to the output'],
     ['note', 'NOTE', 'Note for template readers, not written'],
     ['output', 'WRITE FIELD', 'Write a field value on its own line'],
@@ -208,11 +209,12 @@ namespace GrafcetStudioTemplateBlocksUi {
   function rungHtml(rung: Rung, ctx: Ctx, bk: string): string {
     const logic = seriesSize(rung.series);
     const coilCol = logic.w;
+    const outCols = rung.fb ? 3 : 1;   // an FB box is three cells wide
     const rows = Math.max(logic.h, rung.coils.length, 1);
     const X = (col: number): number => PAD + col * CW;
     const top = (row: number): number => row * CH;
     const Y = (row: number): number => row * CH + WY;
-    const width = X(coilCol + 1) + PAD;
+    const width = X(coilCol + outCols) + PAD;
     const height = rows * CH + 2;
     let svg = '';
     let cells = '';
@@ -265,6 +267,23 @@ namespace GrafcetStudioTemplateBlocksUi {
       cell(el, col, row, `<span class="tb-cell-name">${name}</span>${sym}${sub}${item.kind === 'cmp' ? guardBadge(el, item.guard) : ''}`, kind);
     }
 
+    /** The FB box: its first line with the fields named, the other lines on hover. */
+    function fbBox(lines: string[]): void {
+      const x = X(coilCol);
+      const y = Y(0);
+      const w = CW * outCols;
+      wire(x, y, x + 10, y);
+      wire(x + w - 10, y, x + w, y);
+      svg += `<rect class="tb-box tb-fb-box" x="${x + 10}" y="${y - 24}" width="${w - 20}" height="48"/>`;
+      svg += `<text class="tb-fb-t" x="${x + 16}" y="${y - 12}">FB</text>`;
+      const first = (lines[0] || '').replace(/\{\{([^{}]+)\}\}|[^{]+|\{/g, (part, path?: string) =>
+        path ? cellLabel(path.trim(), ctx, true).html : esc(part));
+      const more = lines.length > 1 ? `<span class="tb-fb-more">+${lines.length - 1} more line${lines.length > 2 ? 's' : ''}</span>` : '';
+      cells += `<div class="tb-cell tb-cell-fb${pickedCss(bk, 'fb')}" data-el="fb" data-slot="op" data-op="fb" title="${esc(lines.join('\n'))}" `
+        + `style="left:${x}px;top:${top(0)}px;width:${w}px;height:${CH}px">`
+        + `<span class="tb-fb-text">${first}</span>${more}</div>`;
+    }
+
     function series(items: Elem[], col: number, row: number, span: number, listPath: GrafcetStudioLadderExpr.ElPath, c: Ctx): void {
       let at = col;
       items.forEach((item, index) => {
@@ -315,8 +334,12 @@ namespace GrafcetStudioTemplateBlocksUi {
 
     // rails, logic, outputs
     wire(X(0), 4, X(0), height - 4, 'tb-railv');
-    wire(X(coilCol + 1), 4, X(coilCol + 1), height - 4, 'tb-railv');
+    wire(X(coilCol + outCols), 4, X(coilCol + outCols), height - 4, 'tb-railv');
     series(rung.series, 0, 0, logic.w, [], ctx);
+    if (rung.fb) {
+      fbBox(rung.fb);
+      return `<div class="tb-grid" style="width:${width}px;height:${height}px"><svg width="${width}" height="${height}" aria-hidden="true">${svg}</svg>${cells}</div>`;
+    }
     const join = X(coilCol) + 8;
     if (rung.coils.length > 1) wire(join, Y(0), join, Y(rung.coils.length - 1));
     rung.coils.forEach((coil, index) => {
@@ -419,8 +442,11 @@ namespace GrafcetStudioTemplateBlocksUi {
     return propsCat(`${joiner} each`, rows + `<div class="tb-props-note">The body is repeated for each item: ${what}.</div>`);
   }
 
+  const INSTR_OPTIONS: [string, string][] = ['OUT', 'SET', 'RES', 'RST', 'MOV'].map(i => [i, i] as [string, string]);
+
   function coilProps(key: string, rung: Rung, el: string, coil: GrafcetStudioLadderExpr.Coil): string {
-    let rows = propsRow('Instruction', propsSelect('ract', 'instr', ['OUT', 'SET', 'RES', 'RST', 'MOV'].map(i => [i, i] as [string, string]), coil.instr));
+    const options = rung.coils.length === 1 ? [...INSTR_OPTIONS, ['FB', 'FB box'] as [string, string]] : INSTR_OPTIONS;
+    let rows = propsRow('Instruction', propsSelect('ract', 'instr', options, coil.instr));
     rows += coil.instr === 'MOV'
       ? propsRow('Source', propsOperand(key, rung, el, 'o0'), 'A value (#20, T#2S, #{{Delay}}) or a field / address')
         + propsRow('Destination', propsOperand(key, rung, el, 'o1'))
@@ -428,7 +454,25 @@ namespace GrafcetStudioTemplateBlocksUi {
     return propsCat('Output', rows);
   }
 
+  /** The FB box: its lines as typed, a field picker that writes {{field}} at the cursor. */
+  function fbProps(key: string, rung: Rung): string {
+    const text = (rung.fb || []).join('\n');
+    const fields = fieldOptions(rungChain(key, 'fb'));
+    const insert = `<select class="pg-input" data-fbins="1"><option value="">Insert a field…</option>`
+      + fields.map(path => `<option value="${esc(path)}">${esc(path)}</option>`).join('') + '</select>';
+    const rows = propsRow('Instruction', propsSelect('ract', 'instr', [...INSTR_OPTIONS, ['FB', 'FB box']], 'FB'))
+      + `<textarea class="pg-input mono tb-props-area" data-pk="op" data-el="fb" data-op="fb" rows="${Math.max(3, rung.fb ? rung.fb.length + 1 : 3)}" spellcheck="false">${esc(text)}</textarea>`
+      + (fields.length ? propsRow('Field', insert, 'Writes {{field}} where the cursor is in the box') : '')
+      + '<div class="tb-props-note">Each line is written to the output as typed, after the condition (Ctrl+Enter applies). '
+      + '<b>???</b> leaves a parameter out: the FB takes its default. Only {{field}} inside, no IF / FOR EACH.'
+      + (rung.series.length ? '' : ' No contact before the box: it is called every scan.') + '</div>';
+    return propsCat('FB box', rows) + propsActions(
+      (rung.series.length ? '' : propsButton('ract', 'condAdd', '+ Condition', 'Add a contact before the box'))
+      + propsButton('act', 'del', 'Delete', 'Delete this rung (Del)', ' r'));
+  }
+
   function rungPartProps(key: string, rung: Rung, el: string): string {
+    if (el === 'fb') return fbProps(key, rung);
     if (el.startsWith('c:')) {
       const coil = rung.coils[Number(el.slice(2))];
       if (!coil) return '';
@@ -462,6 +506,11 @@ namespace GrafcetStudioTemplateBlocksUi {
     switch (block.kind) {
       case 'rung': {
         const text = GrafcetStudioLadderExpr.api.printRung(block.rung);
+        if (block.rung.fb) {
+          return propsCat('Rung with an FB box', propsText('rung', text, 0, true)
+            + '<div class="tb-props-note">"condition -> FB", the box lines, END_FB. Click the box or a contact in the ladder to change it.</div>')
+            + propsActions((block.rung.series.length ? '' : propsButton('ract', 'condAdd', '+ Condition', 'Add a contact before the box')) + BLOCK_ACTIONS);
+        }
         return propsCat('Rung', propsText('rung', text, 0, true)
           + '<div class="tb-props-note">The rung as one "->" line. Click a contact or an output in the ladder to change it.</div>')
           + propsActions(propsButton('ract', 'coilAdd', '+ Output', 'Add an output on the same condition') + BLOCK_ACTIONS);
@@ -536,6 +585,19 @@ namespace GrafcetStudioTemplateBlocksUi {
     commitEdit(edit, input.value);
   }
 
+  /** "Insert a field" of the FB box: {{field}} at the cursor of the box text (or at its end), then applied. */
+  function insertIntoBox(select: HTMLSelectElement): void {
+    const box = select.closest('.tb-props')?.querySelector<HTMLTextAreaElement>('textarea[data-el="fb"]');
+    const path = select.value;
+    if (!box || !path) return;
+    const at = box.selectionStart ?? box.value.length;
+    const end = box.selectionEnd ?? at;
+    const before = box.value.slice(0, at);
+    const chip = (before && !/\s$/.test(before) ? ' ' : '') + `{{${path}}}`;
+    box.value = before + chip + box.value.slice(end);
+    propsEdit(box);
+  }
+
   function bindProps(panel: HTMLElement): void {
     if (panel.dataset.tbBound) return;
     panel.dataset.tbBound = '1';
@@ -546,6 +608,7 @@ namespace GrafcetStudioTemplateBlocksUi {
     });
     panel.addEventListener('change', event => {
       const target = event.target as HTMLElement;
+      if (target.matches('select[data-fbins]')) { insertIntoBox(target as HTMLSelectElement); return; }
       if (target.matches('[data-pk]')) propsEdit(target as HTMLInputElement);
       else if (target.matches('select[data-ract]')) rungAct(target.dataset.ract || '', target);
       else if (target.matches('select[data-act], input[data-act]')) act(target.dataset.act || '', target);
@@ -570,7 +633,7 @@ namespace GrafcetStudioTemplateBlocksUi {
     const addr = T().parseAddr(blockKey);
     const chain = T().eachChain(model, addr.slice(0, -1));
     const block = T().blockAt(model, addr);
-    if (!block || block.kind !== 'rung' || el.startsWith('c:')) return chain;
+    if (!block || block.kind !== 'rung' || el.startsWith('c:') || el === 'fb') return chain;
     const path = elPath(el);
     chain.push(...L().loopLists(block.rung, path));
     // a loop's filter (and, in the fields panel, its body) is read inside its own list
@@ -580,6 +643,7 @@ namespace GrafcetStudioTemplateBlocksUi {
   }
 
   function operandOf(rung: Rung, el: string, op: string): string {
+    if (el === 'fb') return (rung.fb || []).join('\n');
     if (el.startsWith('c:')) return rung.coils[Number(el.slice(2))]?.operands[op === 'o1' ? 1 : 0] || '';
     const part = el.startsWith('b:') ? L().branchAt(rung, elPath(el)) : L().elemAt(rung, elPath(el));
     const value = part ? (part as unknown as Record<string, unknown>)[op] : '';
@@ -589,6 +653,11 @@ namespace GrafcetStudioTemplateBlocksUi {
   /** A copy of the rung with one operand set; null when there is no such operand. */
   function withOperand(rung: Rung, el: string, op: string, value: string): Rung | null {
     const next = L().cloneRung(rung);
+    if (el === 'fb') {
+      if (!next.fb) return null;
+      next.fb = value.replace(/\r/g, '').split('\n').map(line => line.replace(/\s+$/, '')).filter(line => line.trim());
+      return next;
+    }
     if (el.startsWith('c:')) {
       const coil = next.coils[Number(el.slice(2))];
       const index = op === 'o1' ? 1 : 0;
@@ -769,6 +838,7 @@ namespace GrafcetStudioTemplateBlocksUi {
     const block = T().blockAt(model, T().parseAddr(picked.block));
     if (!block || block.kind !== 'rung') return false;
     const el = picked.el;
+    if (el === 'fb') return !!block.rung.fb;
     if (el.startsWith('c:')) return !!block.rung.coils[Number(el.slice(2))];
     if (el.startsWith('b:')) return !!L().branchAt(block.rung, elPath(el));
     return !!L().elemAt(block.rung, elPath(el));
@@ -941,6 +1011,13 @@ namespace GrafcetStudioTemplateBlocksUi {
     if (!block) { draw(); return; }
     const text = value.trim();
     const isPath = GrafcetStudioLadderExpr.api.isPath;
+    if (edit.what === 'op' && block.kind === 'rung' && edit.el === 'fb') {
+      const rung = withOperand(block.rung, 'fb', 'fb', value);
+      if (!rung) { draw(); return; }
+      block.rung = rung;
+      apply(next, edit.key);
+      return;
+    }
     if (edit.what === 'op' && block.kind === 'rung') {
       const el = edit.el || '';
       const op = edit.op || '';
@@ -1061,9 +1138,27 @@ namespace GrafcetStudioTemplateBlocksUi {
     const rung = block.rung;
     const value = (target as HTMLSelectElement).value;
     try {
+      if (name === 'condAdd') {
+        return applyRung(key, L().editRung(rung, { op: 'insert', listPath: [], index: 0, elem: L().newContact() }), 'e:0');
+      }
+      if (el === 'fb') {
+        // the box stands alone: deleting it deletes the rung
+        if (name === 'del') { apply(T().removeAt(model, T().parseAddr(key)), ''); return; }
+        if (name === 'instr' && value !== 'FB') {
+          // back to an output: the box lines are dropped, a rung needs a contact
+          const instr = value as GrafcetStudioLadderExpr.Instr;
+          const series = rung.series.length ? L().cloneRung(rung).series : [L().newContact()];
+          return applyRung(key, { series, coils: [{ instr, operands: instr === 'MOV' ? ['#0', '{{Target}}'] : ['{{Target}}'] }] }, 'c:0');
+        }
+        return;
+      }
       if (el.startsWith('c:')) {
         const index = Number(el.slice(2));
         const coil = rung.coils[index];
+        if (name === 'instr' && value === 'FB') {
+          if (rung.coils.length > 1) { status('An FB box stands alone: delete the other outputs of this rung first'); drawProps(); return; }
+          return applyRung(key, { series: L().cloneRung(rung).series, coils: [], fb: ['FBCALL {{Field}}'] }, 'fb');
+        }
         if (name === 'del') return applyRung(key, L().editRung(rung, { op: 'coil', index, coil: null }), null);
         if (name === 'coilAdd') return applyRung(key, L().editRung(rung, { op: 'coil', index: index + 1, coil: { instr: 'RES', operands: ['{{Target}}'] }, insert: true }), 'c:' + (index + 1));
         if (name === 'instr' && coil) {
@@ -1144,6 +1239,13 @@ namespace GrafcetStudioTemplateBlocksUi {
     const op = slot.dataset.op || '';
     const path = pathFor(field, rungChain(key, el, op));
     if (path === null) { status(`${field.path} is not in scope here`); return; }
+    if (el === 'fb') {
+      const lines = [...(block.rung.fb || [])];
+      lines[lines.length - 1] = (lines[lines.length - 1] || '') + ` {{${path}}}`;
+      const boxed = withOperand(block.rung, 'fb', 'fb', lines.join('\n'));
+      if (boxed) applyRung(key, boxed, 'fb');
+      return;
+    }
     const rung = withOperand(block.rung, el, op, PATH_OPS.includes(op) ? path : `{{${path}}}`);
     if (rung) applyRung(key, rung, el);
   }

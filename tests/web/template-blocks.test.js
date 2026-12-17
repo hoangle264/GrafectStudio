@@ -155,7 +155,13 @@ run('move out of a nested list', () => text(B.moveTo(base(), B.parseAddr('1/body
   'OK ;b | ;top | {{#each items}} | ;a | {{#if on}} | {{else}} | ;c | {{/if}} | {{/each}} | ;end');
 run('move into itself is refused', () => String(B.moveTo(base(), [1], B.parseAddr('1/body/1/then'), 0)), 'OK null');
 run('the original is not changed by edits', () => { const b = base(); B.removeAt(b, [0]); B.moveTo(b, [0], [], 3); return text(b) === text(base()); }, 'OK true');
-run('every new block prints in block form', () => ['if', 'each', 'rung', 'comment', 'note', 'output', 'blank']
-  .map(kind => B.check(B.print([B.newBlock(kind)])).ok ? kind : kind + ':FAIL').join(','), 'OK if,each,rung,comment,note,output,blank');
+run('every new block prints in block form', () => ['if', 'each', 'rung', 'fb', 'comment', 'note', 'output', 'blank']
+  .map(kind => B.check(B.print([B.newBlock(kind)])).ok ? kind : kind + ':FAIL').join(','), 'OK if,each,rung,fb,comment,note,output,blank');
 run('IF values: text quoted, numbers and booleans bare', () => ['Cmd.CtrlWork', '10', '-2.5', 'true', 'say "hi"'].map(B.valueLiteral).join(' '),
   'OK "Cmd.CtrlWork" 10 -2.5 true "say hi"');
+
+// ---- FB box in a template ----
+const FB_FILE = [';call', '{{#each Devices}}', '{{ExecAddress}} -> FB', 'FBCALL {{input1}} ??? true {{../input2}}', 'END_FB', '-> FB', 'FB2 {{x}}', 'END_FB', '{{/each}}'].join('\n');
+run('FB box reads as one rung block', () => checkOk(FB_FILE), 'OK comment, each Devices[rung, rung]');
+run('FB box prints back unchanged', () => B.print(B.parse(FB_FILE)) === FB_FILE + '\n' ? 'same' : B.print(B.parse(FB_FILE)), 'OK same');
+run('refused: FB box not closed', () => refused(';x\nA -> FB\nFBCALL X\n;y'), /^OK line 2: the FB box is not closed with END_FB/);

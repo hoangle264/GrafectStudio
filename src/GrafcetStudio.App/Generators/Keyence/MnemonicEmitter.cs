@@ -80,6 +80,17 @@ public static class MnemonicEmitter
             IList<string> mnemonicLines;
             try
             {
+                if (TryReadFunctionBlockHeader(rawLine, out var fbCondition))
+                {
+                    var end = Array.FindIndex(lines, i + 1, line => IsFunctionBlockEnd(line));
+                    if (end < 0) throw new LogicExpressionParseException($"a \"{FunctionBlockArrow}\" line needs a closing {FunctionBlockEnd} line");
+                    output.AddRange(EmitFunctionBlock(fbCondition, lines[(i + 1)..end], vars));
+                    i = end;
+                    continue;
+                }
+
+                if (IsFunctionBlockEnd(rawLine)) throw new LogicExpressionParseException($"{FunctionBlockEnd} without a \"{FunctionBlockArrow}\" line before it");
+
                 if (!TryConvertPseudoExpressionLine(rawLine, vars, out mnemonicLines))
                 {
                     output.Add(rawLine);
@@ -98,6 +109,54 @@ public static class MnemonicEmitter
         }
 
         return string.Join(Environment.NewLine, output);
+    }
+
+    private const string FunctionBlockArrow = "-> FB";
+    private const string FunctionBlockEnd = "END_FB";
+
+    /// <summary>"cond -> FB" opens an FB box: the lines up to END_FB are written as they are, after the condition.</summary>
+    private static bool TryReadFunctionBlockHeader(string? rawLine, out string condition)
+    {
+        condition = string.Empty;
+        if (string.IsNullOrWhiteSpace(rawLine)) return false;
+        var trimmed = System.Net.WebUtility.HtmlDecode(rawLine).Trim();
+        if (trimmed.StartsWith(";", StringComparison.Ordinal)) return false;
+        var arrowIndex = trimmed.IndexOf("->", StringComparison.Ordinal);
+        if (arrowIndex < 0 || !string.Equals(trimmed[(arrowIndex + 2)..].Trim(), "FB", StringComparison.Ordinal)) return false;
+        condition = trimmed[..arrowIndex].Trim();
+        return true;
+    }
+
+    private static bool IsFunctionBlockEnd(string? rawLine)
+        => string.Equals(rawLine?.Trim(), FunctionBlockEnd, StringComparison.Ordinal);
+
+    /// <summary>
+    /// An FB box: the condition once, then the box lines exactly as typed (after Handlebars). The lines are not
+    /// resolved or re-spaced; "???" (a parameter left out, the FB takes its default) stays as it is.
+    /// </summary>
+    private static IList<string> EmitFunctionBlock(string condition, IEnumerable<string> body, IList<DeviceVariable> vars)
+    {
+        var boxLines = body
+            .Select(line => System.Net.WebUtility.HtmlDecode(line).TrimEnd())
+            .Where(line => line.Trim().Length > 0)
+            .ToList();
+        if (boxLines.Count == 0) throw new LogicExpressionParseException($"the FB box is empty: write the call between \"{FunctionBlockArrow}\" and {FunctionBlockEnd}");
+
+        var lines = new List<string>();
+        if (!string.IsNullOrWhiteSpace(condition))
+        {
+            var parsed = KeyenceMnemonicExpressionEmitter.Parse(condition);
+            if (LogicExpressionUtilities.IsFalse(parsed))
+            {
+                // As for an output rung: every loop of the condition rendered nothing, so the box is never called.
+                return new List<string> { $"; skipped, no condition: FB {boxLines[0].Trim()}" };
+            }
+
+            lines.AddRange(KeyenceMnemonicExpressionEmitter.EmitCondition(parsed, vars.ToList()));
+        }
+
+        lines.AddRange(boxLines);
+        return lines;
     }
 
     public static bool TryConvertPseudoExpressionLine(string? rawLine, IList<DeviceVariable> vars, out IList<string> mnemonicLines)

@@ -24,7 +24,11 @@ namespace GrafcetStudioLadderExpr {
     | { kind: 'series'; items: Elem[] }
     | { kind: 'orEach'; list: string; filter?: string; body: Elem[] };
   export interface Coil { instr: Instr; operands: string[] }
-  export interface Rung { series: Elem[]; coils: Coil[] }
+  /**
+   * `fb`: an FB box instead of outputs (then `coils` is empty and `series` may be empty: called always).
+   * Its lines are written as typed between "-> FB" and END_FB; only plain {{field}} chips inside.
+   */
+  export interface Rung { series: Elem[]; coils: Coil[]; fb?: string[] }
 
   export type ParseResult = { ok: true; rung: Rung } | { ok: false; error: string };
 
@@ -91,7 +95,11 @@ namespace GrafcetStudioLadderExpr {
     return printSeries(series);
   }
 
+  export const FB_END = 'END_FB';
+
+  /** One "->" line; an FB box is several lines: "cond -> FB", the box lines, END_FB. */
   export function printRung(rung: Rung): string {
+    if (rung.fb) return (rung.series.length ? printSeries(rung.series) + ' ' : '') + '-> FB\n' + [...rung.fb, FB_END].join('\n');
     return printSeries(rung.series) + ' -> ' + rung.coils.map(coil => [coil.instr, ...coil.operands].join(' ')).join(', ');
   }
 
@@ -281,12 +289,40 @@ namespace GrafcetStudioLadderExpr {
     });
   }
 
-  /** Reads one "->" line. Returns an error for anything the printer would not write. */
+  /** Checks the lines of an FB box: not empty, no END_FB inside, only plain {{field}} chips. */
+  function checkBoxLines(lines: string[]): void {
+    if (!lines.length || lines.every(line => !line.trim())) throw new ParseError('the FB box is empty: write the call between "-> FB" and END_FB');
+    lines.forEach((line, index) => {
+      if (!line.trim()) throw new ParseError(`FB box line ${index + 1} is empty`);
+      if (line.trim() === FB_END) throw new ParseError(`${FB_END} must be the last line of the box`);
+      if (/\{\{(?![^{}]*\}\})/.test(line)) throw new ParseError(`FB box line ${index + 1}: unclosed "{{"`);
+      for (const chip of line.match(/\{\{([^{}]*)\}\}/g) || []) {
+        if (!isPath(chip.slice(2, -2))) throw new ParseError(`FB box line ${index + 1}: only a field is allowed inside {{ }}, not ${chip}`);
+      }
+    });
+  }
+
+  /** Reads one "->" line (or an FB box: "cond -> FB", its lines, END_FB). Returns an error for anything the printer would not write. */
   export function parseRung(line: string): ParseResult {
     try {
-      const arrow = line.indexOf('->');
+      const all = line.replace(/\r/g, '').split('\n');
+      const first = all[0];
+      const arrow = first.indexOf('->');
       if (arrow < 0) throw new ParseError('no "->"');
-      const condition = line.slice(0, arrow);
+      const condition = first.slice(0, arrow);
+      if (first.slice(arrow + 2).trim() === 'FB') {
+        if (all.length < 2 || all[all.length - 1].trim() !== FB_END) throw new ParseError(`an FB box ends with an ${FB_END} line`);
+        const fb = all.slice(1, -1).map(text => text.replace(/\s+$/, ''));
+        checkBoxLines(fb);
+        let series: Elem[] = [];
+        if (condition.trim()) {
+          const parser = new Parser(tokenize(condition));
+          series = parser.series();
+          if (!parser.done) throw new ParseError('unexpected text after the condition');
+        }
+        return { ok: true, rung: { series, coils: [], fb } };
+      }
+      if (all.length > 1) throw new ParseError('a rung is one line (only an FB box has more)');
       if (!condition.trim()) throw new ParseError('the condition before "->" is empty');
       const parser = new Parser(tokenize(condition));
       const series = parser.series();
@@ -460,6 +496,7 @@ namespace GrafcetStudioLadderExpr {
         break;
       }
       case 'coil':
+        if (next.fb) throw new Error('an FB box stands alone: no other output on its rung');
         if (edit.coil && edit.insert) next.coils.splice(edit.index, 0, { ...edit.coil, operands: [...edit.coil.operands] });
         else if (edit.coil) next.coils[edit.index] = { ...edit.coil, operands: [...edit.coil.operands] };
         else if (next.coils.length > 1) next.coils.splice(edit.index, 1);
@@ -467,7 +504,7 @@ namespace GrafcetStudioLadderExpr {
         break;
     }
     normalize(next);
-    if (!next.series.length) throw new Error('a rung needs at least one contact');
+    if (!next.series.length && !next.fb) throw new Error('a rung needs at least one contact');
     return next;
   }
 
@@ -478,6 +515,7 @@ namespace GrafcetStudioLadderExpr {
   }
 
   export interface LadderExprApi {
+    FB_END: string;
     parseRung(line: string): ParseResult;
     printRung(rung: Rung): string;
     printCondition(series: Elem[]): string;
@@ -495,7 +533,7 @@ namespace GrafcetStudioLadderExpr {
   }
 
   export const api: LadderExprApi = {
-    parseRung, printRung, printCondition, isPath, isOperand, pathKey, parsePath, listAt, elemAt, branchAt,
+    FB_END, parseRung, printRung, printCondition, isPath, isOperand, pathKey, parsePath, listAt, elemAt, branchAt,
     loopLists, editRung, newContact, cloneRung
   };
 }
