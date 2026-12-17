@@ -134,11 +134,21 @@ function _showCanvas() {
   showMainView('canvas');
 }
 
+// A diagram name is unique in the project (case ignored): the Flows sheet links flows by diagram name.
+function uniqueDiagramNameFor(base, exceptId) {
+  const api = window.GrafcetStudio && window.GrafcetStudio.tree;
+  return api ? api.uniqueDiagramName(project, base, exceptId) : base;
+}
+function diagramNameTaken(name, exceptId) {
+  const api = window.GrafcetStudio && window.GrafcetStudio.tree;
+  return !!api && api.isDiagramNameTaken(project, name, exceptId);
+}
+
 function addDiagram(isFirst=false, unitId=null, mode='Auto') {
   const id = 'diag-'+Date.now();
   const num = project.diagrams.length + 1;
   const unit = unitId ? (project.units.find(u=>u.id===unitId)?.name||'') : '';
-  const name = isFirst ? 'GRAFCET_Main' : `GRAFCET_${mode}`;
+  const name = uniqueDiagramNameFor(isFirst ? 'GRAFCET_Main' : `GRAFCET_${mode}`);
   const diagram = {
     id, name, unitId: unitId||null,
     mode: mode||'Auto', diagramType:'Macro',
@@ -256,6 +266,7 @@ function confirmRename() {
   else if (renameMode?.startsWith('diagram:')) {
     const id=renameMode.split(':')[1];
     const d=project.diagrams.find(x=>x.id===id);
+    if (diagramNameTaken(val, id)) { toast('Another diagram is already named "'+val+'": pick another name', { kind: 'error' }); return; }
     if (d) { d.name=val; saveProject(); renderTabs(); renderTree(); }
   }
   closeModal('modal-rename');

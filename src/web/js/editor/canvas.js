@@ -178,6 +178,18 @@ function getStepValue(s) {
   return Number.isInteger(s.stepValue) && s.stepValue>0 ? s.stepValue : Math.max(1, s.number||1)*10;
 }
 
+// Step address text: 8px mono (.gf-step .s-addr), measured so a long address can be cut to the box.
+const STEP_ADDR_PAD_R = 4;
+let _stepAddrCtx = null;
+function stepAddrTextWidth(text) {
+  if(_stepAddrCtx===null){
+    try { _stepAddrCtx = document.createElement('canvas').getContext('2d') || false; }
+    catch(e){ _stepAddrCtx = false; }
+    if(_stepAddrCtx) _stepAddrCtx.font = '8px "JetBrains Mono", Consolas, monospace';
+  }
+  return _stepAddrCtx ? _stepAddrCtx.measureText(text).width : text.length*4.9;
+}
+
 function buildStepEl(s) {
   const g=svgE('g'); g.setAttribute('class','gf-step'); g.id='el-'+s.id;
   g.dataset.id=s.id; g.dataset.type='step';
@@ -226,11 +238,14 @@ function buildStepEl(s) {
     g.appendChild(lbl);
   }
 
-  // Active-step (exec) address inside the step
+  // Active-step (exec) address inside the step; a long one keeps its ends (sequence…instep.0), full on hover
   if(addr){
-    const at=svgE('text'); at.setAttribute('class','s-addr'+(s.addressManual?' manual':''));
+    const full=String(addr.execAddress||'');
+    const shown=fitDottedText(full, SW-numW-6-STEP_ADDR_PAD_R, stepAddrTextWidth);
+    const at=svgE('text'); at.setAttribute('class','s-addr'+(s.addressManual?' manual':'')+(shown!==full?' cut':''));
     at.setAttribute('x',s.x+numW+6); at.setAttribute('y',s.label?s.y+SH-10:s.y+SH/2+3);
-    at.textContent=addr.execAddress;
+    at.textContent=shown;
+    if(shown!==full){ const tip=svgE('title'); tip.textContent=full; at.appendChild(tip); }
     g.appendChild(at);
   }
 

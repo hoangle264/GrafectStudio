@@ -147,7 +147,7 @@ function renderTree(): void {
     <div class="tree-section-body${plcOpen?'':' hidden'}">
       <div class="tree-leaf" onclick="openPlcConfigModal()">
         ${treeIcon('plc','plc')}
-        <span class="tree-leaf-name">${esc2(project.plcConfig?.name || project.plcName || project.machineName || 'Model PLC')}</span>
+        <span class="tree-leaf-name">${esc2(project.plcConfig?.name || project.plcName || 'Model PLC')}</span>
       </div>
     </div>`;
   bindTreeSectionToggle(plcWrap, 'plc');

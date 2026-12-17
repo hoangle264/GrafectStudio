@@ -6,6 +6,6 @@
     "typecheck": "tsc --noEmit",
     "build:ts": "tsc",
     "build": "npm run build:ts",
-    "test:web": "tsc && node tests/web/exclude-from-codegen.test.js && node tests/web/io-mapping-names.test.js && node tests/web/workbook-sync.test.js && node tests/web/plc-blocks-migration.test.js && node tests/web/flow-relations.test.js && node tests/web/flow-struct.test.js && node tests/web/output-diff.test.js && node tests/web/codegen-export-select.test.js && node tests/web/device-library.test.js && node tests/web/mcp-read.test.js && node tests/web/mcp-proposals.test.js && node tests/web/insert-step.test.js && node tests/web/export-drawio.test.js && node tests/web/ladder-expr.test.js && node tests/web/template-blocks.test.js"
+    "test:web": "tsc && node tests/web/exclude-from-codegen.test.js && node tests/web/io-mapping-names.test.js && node tests/web/workbook-sync.test.js && node tests/web/plc-blocks-migration.test.js && node tests/web/flow-relations.test.js && node tests/web/flow-struct.test.js && node tests/web/output-diff.test.js && node tests/web/codegen-export-select.test.js && node tests/web/device-library.test.js && node tests/web/mcp-read.test.js && node tests/web/mcp-proposals.test.js && node tests/web/insert-step.test.js && node tests/web/export-drawio.test.js && node tests/web/ladder-expr.test.js && node tests/web/template-blocks.test.js && node tests/web/ux-polish.test.js"
   }
 }
