@@ -1,5 +1,6 @@
 {{!--
   Cylinder output (Keyence mnemonic), in block form: open it with Template Editor > Blocks.
+  EXECUTE set (templates): commands follow the steps' Execute bits. The Done set (templates-done) uses DoneCondition.
   One rung per command: the OR of
     - each FlowGroup (bit-mode flow): (StepCondition) & !Skip, the Skip contact only when the flow has one
     - each CASE (numeric-step) flow command: CMP(StepVar, #StepValue, =)

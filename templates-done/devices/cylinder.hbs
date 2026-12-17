@@ -1,0 +1,20 @@
+{{!--
+  Cylinder output (Keyence mnemonic), in block form: open it with Template Editor > Blocks.
+  DONE set (templates-done): commands follow the steps' Done bits. The Execute set (templates) uses StepCondition.
+  One rung per command: the OR of
+    - each FlowGroup (bit-mode flow): (DoneCondition) & !Skip, the Skip contact only when the flow has one
+    - each CASE (numeric-step) flow command: CMP(StepVar, #StepValue, =)
+  then SET the output and RES the opposite command.
+--}}
+;{{DeviceLabel}}
+{{#each Commands}}
+{{#if FlowCommands}}
+{{#if (eq CommandId "Cmd.CtrlWork")}}
+;{{CommandId}} - work
+({{#each FlowGroups}} | ({{DoneCondition}}){{#if flowVariable.signalAddresses.Skip}} & !{{flowVariable.signalAddresses.Skip}}{{/if}}{{/each}}{{#each FlowCommands}}{{#if IsNumericStep}} | CMP({{StepVar}}, #{{StepValue}}, =){{/if}}{{/each}}) -> SET {{PhysicalOutputRef}}, RES {{../SignalAddresses.Cmd.CtrlHome}}
+{{else}}
+;{{CommandId}} - home
+({{#each FlowGroups}} | ({{DoneCondition}}){{#if flowVariable.signalAddresses.Skip}} & !{{flowVariable.signalAddresses.Skip}}{{/if}}{{/each}}{{#each FlowCommands}}{{#if IsNumericStep}} | CMP({{StepVar}}, #{{StepValue}}, =){{/if}}{{/each}}) -> SET {{PhysicalOutputRef}}, RES {{../SignalAddresses.Cmd.CtrlWork}}
+{{/if}}
+{{/if}}
+{{/each}}

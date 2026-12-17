@@ -45,6 +45,7 @@ node_modules/
 
 #template
 templates/**
+templates-done/**
 !templates/siemens-lad/
 templates/siemens-lad/**
 !templates/siemens-lad/default.lad.json
