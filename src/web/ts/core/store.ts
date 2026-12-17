@@ -582,7 +582,7 @@ function loadProject(): void {
 
 // -- Flush active diagram to localStorage ------------------------
 function flushState(): void {
-  if (!activeDiagramId || activeDiagramId === '__vars__' || activeDiagramId === '__io_mapping__' || String(activeDiagramId).startsWith('__struct__:')) return;
+  if (!activeDiagramId || isVirtualTab(activeDiagramId)) return;
   saveDiagramData(activeDiagramId);
   markModified(activeDiagramId, false);
 }

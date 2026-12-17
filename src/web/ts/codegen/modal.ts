@@ -132,7 +132,7 @@ function showGenerateCodeModal(): void {
       <div class="cg-foot" data-step="3">
         <button class="btn" onclick="cgGoStep(2)">Back</button>
         <span id="cg-stat" class="cg-stat"></span>
-        <button class="btn" onclick="openTemplateEditor()">Template Editor</button>
+        <button class="btn" onclick="closeModal('modal-codegen'); openTemplateEditor()" title="Open the Template Editor tab">Template Editor</button>
         <button class="btn" id="cg-mark-loaded" onclick="cgMarkLoaded()" title="Lưu các file đang tích làm mốc: lần sau chỉ hiện các rung thay đổi so với bản này">Đánh dấu đã nạp</button>
         <button class="btn" id="cg-copy-all" onclick="cgCopyAllFiles()">Copy all</button>
         <button class="btn a" id="cg-download-zip" onclick="cgDownloadAllFiles()">Download ZIP</button>

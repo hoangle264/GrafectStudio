@@ -49,7 +49,8 @@
                     <button onclick="showWorkbookSync()">Sync from Excel</button> 
                     <button onclick="showFlowRelations()">Flow Relations</button> 
                     <button onclick="showExportTablesModal()">Tables</button> 
-                    <button onclick="showGenerateCodeModal()">Code</button> 
+                    <button onclick="showGenerateCodeModal()">Code</button>
+                    <button onclick="openTemplateEditor()">Template Editor</button>
                     <button onclick="toggleAiChatPanel(true)">AI Preview</button> 
                 </div>
             </div>
@@ -205,6 +206,8 @@
                 </div>
                 <div id="struct-panel-body" class="structure-panel-body"></div>
             </section>
+            <!-- Template Editor tab: filled by js/codegen/template-editor.js -->
+            <section id="template-main-panel" class="virtual-panel is-hidden" aria-label="Template Editor"></section>
         </section> <!-- Right Panel -->
         <aside class="right-panel right-panel-tab-props" id="right-panel" aria-label="Properties and AI panel">
             <div class="panel-resizer" id="rpanel-resizer" title="Drag to resize (double-click to reset)"></div>

@@ -1,5 +1,8 @@
 /* Template Editor: blocks view (docs/DESIGN_TEMPLATE_BLOCKS.md). Layout after TwinCAT HMI "Actions and conditions":
    IF amber, THEN green, ELSE red, FOR EACH blue; each "->" line drawn as a ladder row. Prefix .tb-* */
+/* Template Editor as a main-area tab (#template-main-panel, a .virtual-panel): header, toolbar, then the body fills the rest. */
+.template-editor-tab{display:flex;flex-direction:column;flex:1;min-height:0;background:var(--s1);}
+.template-editor-tab .template-editor-header{border-radius:0;}
 .template-editor-blocks{width:100%;height:100%;overflow:hidden;border:1px solid var(--border);border-radius:var(--radius);background:#111827;}
 .template-editor-blocks.is-hidden{display:none;}
 .template-editor-body.has-preview .template-editor-blocks{flex:1 1 50%;width:auto;min-width:0;}

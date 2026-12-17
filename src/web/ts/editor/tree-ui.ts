@@ -9,11 +9,12 @@ type TreeUiDeviceType = GrafcetStudioProject.DeviceType;
 
 declare const IO_MAPPING_TAB_ID: string;
 declare const STRUCT_TAB_PREFIX: string;
+declare const TEMPLATE_TAB_ID: string;
 declare function openStructTab(devId: string): void;
 declare function openIOMappingTab(): void;
 declare function openVarsTab(): void;
 declare function renameCurrentDiagram(id: string): void;
-declare function closeTab(id: string, e: Event): void;
+declare function closeTab(id: string, e?: Event): void;
 declare function updateAlignBtns(): void;
 declare function makeDevicesSection(): HTMLElement;
 declare function makeDiagItem(d: TreeUiDiagramMeta): HTMLElement;
@@ -47,6 +48,17 @@ function renderTabs(): void {
       tab.dataset.id = t.id;
       tab.innerHTML = `<span class="tab-name">Structure: ${esc2(dev?.name||'Unknown')}</span><button class="tab-close" onclick="closeTab('${t.id}',event)" title="Close">✕</button>`;
       tab.addEventListener('click', e=>{ if(!(e.target as HTMLElement).classList.contains('tab-close')) openStructTab(devId); });
+      bar.appendChild(tab);
+      return;
+    }
+    if(t.id === TEMPLATE_TAB_ID) {
+      const editor = (window as Window & { templateEditorTabInfo?: () => { label: string; dirty: boolean } }).templateEditorTabInfo;
+      const info = editor ? editor() : { label: '', dirty: false };
+      const tab = document.createElement('div');
+      tab.className = 'tab' + (activeDiagramId===TEMPLATE_TAB_ID?' active':'') + (info.dirty?' modified':'');
+      tab.dataset.id = TEMPLATE_TAB_ID;
+      tab.innerHTML = `<span class="tab-name">${esc2(info.label || 'Template')}</span><span class="tab-mode">[Template]</span><button class="tab-close" onclick="closeTab('${TEMPLATE_TAB_ID}',event)" title="Close">✕</button>`;
+      tab.addEventListener('click', e=>{ if(!(e.target as HTMLElement).classList.contains('tab-close')) openTab(TEMPLATE_TAB_ID); });
       bar.appendChild(tab);
       return;
     }

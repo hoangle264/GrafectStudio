@@ -1,3 +1,6 @@
+// The Template tab (editor/project.js): the editor opens and closes it like the other virtual tabs.
+declare function openTemplateTab(): void;
+
 namespace GrafcetStudioTemplateEditor {
   type TemplateDiagnosticSeverity = 'error' | 'warning' | 'info';
   type Preset = { id: string; label: string; path: string; platform?: string; group?: string; description?: string; active?: boolean; note?: string };
@@ -179,15 +182,17 @@ namespace GrafcetStudioTemplateEditor {
     return diagnostics;
   }
 
-  function ensureModal(): HTMLElement {
-    let root = el('template-editor-modal');
+  /** The editor lives in the Template tab (#template-main-panel in index.html), built on first open. */
+  function ensurePanel(): HTMLElement | null {
+    let root = el('template-editor-root');
     if (root) return root;
+    const panel = el('template-main-panel');
+    if (!panel) return null;
 
     root = document.createElement('div');
-    root.id = 'template-editor-modal';
-    root.className = 'modal-bg modal-bg-stretch';
+    root.id = 'template-editor-root';
+    root.className = 'template-editor-tab';
     root.innerHTML = `
-      <section class="modal modal-wide template-editor-modal">
         <header class="modal-header template-editor-header">
           <span class="modal-title-accent">&#8862; TEMPLATE EDITOR</span>
           <span id="template-editor-title" class="modal-subtitle"></span>
@@ -195,8 +200,8 @@ namespace GrafcetStudioTemplateEditor {
             <button id="template-editor-blocks-toggle" class="btn" onclick="toggleTemplateEditorBlocks()">Blocks</button>
             <button id="template-editor-preview-toggle" class="btn" onclick="toggleTemplateEditorPreview()">Preview</button>
             <button class="btn" onclick="openTemplateEditorReset()">Reset to default</button>
-            <button class="btn" onclick="closeTemplateEditor()">Cancel</button>
-            <button id="template-editor-save" class="btn a" onclick="saveTemplateEditor()">Save Template</button>
+            <button class="btn" onclick="closeTemplateEditor()" title="Close the Template tab">Close</button>
+            <button id="template-editor-save" class="btn a" onclick="saveTemplateEditor()" title="Save (Ctrl+S)">Save Template</button>
           </div>
         </header>
         <div class="template-editor-toolbar">
@@ -231,10 +236,22 @@ namespace GrafcetStudioTemplateEditor {
             <div id="template-editor-preview-note" class="template-editor-preview-note is-hidden"></div>
             <pre id="template-editor-preview-out" class="template-editor-preview-out"></pre>
           </div>
-        </div>
-      </section>`;
-    document.body.appendChild(root);
+        </div>`;
+    panel.appendChild(root);
     return root;
+  }
+
+  function isOpen(): boolean {
+    return openTabs.some(tab => tab.id === TEMPLATE_TAB_ID);
+  }
+
+  /** The tab shows the file and an unsaved mark; renderTabs reads this. */
+  function tabInfo(): { label: string; dirty: boolean } {
+    return { label: presetById(activeId).label, dirty: isDirty() };
+  }
+
+  function markTabDirty(): void {
+    document.querySelector(`.tab[data-id="${TEMPLATE_TAB_ID}"]`)?.classList.toggle('modified', isDirty());
   }
 
   function setPresetOptions(): void {
@@ -271,6 +288,8 @@ namespace GrafcetStudioTemplateEditor {
     const title = el<HTMLElement>('template-editor-title');
     if (title) title.textContent = presetById(activeId).label + '  —  ' + templateRootPath();
     showTemplateRoot();
+    // The tab is named after the file.
+    if (isOpen()) (window as Window & { renderTabs?: () => void }).renderTabs?.();
   }
 
   function templateRootPath(): string {
@@ -451,7 +470,7 @@ namespace GrafcetStudioTemplateEditor {
   function toggleTemplateEditorPreview(): void {
     previewOn = !previewOn;
     el('template-editor-preview')?.classList.toggle('is-hidden', !previewOn);
-    el('template-editor-modal')?.querySelector('.template-editor-body')?.classList.toggle('has-preview', previewOn);
+    el('template-editor-root')?.querySelector('.template-editor-body')?.classList.toggle('has-preview', previewOn);
     el('template-editor-preview-toggle')?.classList.toggle('a', previewOn);
     if (previewOn) {
       buildPreviewPayload();
@@ -504,6 +523,7 @@ namespace GrafcetStudioTemplateEditor {
   }
 
   function updateStatus(message?: string): void {
+    markTabDirty();
     const status = el<HTMLElement>('template-editor-status');
     if (!status) return;
     if (loadError) {
@@ -551,7 +571,7 @@ namespace GrafcetStudioTemplateEditor {
   function showBlocks(on: boolean): void {
     blocksOn = on;
     el('template-editor-blocks')?.classList.toggle('is-hidden', !on);
-    el('template-editor-modal')?.querySelector('.template-editor-code-wrap')?.classList.toggle('is-hidden', on);
+    el('template-editor-root')?.querySelector('.template-editor-code-wrap')?.classList.toggle('is-hidden', on);
     el('template-editor-blocks-toggle')?.classList.toggle('a', on);
     if (on) showCompletions(false);
   }
@@ -908,30 +928,49 @@ namespace GrafcetStudioTemplateEditor {
   }
 
   async function onTemplateRootChanged(): Promise<void> {
-    const modal = el('template-editor-modal');
-    if (!modal || !modal.classList.contains('show')) return;
+    if (!isOpen()) return;
     await refreshPresets();
     setPresetOptions();
     await loadTemplate(activeId);
   }
 
+  /** Opens the Template tab. Already open: shows it as it is (unsaved edits kept), or switches to the file asked for. */
   async function openTemplateEditor(id?: string): Promise<void> {
-    const modal = ensureModal();
+    if (!ensurePanel()) return;
+    const wasOpen = isOpen();
+    openTemplateTab();
+    if (wasOpen) {
+      buildPreviewPayload();
+      void loadVariables();
+      if (id && id !== activeId) await switchTemplateEditorPreset(id);
+      return;
+    }
     activeId = id || activeId;
     await refreshPresets();
     setPresetOptions();
     buildPreviewPayload();
     void loadVariables();
     showCompletions(false);
-    modal.classList.add('show');
     await loadTemplate(activeId);
   }
 
-  function closeTemplateEditor(force = false): void {
-    if (!force && !confirmDiscard()) return;
-    const modal = el('template-editor-modal');
-    if (modal) modal.classList.remove('show');
+  let closeWithoutAsking = false;
+
+  /** closeTab asks this before closing the Template tab: false keeps it open (unsaved edits kept). */
+  function templateEditorCanClose(): boolean {
+    const force = closeWithoutAsking;
+    closeWithoutAsking = false;
+    if (!force && !confirmDiscard()) return false;
+    // Closed: the next open reads the file again.
+    loadedText = currentText;
     showCompletions(false);
+    return true;
+  }
+
+  function closeTemplateEditor(force = false): void {
+    if (!isOpen()) return;
+    closeWithoutAsking = force;
+    closeTab(TEMPLATE_TAB_ID);
   }
 
   async function saveTemplateEditor(): Promise<void> {
@@ -989,10 +1028,12 @@ namespace GrafcetStudioTemplateEditor {
   }
 
   function onTemplateEditorKeydown(event: KeyboardEvent): void {
+    // In a tab Escape only closes the suggestion list: the tab closes with its ✕ or Close.
     if (event.key === 'Escape') {
-      event.preventDefault();
-      if (suggestionVisible) showCompletions(false);
-      else closeTemplateEditor();
+      if (suggestionVisible) {
+        event.preventDefault();
+        showCompletions(false);
+      }
       return;
     }
 
@@ -1073,6 +1114,8 @@ namespace GrafcetStudioTemplateEditor {
     syncTemplateEditorScroll?: typeof syncTemplateEditorScroll;
     pickTemplateEditorSuggestion?: typeof pickTemplateEditorSuggestion;
   }).GrafcetTemplateEditor = api;
+  (window as Window & any).templateEditorCanClose = templateEditorCanClose;
+  (window as Window & any).templateEditorTabInfo = tabInfo;
   (window as Window & any).switchTemplateEditorPlatform = switchTemplateEditorPlatform;
   (window as Window & any).toggleTemplateEditorPreview = toggleTemplateEditorPreview;
   (window as Window & any).toggleTemplateEditorBlocks = toggleTemplateEditorBlocks;
