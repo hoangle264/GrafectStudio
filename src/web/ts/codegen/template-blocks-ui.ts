@@ -121,12 +121,7 @@ namespace GrafcetStudioTemplateBlocksUi {
     }).join('');
   }
 
-  function operand(text: string, ctx: Ctx): string {
-    if (/\{\{/.test(text)) return withChips(text, ctx);
-    return `<span class="tb-chip tb-chip-addr" title="fixed address"><i>A</i>${esc(text)}</span>`;
-  }
-
-  // ---------- ladder (P3: pick a contact or output, toolbar below the rung) ----------
+  // ---------- ladder (pick a contact or output, toolbar below the rung) ----------
   // Element keys: "e:<path>" a contact / AND loop, "b:<path>" an OR-loop branch, "c:<i>" an output.
 
   const L = (): GrafcetStudioLadderExpr.LadderExprApi => GrafcetStudioLadderExpr.api;
@@ -141,56 +136,211 @@ namespace GrafcetStudioTemplateBlocksUi {
     return picked && picked.block === blockKey && picked.el === el ? ' is-picked' : '';
   }
 
-  function contactHtml(contact: Contact, ctx: Ctx, path: GrafcetStudioLadderExpr.ElPath, bk: string): string {
-    const el = 'e:' + L().pathKey(path);
-    let body: string;
-    if (contact.kind === 'tag') {
-      const sym = contact.edge ? (contact.nc ? `┤${contact.edge}/├` : `┤${contact.edge}├`) : (contact.nc ? '┤/├' : '┤ ├');
-      body = `<span class="tb-sym tb-sym-click" data-ract="nc" title="Click: normally open / closed">${sym}</span>${opSlot(el, 'ref', operand(contact.ref, ctx))}`;
-    } else if (contact.kind === 'cmp') {
-      body = `<span class="tb-sym">CMP</span>${opSlot(el, 'a', operand(contact.a, ctx))}<span class="tb-op">${esc(contact.op)}</span>${opSlot(el, 'b', operand(contact.b, ctx))}`;
-    } else {
-      body = `<span class="tb-sym" title="A field that holds a whole condition">( )</span>${opSlot(el, 'path', chip(contact.path, ctx))}`;
-    }
-    const css = (contact.kind === 'expr' ? ' tb-expr' : contact.kind === 'cmp' ? ' tb-cmp' : '') + pickedCss(bk, el);
-    if (!contact.guard) return `<span class="tb-contact${css}" data-el="${el}">${body}</span>`;
-    return `<span class="tb-contact tb-guarded${css}" data-el="${el}" title="only when the field is set"><span class="tb-guard">if ${opSlot(el, 'guard', chip(contact.guard, ctx))}</span><span class="tb-guarded-body">${body}</span></span>`;
+  // ---------- ladder grid (KV STUDIO / TIA style) ----------
+  // One cell per contact / output: field name above, symbol on the wire, sample value (or "if <field>") below.
+  // An SVG layer draws rails, wires and symbols; the cells are HTML on top, so picking, typing and dropping work as before.
+
+  const CW = 112;   // cell width
+  const CH = 76;    // cell (row) height: loop label on top, field name, symbol on the wire, sample below
+  const WY = 48;    // wire height inside a row
+  const PAD = 10;   // room left of the left rail and right of the right rail
+
+  type Size = { w: number; h: number };
+
+  function seriesSize(items: Elem[]): Size {
+    let w = 0;
+    let h = 1;
+    items.forEach(item => { const size = elemSize(item); w += size.w; h = Math.max(h, size.h); });
+    return { w, h };
   }
 
-  function loopLabel(el: string, list: string, filter: string | undefined, ctx: Ctx, joiner: string): string {
-    return `<span class="tb-loop-label">${joiner} each ${opSlot(el, 'list', chip(list, ctx))}${filter ? ` with ${opSlot(el, 'filter', chip(filter, inList(ctx, list)))}` : ''}</span>`;
-  }
-
-  function seriesHtml(items: Elem[], ctx: Ctx, listPath: GrafcetStudioLadderExpr.ElPath, bk: string): string {
-    return `<span class="tb-series">${items.map((item, index) => elemHtml(item, ctx, [...listPath, index], bk)).join('<span class="tb-wire"></span>')}</span>`;
-  }
-
-  function elemHtml(item: Elem, ctx: Ctx, path: GrafcetStudioLadderExpr.ElPath, bk: string): string {
-    if (item.kind === 'andEach') {
-      const el = 'e:' + L().pathKey(path);
-      return `<span class="tb-loop tb-loop-and${pickedCss(bk, el)}" data-el="${el}">${loopLabel(el, item.list, item.filter, ctx, 'AND')}`
-        + `<span class="tb-loop-row">${seriesHtml(item.body, inList(ctx, item.list), [...path, 'body'], bk)}<span class="tb-times">×n</span></span></span>`;
-    }
+  function elemSize(item: Elem): Size {
+    if (item.kind === 'andEach') return seriesSize(item.body);
     if (item.kind === 'par') {
-      return `<span class="tb-par">${item.branches.map((branch, index) => {
-        const branchPath: GrafcetStudioLadderExpr.ElPath = [...path, 'b', index];
-        if (branch.kind === 'series') return `<span class="tb-branch">${seriesHtml(branch.items, ctx, branchPath, bk)}</span>`;
-        const el = 'b:' + L().pathKey(branchPath);
-        return `<span class="tb-branch"><span class="tb-loop tb-loop-or${pickedCss(bk, el)}" data-el="${el}">${loopLabel(el, branch.list, branch.filter, ctx, 'OR')}`
-          + `<span class="tb-loop-row">${seriesHtml(branch.body, inList(ctx, branch.list), branchPath, bk)}</span></span></span>`;
-      }).join('')}</span>`;
+      let w = 1;
+      let h = 0;
+      item.branches.forEach(branch => {
+        const size = seriesSize(branch.kind === 'series' ? branch.items : branch.body);
+        w = Math.max(w, size.w);
+        h += size.h;
+      });
+      return { w, h: Math.max(h, 1) };
     }
-    return contactHtml(item, ctx, path, bk);
+    return { w: 1, h: 1 };
+  }
+
+  type FieldInfo = { css: string; hint: string; found: VarNode | null; missing: boolean };
+
+  /** Same reading as chip(): item (E) / outer (↑) / top level (R), red when the field is not in scope. */
+  function fieldInfo(path: string, ctx: Ctx): FieldInfo {
+    const kind = path.startsWith('../') ? { css: 'up', hint: 'outer scope' }
+      : path.startsWith('@root') || ctx.depth === 0 ? { css: 'root', hint: 'top-level data' }
+      : { css: 'item', hint: 'field of the current item' };
+    const found = ctx.scopes ? resolve(path, ctx.scopes) : UNKNOWN;
+    return { ...kind, found, missing: !found && !/^(true|false)$/.test(path) };
+  }
+
+  function shortName(path: string): string {
+    const bare = path.replace(/^(\.\.\/)+/, '').replace(/^@root\./, '');
+    return bare.split('.').pop() || bare;
+  }
+
+  function sampleOf(info: FieldInfo): string {
+    return info.found && info.found !== UNKNOWN && info.found.sample ? String(info.found.sample) : '';
+  }
+
+  /** The name shown in a cell: a field path, or an operand ("MR100", "{{X}}", "#{{StepValue}}"). */
+  function cellLabel(text: string, ctx: Ctx, isPath: boolean, wrap = ''): { html: string; sample: string } {
+    const paths = isPath ? [text] : Array.from(text.matchAll(/\{\{([^{}]+)\}\}/g)).map(match => match[1].trim());
+    if (!paths.length) return { html: `<span class="tb-cl tb-cl-addr" title="fixed address ${esc(text)}">${esc(text)}</span>`, sample: '' };
+    const infos = paths.map(path => fieldInfo(path, ctx));
+    const shown = isPath ? shortName(text) : text.replace(/\{\{([^{}]+)\}\}/g, (_m, path: string) => shortName(path.trim()));
+    const sample = isPath ? sampleOf(infos[0])
+      : infos.every(info => sampleOf(info)) ? text.replace(/\{\{([^{}]+)\}\}/g, (_m, path: string) => sampleOf(fieldInfo(path.trim(), ctx))) : '';
+    const missing = infos.some(info => info.missing);
+    const title = (isPath ? `{{${text}}}` : text) + ' - ' + (missing ? 'NOT FOUND here' : infos[0].hint + (sample ? ' = ' + sample : ''));
+    const label = wrap ? wrap.replace('X', shown) : shown;
+    return { html: `<span class="tb-cl tb-cl-${infos[0].css}${missing ? ' tb-cl-missing' : ''}" title="${esc(title)}">${esc(label)}</span>`, sample };
   }
 
   function rungHtml(rung: Rung, ctx: Ctx, bk: string): string {
-    const coils = rung.coils.map((coil, index) => {
+    const logic = seriesSize(rung.series);
+    const coilCol = logic.w;
+    const rows = Math.max(logic.h, rung.coils.length, 1);
+    const X = (col: number): number => PAD + col * CW;
+    const top = (row: number): number => row * CH;
+    const Y = (row: number): number => row * CH + WY;
+    const width = X(coilCol + 1) + PAD;
+    const height = rows * CH + 2;
+    let svg = '';
+    let cells = '';
+
+    const wire = (x1: number, y1: number, x2: number, y2: number, css = 'tb-w'): void => {
+      svg += `<line class="${css}" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}"/>`;
+    };
+    const cell = (el: string, col: number, row: number, inner: string, css = ''): void => {
+      cells += `<div class="tb-cell${css}${pickedCss(bk, el)}" data-el="${el}" style="left:${X(col)}px;top:${top(row)}px;width:${CW}px;height:${CH}px">${inner}</div>`;
+    };
+    const pill = (el: string, col: number, row: number, inner: string): void => {
+      cells += `<div class="tb-pill${pickedCss(bk, el)}" data-el="${el}" style="left:${X(col) + 4}px;top:${top(row) + 1}px;max-width:${CW * 2 - 8}px">${inner}</div>`;
+    };
+    const slot = (el: string, op: string, label: string): string => opSlot(el, op, label);
+    const guardBadge = (el: string, guard: string | undefined): string => guard
+      ? `<span class="tb-badge" title="Only when ${esc(guard)} is set">${slot(el, 'guard', '?')}</span>` : '';
+
+    function contact(item: Contact, col: number, row: number, path: GrafcetStudioLadderExpr.ElPath, c: Ctx): void {
+      const el = 'e:' + L().pathKey(path);
+      const x = X(col);
+      const y = Y(row);
+      const cx = x + CW / 2;
+      let name: string;
+      let sub = '';
+      let sym = '';
+      if (item.kind === 'cmp') {
+        wire(x, y, x + 14, y);
+        wire(x + CW - 14, y, x + CW, y);
+        svg += `<rect class="tb-box" x="${x + 14}" y="${y - 11}" width="${CW - 28}" height="22"/>`;
+        svg += `<text class="tb-box-t" x="${cx}" y="${y + 4}">CMP ${esc(item.op)}</text>`;
+        const a = cellLabel(item.a, c, false);
+        const b = cellLabel(item.b, c, false);
+        name = slot(el, 'a', a.html);
+        sub = `<span class="tb-cell-sub">${slot(el, 'b', b.html)}</span>`;
+      } else {
+        wire(x, y, cx - 8, y);
+        wire(cx + 8, y, x + CW, y);
+        wire(cx - 8, y - 10, cx - 8, y + 10, 'tb-plate');
+        wire(cx + 8, y - 10, cx + 8, y + 10, 'tb-plate');
+        if (item.kind === 'tag' && item.nc) wire(cx - 6, y + 9, cx + 6, y - 9, 'tb-plate tb-thin');
+        if (item.kind === 'tag' && item.edge) svg += `<text class="tb-edge-t" x="${cx}" y="${y + 4}">${item.edge === 'P' ? '↑' : '↓'}</text>`;
+        const label = item.kind === 'tag' ? cellLabel(item.ref, c, false) : cellLabel(item.path, c, true, '(X)');
+        name = slot(el, item.kind === 'tag' ? 'ref' : 'path', label.html);
+        if (item.kind === 'tag') sym = `<span class="tb-cell-sym tb-sym-click" data-ract="nc" title="Click: normally open / closed"></span>`;
+        sub = item.guard
+          ? `<span class="tb-cell-sub tb-cell-guard">if ${slot(el, 'guard', cellLabel(item.guard, c, true).html)}</span>`
+          : label.sample ? `<span class="tb-cell-sub">${esc(label.sample)}</span>` : '';
+      }
+      const kind = item.kind === 'expr' ? ' tb-cell-expr' : item.kind === 'cmp' ? ' tb-cell-cmp' : '';
+      cell(el, col, row, `<span class="tb-cell-name">${name}</span>${sym}${sub}${item.kind === 'cmp' ? guardBadge(el, item.guard) : ''}`, kind);
+    }
+
+    function series(items: Elem[], col: number, row: number, span: number, listPath: GrafcetStudioLadderExpr.ElPath, c: Ctx): void {
+      let at = col;
+      items.forEach((item, index) => {
+        elem(item, at, row, [...listPath, index], c);
+        at += elemSize(item).w;
+      });
+      if (at < col + span) wire(X(at), Y(row), X(col + span), Y(row));
+    }
+
+    function loopText(el: string, joiner: string, list: string, filter: string | undefined, c: Ctx): string {
+      const inner = inList(c, list);
+      return `↻ ${joiner} each ${slot(el, 'list', cellLabel(list, c, true).html)}`
+        + (filter ? ` with ${slot(el, 'filter', cellLabel(filter, inner, true).html)}` : '');
+    }
+
+    function elem(item: Elem, col: number, row: number, path: GrafcetStudioLadderExpr.ElPath, c: Ctx): void {
+      if (item.kind === 'andEach') {
+        const el = 'e:' + L().pathKey(path);
+        const size = elemSize(item);
+        series(item.body, col, row, size.w, [...path, 'body'], inList(c, item.list));
+        svg += `<rect class="tb-loop-box" x="${X(col) + 2}" y="${top(row) + 2}" width="${size.w * CW - 4}" height="${size.h * CH - 4}"/>`;
+        pill(el, col, row, loopText(el, 'AND', item.list, item.filter, c) + ' <b>×n</b>');
+        return;
+      }
+      if (item.kind === 'par') {
+        const size = elemSize(item);
+        let at = row;
+        let last = row;
+        item.branches.forEach((branch, index) => {
+          const branchPath: GrafcetStudioLadderExpr.ElPath = [...path, 'b', index];
+          const items = branch.kind === 'series' ? branch.items : branch.body;
+          series(items, col, at, size.w, branchPath, branch.kind === 'series' ? c : inList(c, branch.list));
+          if (branch.kind === 'orEach') {
+            const el = 'b:' + L().pathKey(branchPath);
+            pill(el, col, at, loopText(el, 'OR', branch.list, branch.filter, c));
+          }
+          last = at;
+          at += seriesSize(items).h;
+        });
+        if (last > row) {
+          wire(X(col), Y(row), X(col), Y(last));
+          wire(X(col + size.w), Y(row), X(col + size.w), Y(last));
+        }
+        return;
+      }
+      contact(item, col, row, path, c);
+    }
+
+    // rails, logic, outputs
+    wire(X(0), 4, X(0), height - 4, 'tb-railv');
+    wire(X(coilCol + 1), 4, X(coilCol + 1), height - 4, 'tb-railv');
+    series(rung.series, 0, 0, logic.w, [], ctx);
+    const join = X(coilCol) + 8;
+    if (rung.coils.length > 1) wire(join, Y(0), join, Y(rung.coils.length - 1));
+    rung.coils.forEach((coil, index) => {
       const el = 'c:' + index;
-      return coil.instr === 'MOV'
-        ? `<span class="tb-coil tb-box${pickedCss(bk, el)}" data-el="${el}"><b>MOV</b>${opSlot(el, 'o0', operand(coil.operands[0], ctx))}<span class="tb-op">→</span>${opSlot(el, 'o1', operand(coil.operands[1], ctx))}</span>`
-        : `<span class="tb-coil${pickedCss(bk, el)}" data-el="${el}"><span class="tb-sym">(${coil.instr})</span>${opSlot(el, 'o0', operand(coil.operands[0], ctx))}</span>`;
-    }).join('');
-    return `<span class="tb-rail"></span>${seriesHtml(rung.series, ctx, [], bk)}<span class="tb-wire tb-grow"></span><span class="tb-coils">${coils}</span><span class="tb-rail"></span>`;
+      const x = X(coilCol);
+      const y = Y(index);
+      const cx = x + CW / 2;
+      wire(index === 0 ? x : join, y, coil.instr === 'MOV' ? x + 14 : cx - 13, y);
+      wire(coil.instr === 'MOV' ? x + CW - 14 : cx + 13, y, x + CW, y);
+      let inner: string;
+      if (coil.instr === 'MOV') {
+        svg += `<rect class="tb-box" x="${x + 14}" y="${y - 11}" width="${CW - 28}" height="22"/><text class="tb-box-t" x="${cx}" y="${y + 4}">MOV</text>`;
+        const src = cellLabel(coil.operands[0] || '', ctx, false);
+        const dst = cellLabel(coil.operands[1] || '', ctx, false);
+        inner = `<span class="tb-cell-name">${slot(el, 'o0', src.html)}</span><span class="tb-cell-sub">→ ${slot(el, 'o1', dst.html)}</span>`;
+      } else {
+        svg += `<path class="tb-coil-arc" d="M${cx - 7} ${y - 11} A13 13 0 0 0 ${cx - 7} ${y + 11} M${cx + 7} ${y - 11} A13 13 0 0 1 ${cx + 7} ${y + 11}"/>`;
+        const letter = coil.instr === 'OUT' ? '' : coil.instr === 'SET' ? 'S' : coil.instr === 'RES' ? 'R' : 'RST';
+        if (letter) svg += `<text class="tb-coil-t" x="${cx}" y="${y + 4}">${letter}</text>`;
+        const target = cellLabel(coil.operands[0] || '', ctx, false);
+        inner = `<span class="tb-cell-name">${slot(el, 'o0', target.html)}</span>${target.sample ? `<span class="tb-cell-sub">${esc(target.sample)}</span>` : ''}`;
+      }
+      cell(el, coilCol, index, inner, ' tb-cell-coil');
+    });
+
+    return `<div class="tb-grid" style="width:${width}px;height:${height}px"><svg width="${width}" height="${height}" aria-hidden="true">${svg}</svg>${cells}</div>`;
   }
 
   function toolButton(act: string, label: string, title: string): string {
