@@ -42,4 +42,27 @@ public class TemplateConditionHelperTests
     {
         Assert.Equal(expected, Render(template, Model));
     }
+
+    // A JSON model gives numbers as long (or double); a whole number written in the template is an int.
+    // (Handlebars.Net passes a literal like 0.5 as a string, so only whole numbers compare as numbers.)
+    private static readonly Dictionary<string, object?> NumberModel = new()
+    {
+        ["Step"] = 20L,
+        ["Whole"] = 2.0,
+        ["Count"] = 3,
+        ["Text"] = "20"
+    };
+
+    [Theory]
+    [InlineData("{{#if (eq Step 20)}}y{{else}}n{{/if}}", "y")]
+    [InlineData("{{#if (eq Step 21)}}y{{else}}n{{/if}}", "n")]
+    [InlineData("{{#if (ne Step 20)}}y{{else}}n{{/if}}", "n")]
+    [InlineData("{{#if (eq Count 3)}}y{{else}}n{{/if}}", "y")]
+    [InlineData("{{#if (eq Whole 2)}}y{{else}}n{{/if}}", "y")]
+    [InlineData("{{#if (eq Step Text)}}y{{else}}n{{/if}}", "n")]
+    [InlineData("{{#if (eq Text \"20\")}}y{{else}}n{{/if}}", "y")]
+    public void EqNe_CompareNumbersByValue(string template, string expected)
+    {
+        Assert.Equal(expected, Render(template, NumberModel));
+    }
 }

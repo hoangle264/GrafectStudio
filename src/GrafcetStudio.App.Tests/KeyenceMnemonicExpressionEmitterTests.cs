@@ -165,12 +165,13 @@ public class KeyenceMnemonicExpressionEmitterTests
     }
 
     [Theory]
-    [InlineData("( | )")]
-    [InlineData("A & ( | )")]
-    [InlineData("A & ()")]
     [InlineData("| |A")]
     [InlineData("|")]
-    public void Parse_EmptyGroupOrDoubleLeadingOperator_StillFails(string expression)
+    [InlineData("( | | )")]
+    [InlineData("( | A | )")]
+    [InlineData("!( | )")]
+    [InlineData("A & !()")]
+    public void Parse_DoubleLeadingOperatorOrNegatedEmptyGroup_StillFails(string expression)
     {
         var ex = Assert.Throws<GrafcetStudio.App.Expressions.LogicExpressionParseException>(
             () => KeyenceMnemonicExpressionEmitter.Parse(expression));
@@ -178,13 +179,54 @@ public class KeyenceMnemonicExpressionEmitterTests
         Assert.Contains("Invalid Keyence mnemonic expression", ex.Message);
     }
 
+    // An empty group is a loop that rendered no item: it is never true.
+    [Theory]
+    [InlineData("()")]
+    [InlineData("( | )")]
+    [InlineData("( & )")]
+    [InlineData("A & ( | )")]
+    [InlineData("( | () | ( | ))")]
+    [InlineData("(( | ) & A) | ()")]
+    public void Parse_OnlyEmptyGroups_IsFalse(string expression)
+    {
+        Assert.True(GrafcetStudio.App.Expressions.LogicExpressionUtilities.IsFalse(KeyenceMnemonicExpressionEmitter.Parse(expression)));
+    }
+
+    [Theory]
+    [InlineData("A | ()", new[] { "LD   A" })]
+    [InlineData("( | (MR300 | MR304) & !MR1200 | ( | )) & !MR1000", new[] { "LD   MR300", "OR   MR304", "ANB  MR1200", "ANB  MR1000" })]
+    [InlineData("B & ( | A | () & C)", new[] { "LD   B", "AND  A" })]
+    public void EmitCondition_EmptyGroupInsideAnOr_IsDropped(string expression, string[] expected)
+    {
+        var lines = KeyenceMnemonicExpressionEmitter.EmitCondition(expression, Array.Empty<DeviceVariable>());
+
+        Assert.Equal(expected, lines);
+    }
+
     [Fact]
-    public void Parse_EmptyGroupAtTheStart_SaysWhatIsMissing()
+    public void EmitCondition_OnlyEmptyGroups_Fails()
     {
         var ex = Assert.Throws<GrafcetStudio.App.Expressions.LogicExpressionParseException>(
-            () => KeyenceMnemonicExpressionEmitter.Parse("( | )"));
+            () => KeyenceMnemonicExpressionEmitter.EmitCondition("( | )", Array.Empty<DeviceVariable>()));
 
-        Assert.True(ex.Message.Contains("expected a tag, '!', or '(' after '|'"), ex.Message);
+        Assert.Contains("only empty groups", ex.Message);
+    }
+
+    [Fact]
+    public void ConvertPseudoExpressions_ConditionOnlyEmptyGroups_DropsTheRungWithAComment()
+    {
+        var rendered = ";Cmd.CtrlWork\n( | ) -> SET Y0100, RES MR501\nMR100 & ( | ) -> OUT MR500\nMR102 -> OUT MR502";
+
+        var output = MnemonicEmitter.ConvertPseudoExpressions(rendered, new List<DeviceVariable>());
+
+        Assert.Equal(new[]
+        {
+            ";Cmd.CtrlWork",
+            "; skipped, no condition: SET Y0100, RES MR501",
+            "; skipped, no condition: OUT MR500",
+            "LD   MR102",
+            "OUT  MR502"
+        }, SplitLines(output));
     }
 
     [Fact]
@@ -229,7 +271,8 @@ public class KeyenceMnemonicExpressionEmitterTests
     [Theory]
     [InlineData("A -> SET MR500, FOO MR501", "\"FOO MR501\" is not an output instruction")]
     [InlineData("A -> SET MR500, ", "\"\" is not an output instruction")]
-    [InlineData("( | ) -> OUT MR500", "Invalid Keyence mnemonic expression")]
+    [InlineData("!( | ) -> OUT MR500", "'!' before an empty group")]
+    [InlineData("( | ) -> MOV DM10", "MOV needs a source and a destination")]
     public void ConvertPseudoExpressions_BadRung_ErrorNamesFileAndLine(string line, string expectedFragment)
     {
         var ex = Assert.Throws<GrafcetStudio.App.Expressions.LogicExpressionParseException>(

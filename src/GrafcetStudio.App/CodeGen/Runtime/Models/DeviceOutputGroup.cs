@@ -185,6 +185,12 @@ public class DeviceCommandFlowGroup
     /// </summary>
     public string StepCondition { get; init; } = string.Empty;
 
+    /// <summary>
+    /// The same for the steps' done bits, for projects whose commands follow Done instead of Execute:
+    /// <c>MR101</c> or <c>(MR101 | MR103)</c>; empty when no step has a done bit (guard with <c>{{#if DoneCondition}}</c>).
+    /// </summary>
+    public string DoneCondition { get; init; } = string.Empty;
+
     public int Index { get; init; }
 
     public bool IsFirst { get; init; }

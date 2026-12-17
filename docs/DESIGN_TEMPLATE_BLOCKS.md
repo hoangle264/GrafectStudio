@@ -38,7 +38,7 @@ Quy ước của dạng chuẩn:
   - `==` → `(eq X "v")`
   - `!=` → `(ne X "v")`
 - Ô giá trị: chuỗi thì in có `"…"`; trường kiểu số thì in không có ngoặc kép.
-  - Lưu ý cho P2: `eq` dùng `Equals(object, object)`. Số từ JSON (`long`) so với số viết trong hbs (`int`) sẽ ra *khác nhau*. Cần thử trên dữ liệu thật trước khi cho phép so sánh số.
+  - `eq`/`ne` so hai số theo giá trị (`TemplateManager.ValuesEqual`, 2026-12-17): số từ JSON (`long`) bằng số nguyên viết trong hbs (`int`). Số và chuỗi vẫn khác nhau (`20` khác `"20"`). Handlebars.Net truyền số thập phân viết trong hbs (`0.5`) dưới dạng chuỗi, nên chỉ số nguyên mới so được như số.
 - Nhiều dòng điều kiện thì nối bằng một phép **chung cho cả khối**, AND hoặc OR (không trộn): `(and c1 c2 …)` / `(or c1 c2 …)`.
 - Vì đã có *không có*, không cần khối Trừ khi riêng.
 
@@ -84,6 +84,23 @@ Parser của dòng Rung chỉ đọc đúng dạng do printer sinh ra.
 - Nút **nhân bản rung**: cần khi hai nhánh Nếu / Nếu không có rung gần giống nhau.
 - Ô nhập là địa chỉ (`MR1000`, `T#2S`, `#10`) thì giữ nguyên. Ô nhập là tên trường thì thành chip `{{…}}`.
 
+### Hộp Function Block (đã chốt 2026-12-17, chưa làm)
+- Lệnh ra kiểu **hộp FB**: hộp vuông ở cột lệnh ra, **đứng một mình** (rung có hộp FB thì không có cuộn nào khác). Bên trái có thể có điều kiện hoặc không (không có thì là gọi không điều kiện).
+- Nội dung hộp gõ tự do trong Properties, ví dụ `FBCALL {{input1}} ??? true {{input2}}`. Gõ `{{` thì gợi ý trường theo phạm vi; trường không tìm thấy thì chip đỏ.
+- Dạng chuẩn trong .hbs:
+  ```
+  <điều kiện> -> FB
+  FBCALL {{input1}} ??? true {{input2}}
+  END_FB
+  ```
+  Không ghi trên một dòng `->`: phần sau `->` bị tách theo dấu phẩy, và lệnh lạ sau `->` phải tiếp tục bị báo lỗi (bắt lỗi gõ như `SETT`).
+- C#: sinh điều kiện một lần, rồi in nguyên các dòng giữa `-> FB` và `END_FB` (đã qua Handlebars). Không resolve địa chỉ, không đổi khoảng trắng, không qua `FormatCustom`. Dòng `END_FB` không ra output.
+- `???` là tham số bỏ trống: FB tự lấy giá trị mặc định. Giữ nguyên chữ, không cảnh báo.
+- Trong hộp chỉ cho chip đơn `{{path}}` / `{{../path}}`, không cho `{{#if}}` / `{{#each}}`.
+- Ladder: hộp hiện dòng đầu kèm chip; rê chuột thì xem toàn bộ nội dung.
+- Cần thử trên KV STUDIO: một khối điều kiện `LD…` có áp cho nhiều dòng lệnh liên tiếp trong hộp không. Một dòng thì chắc chắn đúng.
+- Nơi gắn trong C#: `KeyenceFunctionBlockInstruction` (đang là placeholder, `BlockName` / `Body`) hoặc `KeyenceCustomInstruction` in nguyên dòng; chỗ đọc dòng rung là `MnemonicEmitter.ConvertPseudoExpressions`.
+
 ### Cố ý không làm
 - `!( … )` có nhiều tiếp điểm.
 - Cuộn có điều kiện riêng: đặt cả rung vào trong khối Nếu.
@@ -121,8 +138,8 @@ Parser của dòng Rung chỉ đọc đúng dạng do printer sinh ra.
 **(b) Toán tử đứng đầu nhóm**
 - Trong `LogicExpressionParser`, `&` hoặc `|` đứng ngay đầu biểu thức hoặc ngay sau `(` thì bỏ qua.
 - Chỉ bật cho Keyence (`LogicExpressionParserOptions.AllowLeadingOperator`). Siemens vẫn báo lỗi với `|A`.
-- Nhóm rỗng `()` / `( | )` thì báo lỗi kèm file và dòng.
-- **Điều kiện rỗng thì giữ hành vi cũ** (chỉ in lệnh ra, không có LD). Golden Keyence dựa vào hành vi này qua `{{#if isFirst}} -> SET …`. Vì vậy printer của khối Rung phải luôn có ít nhất một tiếp điểm cố định, hoặc cảnh báo khi rung chỉ gồm phần lặp.
+- Nhóm rỗng `()` / `( | )` (vòng lặp không ra phần tử nào) là **luôn sai** (đổi 2026-12-17, trước đây báo lỗi): `A | ()` thành `A`, `A & ()` thành luôn sai. Cả điều kiện luôn sai thì **bỏ rung**, thay bằng dòng `; skipped, no condition: SET …`. `!()` vẫn báo lỗi. Nhờ vậy không cần cảnh báo trong Blocks: rung chỉ gồm phần lặp (như cả 2 rung của cylinder) là bình thường.
+- **Điều kiện rỗng thì giữ hành vi cũ** (chỉ in lệnh ra, không có LD). Golden Keyence dựa vào hành vi này qua `{{#if isFirst}} -> SET …`. Khác với nhóm rỗng: printer của khối Rung luôn bọc nhóm song song trong `( … )`, nên vòng lặp rỗng ra `()` chứ không ra điều kiện rỗng.
 
 **(c) Helper `and`, `or`, `not`, `ne`**
 - Đăng ký trong `TemplateManager` cạnh `eq`.
@@ -173,6 +190,7 @@ Phác thảo cylinder ở dạng chuẩn:
 | P2 | **Đã làm** (5255b4a): panel thư viện (khối + trường theo phạm vi của khối đang chọn), chip (đỏ khi không tìm thấy), kéo thả (khối, trường: danh sách thành FOR EACH, trường khác thành IF, tự thêm `../`), nhấp đúp để sửa, sửa điều kiện IF (is set / is empty / == / !=, AND/OR, +/×, ELSE), Del, thu gọn, Ctrl+Z/Ctrl+Y. Rung tạm sửa bằng text (một dòng `->`) cho tới P3 | — |
 | P3 | **Đã làm** (4d51cc9): bấm chọn tiếp điểm / vòng lặp / nhánh OR / cuộn; thanh công cụ dưới rung (loại tiếp điểm, NO↔NC, sườn, phép so sánh, "Only if…", + AND, + OR, + AND each, + OR each, lọc, xoá, lệnh ra OUT/SET/RES/RST/MOV, + Output, "Edit as text"); bấm ký hiệu để đổi NO/NC; nhấp đúp toán hạng để gõ (gợi ý trường theo phạm vi, tên trường tự bọc `{{ }}`, địa chỉ giữ nguyên); thả trường lên toán hạng (tự thêm `../`); Del xoá phần đang chọn; nút nhân bản cho mọi khối. "Only if…" bị tắt ở tiếp điểm đầu hàng (dạng chuẩn không cho) | khoảng 700 |
 | Chuyển template | `devices/cylinder.hbs` (6987084) và `unit.hbs` (không được git theo dõi) đã ở dạng chuẩn, mở được bằng Blocks. Đã so mnemonic với bản cũ bằng generator Keyence trên cùng dữ liệu: giống hệt, trừ điều kiện chuyển bước có `|` (sửa lỗi thiếu ngoặc) | — |
+| Sau review | **Đã làm, chưa commit** (2026-12-17): nhóm rỗng `()` là luôn sai, rung luôn sai thì bỏ, thay bằng dòng `; skipped, no condition: …`; `eq`/`ne` so số theo giá trị; `DoneCondition` cạnh `StepCondition` (OR các bit Done của flow; step bit luôn có Done vì `RuntimePlanBuilder` bắt buộc). `FormatCustom` `{Mnemonic,-4}` chỉ ảnh hưởng MOV (lệnh custom duy nhất, mới có trên nhánh này), khớp với `MOV  ` viết tay trước đây. Còn lại: bộ template Execute/Done, giao diện tab + Properties, hộp FB | — |
 | P4 | Khi cần: else-if, partial, copy/dán khối, xem ladder của output đã render | — |
 
 ## Test

@@ -18,13 +18,51 @@ public static class LogicExpressionParser
             throw new LogicExpressionParseException($"Invalid {options.ExpressionDescription} at position 0: expression is empty. Grammar: {Grammar}");
         }
 
+        LogicExpression parsed;
         try
         {
-            return BuildExpressionParser(tagTokenParser, options.AllowLeadingOperator).Parse(expr).Normalize();
+            parsed = BuildExpressionParser(tagTokenParser, options.AllowLeadingOperator).Parse(expr).Normalize();
         }
         catch (ParseException ex)
         {
             throw new LogicExpressionParseException(BuildFriendlyMessage(expr, ex, options), ex);
+        }
+
+        return options.AllowLeadingOperator ? RemoveEmptyGroups(parsed, options).Normalize() : parsed;
+    }
+
+    /// <summary>An empty group is FALSE: dropped from an OR, it makes an AND FALSE. Only the whole condition may stay FALSE.</summary>
+    private static LogicExpression RemoveEmptyGroups(LogicExpression expression, LogicExpressionParserOptions options)
+    {
+        var type = expression.Type?.Trim().ToUpperInvariant();
+        switch (type)
+        {
+            case "NOT":
+                var child = expression.Node is null ? null : RemoveEmptyGroups(expression.Node, options);
+                if (LogicExpressionUtilities.IsFalse(child))
+                {
+                    throw new LogicExpressionParseException($"Invalid {options.ExpressionDescription}: '!' before an empty group '()'. Grammar: {Grammar}");
+                }
+
+                return child is null ? expression : LogicExpressionUtilities.CreateNot(child);
+            case "AND":
+                var andNodes = expression.Nodes.Select(node => RemoveEmptyGroups(node, options)).ToList();
+                return andNodes.Any(LogicExpressionUtilities.IsFalse)
+                    ? LogicExpressionUtilities.CreateFalse()
+                    : LogicExpressionUtilities.CreateLogical("AND", andNodes);
+            case "OR":
+                var orNodes = expression.Nodes
+                    .Select(node => RemoveEmptyGroups(node, options))
+                    .Where(node => !LogicExpressionUtilities.IsFalse(node))
+                    .ToList();
+                return orNodes.Count switch
+                {
+                    0 => LogicExpressionUtilities.CreateFalse(),
+                    1 => orNodes[0],
+                    _ => LogicExpressionUtilities.CreateLogical("OR", orNodes)
+                };
+            default:
+                return expression;
         }
     }
 
@@ -91,9 +129,16 @@ public static class LogicExpressionParser
             .Or(edgeTag)
             .Or(tagToken.Select(tag => LogicExpressionUtilities.CreateTag(tag)));
 
+        // "()" / "( | )": a loop that rendered no item, FALSE (only with leading operators: top level stays an error).
+        var groupInside = allowLeadingOperator
+            ? groupBody.Or(
+                from lead in Sprache.Parse.Chars('&', '|').Token().Optional()
+                select LogicExpressionUtilities.CreateFalse())
+            : groupBody;
+
         parenthesizedExpression =
             from open in Sprache.Parse.Char('(').Token()
-            from expr in groupBody
+            from expr in groupInside
             from close in Sprache.Parse.Char(')').Token()
             select expr;
 

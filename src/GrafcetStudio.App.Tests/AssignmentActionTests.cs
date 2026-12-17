@@ -403,6 +403,7 @@ public class AssignmentActionTests
             // The numeric (CASE) AutoFlow also calls ServoOn but is left out of the groups.
             Assert.Equal(new[] { "C", "Q", "T" }, servoOn.FlowGroups.Select(group => group.Name));
             Assert.Equal("(MR100 | MR102)", servoOn.FlowGroups.Single(group => group.Name == "T").StepCondition);
+            Assert.Equal("(MR101 | MR103)", servoOn.FlowGroups.Single(group => group.Name == "T").DoneCondition);
             Assert.Null(servoOn.FlowGroups.Single(group => group.Name == "C").flowVariable);
 
             var templates = new TemplateManager(Handlebars.Create());
@@ -416,6 +417,33 @@ public class AssignmentActionTests
 
             Assert.Equal(
                 "LD MR300\nOR MR302\nLD MR200\nOR MR202\nANB MR2205\nORL\nLD MR100\nOR MR102\nANB MR2105\nORL\nOUT MR501",
+                string.Join("\n", output.Split('\n').Select(line => System.Text.RegularExpressions.Regex.Replace(line.Trim(), @"\s+", " ")).Where(line => line.Length > 0)));
+        }
+        finally { File.Delete(path); }
+    }
+
+    // A Done-based template (block form): the same rung as the Execute one, with the DoneCondition chip.
+    [Fact]
+    public void FlowGroups_DoneCondition_DrivesADoneBasedRung()
+    {
+        var path = WriteServoLibrary();
+        try
+        {
+            var payload = BuildServoPayload(path);
+            payload.Flows.Add(BitFlowCallingServoOn("T", 100, "MR2105"));
+            payload.Flows.Add(BitFlowCallingServoOn("C", 300, null));
+
+            var templates = new TemplateManager(Handlebars.Create());
+            templates.RegisterPartial("device_servo",
+                "{{#each Commands}}{{#if (eq CommandId \"Cmd.ServoOn\")}}" +
+                "({{#each FlowGroups}}{{#if DoneCondition}} | ({{DoneCondition}}){{#if flowVariable.signalAddresses.Skip}} & !{{flowVariable.signalAddresses.Skip}}{{/if}}{{/if}}{{/each}}) -> OUT {{PhysicalOutputRef}}\n" +
+                "{{/if}}{{/each}}");
+            templates.LoadTemplate("uc.main", "{{#each deviceOutputGroups}}{{renderDevice this}}{{/each}}");
+
+            var output = new KeyenceGenerator(templates, new SequenceResolver()).GenerateUnitContent(payload).Replace("\r\n", "\n");
+
+            Assert.Equal(
+                "LD MR301\nOR MR303\nLD MR101\nOR MR103\nANB MR2105\nORL\nOUT MR501",
                 string.Join("\n", output.Split('\n').Select(line => System.Text.RegularExpressions.Regex.Replace(line.Trim(), @"\s+", " ")).Where(line => line.Length > 0)));
         }
         finally { File.Delete(path); }

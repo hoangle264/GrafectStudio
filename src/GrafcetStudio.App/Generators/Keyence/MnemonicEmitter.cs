@@ -135,7 +135,19 @@ public static class MnemonicEmitter
         }
 
         // An empty condition writes the outputs alone, as before ("{{#if isFirst}} -> SET {{execAddress}}").
-        var lines = EmitConditionLines(condition, vars).ToList();
+        var lines = new List<string>();
+        if (!string.IsNullOrWhiteSpace(condition))
+        {
+            var parsed = KeyenceMnemonicExpressionEmitter.Parse(condition);
+            if (LogicExpressionUtilities.IsFalse(parsed))
+            {
+                // Every loop of the condition rendered nothing ("( | ) -> SET Y0100"): the rung can never be on.
+                mnemonicLines = new List<string> { $"; skipped, no condition: {instructionPart}" };
+                return true;
+            }
+
+            lines.AddRange(KeyenceMnemonicExpressionEmitter.EmitCondition(parsed, vars.ToList()));
+        }
         foreach (var instruction in instructions)
         {
             lines.AddRange(SplitMnemonicLines(KeyenceMnemonicInstructionEmitter.Format(instruction)));

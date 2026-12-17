@@ -92,6 +92,11 @@ public static class KeyenceMnemonicExpressionEmitter
         options ??= new KeyenceExpressionEmitOptions();
         var lines = new List<string>();
         var normalized = expression.Normalize();
+        if (LogicExpressionUtilities.IsFalse(normalized))
+        {
+            // A rung line drops itself first (MnemonicEmitter); anywhere else there is no logic to write.
+            throw new LogicExpressionParseException("Invalid Keyence mnemonic expression: the condition is only empty groups '()'");
+        }
 
         if (options.Mode == KeyenceExpressionEmitMode.AndWithCurrent)
         {
