@@ -13,7 +13,7 @@ namespace GrafcetStudioLadderExpr {
   /** `guard`: the contact is there only when that field is truthy ({{#if guard}} & X{{/if}}). */
   export type Contact =
     | { kind: 'tag'; ref: string; nc: boolean; edge?: 'P' | 'F'; guard?: string }
-    | { kind: 'cmp'; a: string; b: string; op: CmpOp; guard?: string }
+    | { kind: 'cmp'; a: string; b: string; op: CmpOp | string; guard?: string }   // op: =, <>, ... or {{{field}}}
     | { kind: 'expr'; path: string; guard?: string };
   export interface Par { kind: 'par'; branches: Branch[] }
   /** AND of `body` for each item of `list` (that passes `filter`). */
@@ -108,6 +108,7 @@ namespace GrafcetStudioLadderExpr {
   type Token =
     | { t: 'op'; v: string }                         // & | ! ( ) , and compare operators
     | { t: 'operand'; v: string }
+    | { t: 'opfield'; v: string }                    // {{{field}}}: a compare operator taken from data
     | { t: 'edge'; v: 'P' | 'F' }
     | { t: 'if'; v: string } | { t: 'endif'; v: '' }
     | { t: 'each'; v: string } | { t: 'endeach'; v: '' };
@@ -132,6 +133,13 @@ namespace GrafcetStudioLadderExpr {
           tokens.push(tag[1] === '/if' ? { t: 'endif', v: '' } : { t: 'endeach', v: '' });
         }
         i += tag[0].length;
+        continue;
+      }
+      const triple = rest.match(/^\{\{\{([^{}]*)\}\}\}/);
+      if (triple) {
+        if (!isPath(triple[1]) || triple[1] !== triple[1].trim()) throw new ParseError(`"${triple[0]}": only a field name is allowed in {{{ }}}`);
+        tokens.push({ t: 'opfield', v: triple[0] });
+        i += triple[0].length;
         continue;
       }
       const operand = rest.match(OPERAND);
@@ -255,6 +263,7 @@ namespace GrafcetStudioLadderExpr {
         this.take();
         if (this.isOp('(')) throw new ParseError('"!( ... )" cannot be drawn as ladder');
       }
+      if (this.peek()?.t === 'opfield') throw new ParseError(`"${this.peek()!.v}": {{{ }}} is only for the compare of CMP(a, b, {{{field}}})`);
       const operand = this.expect('operand', 'a contact');
       if (operand.v === 'CMP' && this.isOp('(')) {
         if (nc) throw new ParseError('"!CMP(...)" cannot be drawn as ladder');
@@ -264,9 +273,11 @@ namespace GrafcetStudioLadderExpr {
         const b = this.expect('operand', 'a CMP operand').v;
         this.expectOp(',');
         const op = this.take();
-        if (op.t !== 'op' || !CMP_OPS.includes(op.v as CmpOp)) throw new ParseError('expected a compare operator (=, <>, <, >, <=, >=)');
+        if (op.t !== 'opfield' && (op.t !== 'op' || !CMP_OPS.includes(op.v as CmpOp))) {
+          throw new ParseError('expected a compare operator (=, <>, <, >, <=, >=) or a field in {{{ }}}');
+        }
         this.expectOp(')');
-        return { kind: 'cmp', a, b, op: op.v as CmpOp };
+        return { kind: 'cmp', a, b, op: op.v };
       }
       const edge = this.peek()?.t === 'edge' ? (this.take().v as 'P' | 'F') : undefined;
       return edge ? { kind: 'tag', ref: operand.v, nc, edge } : { kind: 'tag', ref: operand.v, nc };
@@ -509,6 +520,12 @@ namespace GrafcetStudioLadderExpr {
   }
 
   /** An operand as typed: address characters and {{field}} chips (MR100, T#2S, #{{StepValue}}). */
+  /** A compare taken from a field: {{{compare}}} -> "compare"; null for a fixed operator. */
+  export function cmpField(op: string): string | null {
+    const match = op.match(/^\{\{\{([^{}]+)\}\}\}$/);
+    return match ? match[1] : null;
+  }
+
   export function isOperand(text: string): boolean {
     const match = text.match(OPERAND);
     return !!match && match[0] === text && operandOk(text);
@@ -521,6 +538,7 @@ namespace GrafcetStudioLadderExpr {
     printCondition(series: Elem[]): string;
     isPath(text: string): boolean;
     isOperand(text: string): boolean;
+    cmpField(op: string): string | null;
     pathKey(path: ElPath): string;
     parsePath(key: string): ElPath;
     listAt(rung: Rung, listPath: ElPath): Elem[] | null;
@@ -533,7 +551,7 @@ namespace GrafcetStudioLadderExpr {
   }
 
   export const api: LadderExprApi = {
-    FB_END, parseRung, printRung, printCondition, isPath, isOperand, pathKey, parsePath, listAt, elemAt, branchAt,
+    FB_END, parseRung, printRung, printCondition, isPath, isOperand, cmpField, pathKey, parsePath, listAt, elemAt, branchAt,
     loopLists, editRung, newContact, cloneRung
   };
 }

@@ -244,7 +244,8 @@ namespace GrafcetStudioTemplateBlocksUi {
         wire(x, y, x + 14, y);
         wire(x + CW - 14, y, x + CW, y);
         svg += `<rect class="tb-box" x="${x + 14}" y="${y - 11}" width="${CW - 28}" height="22"/>`;
-        svg += `<text class="tb-box-t" x="${cx}" y="${y + 4}">CMP ${esc(item.op)}</text>`;
+        const opField = L().cmpField(item.op);
+        svg += `<text class="tb-box-t" x="${cx}" y="${y + 4}">CMP ${esc(opField ? '[' + shortName(opField) + ']' : item.op)}</text>`;
         const a = cellLabel(item.a, c, false);
         const b = cellLabel(item.b, c, false);
         name = slot(el, 'a', a.html);
@@ -396,7 +397,7 @@ namespace GrafcetStudioTemplateBlocksUi {
   /** A text box for one operand of the picked part (data-el / data-op), with the fields in scope to pick from. */
   function propsOperand(key: string, rung: Rung, el: string, op: string, placeholder = '', disabled = false): string {
     const raw = operandOf(rung, el, op);
-    const value = PATH_OPS.includes(op) ? raw : operandText(raw);
+    const value = op === 'op' ? L().cmpField(raw) || raw : PATH_OPS.includes(op) ? raw : operandText(raw);
     const list = `tb-props-dl-${propsLists++}`;
     const options = disabled ? '' : fieldOptions(rungChain(key, el, op)).map(path => `<option value="${esc(path)}">`).join('');
     return `<input class="pg-input mono" data-pk="op" data-el="${el}" data-op="${op}" list="${list}" value="${esc(value)}"`
@@ -422,7 +423,10 @@ namespace GrafcetStudioTemplateBlocksUi {
         + propsRow('Edge', propsSelect('ract', 'edge', [['', 'none'], ['P', 'rising ↑'], ['F', 'falling ↓']], elem.edge || ''));
     } else if (elem.kind === 'cmp') {
       rows += propsRow('Left', propsOperand(key, rung, el, 'a'))
-        + propsRow('Compare', propsSelect('ract', 'cmpop', ['=', '<>', '<', '>', '<=', '>='].map(op => [op, op] as [string, string]), elem.op))
+        + propsRow('Compare', propsSelect('ract', 'cmpop', [...['=', '<>', '<', '>', '<=', '>='].map(op => [op, op] as [string, string]), ['field', 'From a field…']],
+          L().cmpField(elem.op) ? 'field' : elem.op))
+        + (L().cmpField(elem.op) ? propsRow('Compare field', propsOperand(key, rung, el, 'op'),
+          'A field holding =, <>, <, >, <= or >= (written {{{field}}} so < and > are not escaped)') : '')
         + propsRow('Right', propsOperand(key, rung, el, 'b'), 'A number is written with #, e.g. #20 or #{{StepValue}}');
     } else {
       rows += propsRow('Field', propsOperand(key, rung, el, 'path'), 'A field whose value is a whole condition, e.g. StepCondition = (MR300 | MR304); written in brackets');
@@ -1022,10 +1026,12 @@ namespace GrafcetStudioTemplateBlocksUi {
       const el = edit.el || '';
       const op = edit.op || '';
       const bare = text.replace(/^\{\{\s*|\s*\}\}$/g, '');
-      const typed = !text && OPTIONAL_OPS.includes(op) ? ''
+      const field = text.replace(/^\{\{\{?\s*|\s*\}?\}\}$/g, '');
+      const typed = op === 'op' ? (isPath(field) ? `{{{${field}}}}` : null)
+        : !text && OPTIONAL_OPS.includes(op) ? ''
         : PATH_OPS.includes(op) ? (isPath(bare) ? bare : null)
         : typedOperand(text, rungChain(edit.key, el, op));
-      if (typed === null) { status(`"${text}" is not ${PATH_OPS.includes(op) ? 'a field' : 'a field or an address'}`); draw(); return; }
+      if (typed === null) { status(`"${text}" is not ${PATH_OPS.includes(op) || op === 'op' ? 'a field' : 'a field or an address'}`); draw(); return; }
       const rung = withOperand(block.rung, el, op, typed);
       if (!rung) { draw(); return; }
       block.rung = rung;
@@ -1208,7 +1214,8 @@ namespace GrafcetStudioTemplateBlocksUi {
       } else if (name === 'edge' && elem.kind === 'tag') {
         if (value === 'P' || value === 'F') elem.edge = value; else delete elem.edge;
       } else if (name === 'cmpop' && elem.kind === 'cmp') {
-        elem.op = value as GrafcetStudioLadderExpr.CmpOp;
+        if (value === 'field' && L().cmpField(elem.op)) return;
+        elem.op = value === 'field' ? '{{{compare}}}' : value;
       } else if (name === 'guard') {
         if (elem.guard) delete elem.guard; else elem.guard = 'Field';
       } else if (name === 'type' && value !== elem.kind) {

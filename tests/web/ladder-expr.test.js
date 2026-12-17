@@ -138,3 +138,15 @@ for (const [name, text, expect] of [
   ['helper inside the box', 'A -> FB\nFBCALL {{eq a b}}\nEND_FB', /only a field is allowed/],
   ['two lines without FB', 'A -> OUT Y\nB', /one line/]
 ]) run('FB box refused: ' + name, () => refuse(text), new RegExp('^OK .*' + expect.source));
+
+// ---- compare taken from a field: CMP(a, b, {{{compare}}}) ----
+const CMP_FIELD = '{{active}} & CMP({{errorIdSignal}}, #{{errorCode}}, {{{compare}}}) -> OUT {{errorName}}';
+run('round trip: compare from a field', () => roundTrip(CMP_FIELD), 'OK same');
+run('compare from a field reads as a CMP with that op', () => { const c = rungOf(CMP_FIELD).series[1]; return c.kind + ' ' + c.op + ' ' + L.cmpField(c.op); }, 'OK cmp {{{compare}}} compare');
+run('a fixed compare is not a field', () => String(L.cmpField('>=')), 'OK null');
+for (const [name, line, expect] of [
+  ['spaces inside {{{ }}}', 'CMP(A, B, {{{ compare }}}) -> OUT Y', /only a field name/],
+  ['helper inside {{{ }}}', 'CMP(A, B, {{{eq a b}}}) -> OUT Y', /only a field name/],
+  ['{{{field}}} as a contact', 'A & {{{x}}} -> OUT Y', /only for the compare of CMP/],
+  ['{{field}} as the compare', 'CMP(A, B, {{compare}}) -> OUT Y', /compare operator/]
+]) run('refused: ' + name, () => refuse(line), new RegExp('^OK .*' + expect.source));

@@ -341,6 +341,31 @@ public class KeyenceMnemonicExpressionEmitterTests
         Assert.Equal(new[] { "; skipped, no condition: FB FBCALL MR100 ???", "LD   MR102", "OUT  MR502" }, SplitLines(output));
     }
 
+    [Theory]
+    [InlineData(">=", "AND>=")]
+    [InlineData("<", "AND<")]
+    public void CompareFromAField_TemplateInBlockForm_UsesTheFieldAsTheOperator(string compare, string mnemonic)
+    {
+        // CMP(a, b, {{{compare}}}): the block editor's compare taken from data (the Alarm rows' Compare column).
+        var template = "{{#each alarms}}\n{{active}} & CMP({{errorIdSignal}}, #{{errorCode}}, {{{compare}}}) -> OUT {{errorName}}\n{{/each}}\n";
+        var model = new Dictionary<string, object?>
+        {
+            ["alarms"] = new List<object>
+            {
+                new Dictionary<string, object?> { ["active"] = "MR100", ["errorIdSignal"] = "DM50", ["errorCode"] = 3, ["compare"] = compare, ["errorName"] = "MR600" }
+            }
+        };
+        var templates = new GrafcetStudio.CodeGen.Template.TemplateManager(HandlebarsDotNet.Handlebars.Create());
+        templates.LoadTemplate("t", template);
+
+        var lines = SplitLines(MnemonicEmitter.ConvertPseudoExpressions(templates.Render("t", model), new List<DeviceVariable>()));
+
+        Assert.Equal("LD   MR100", lines[0]);
+        Assert.StartsWith(mnemonic + " ", lines[1]);
+        Assert.Contains("DM50 #3", lines[1]);
+        Assert.Equal("OUT  MR600", lines[2]);
+    }
+
     [Fact]
     public void FunctionBlock_TemplateInBlockForm_RendersTheCallAfterTheCondition()
     {
