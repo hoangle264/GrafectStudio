@@ -399,6 +399,13 @@ namespace GrafcetStudioStoreHelpers {
       rec.direction = normalizeIOMappingDirection(rec.direction || rec.Direction);
       return rec;
     });
+    // Auto-match used to store its best guess in unmatched rows; those rows have no variable.
+    currentProject.ioMapping.entries.forEach(function(entry) {
+      if (entry && entry.status === 'unmatched' && entry.appVariable) {
+        entry.appVariable = '';
+        entry.matchScore = 0;
+      }
+    });
     return currentProject.ioMapping;
   }
 
