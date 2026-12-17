@@ -46,10 +46,13 @@ function makeDiagItem(d: TdDiagramMeta): HTMLElement {
   const modeColor = DIAGRAM_MODE_COLORS[d.mode]||'var(--text3)';
   const typeLbl = d.diagramType==='MacroStep'?'MS':'M';
   const typeColor = d.diagramType==='MacroStep'?'var(--blue)':'var(--amber)';
+  // Diagrams from before names were kept unique: the Flows sheet cannot tell them apart.
+  const sameName = treeGetApi().isDiagramNameTaken(project, d.name, d.id);
 
   item.innerHTML = `
     <span class="tree-item-mode-dot" style="background:${modeColor};box-shadow:0 0 5px ${modeColor};" title="${esc2(d.mode||'Program')}"></span>
     <span class="tree-item-name"${excluded?' title="Excluded from codegen"':''}>${esc2(d.name)}</span>
+    ${sameName?'<span class="tree-item-dup" title="Another diagram has this name: the Flows sheet links flows by diagram name. Rename one of them.">same name</span>':''}
     <span class="tree-item-type-badge" style="border-color:${typeColor};color:${typeColor};">${typeLbl}</span>
     <div class="tree-item-actions">
       <button class="tree-item-btn" onclick="openDiagPropsPanel('${d.id}');event.stopPropagation()" title="Properties">⚙</button>
@@ -523,7 +526,12 @@ function saveDiagPropsPanel(): void {
   if(!diagPropsId) return;
   const d = project.diagrams.find(x=>x.id===diagPropsId);
   if(!d) return;
-  d.name = (document.getElementById('dp-name') as HTMLInputElement).value.trim()||d.name;
+  const newName = (document.getElementById('dp-name') as HTMLInputElement).value.trim()||d.name;
+  if (treeGetApi().isDiagramNameTaken(project, newName, d.id)) {
+    toast('Another diagram is already named "'+newName+'": pick another name', { kind: 'error' });
+    return;
+  }
+  d.name = newName;
   d.description = (document.getElementById('dp-desc') as HTMLInputElement).value.trim();
   d.machine = (document.getElementById('dp-machine') as HTMLInputElement).value.trim()||project.machineName;
   const unitSel = document.getElementById('dp-unit') as HTMLSelectElement;
@@ -634,7 +642,7 @@ function tctxDup(): void {
   // Keep unit, folder, mode, type and address settings; a fresh base MR avoids sharing step bits with the source.
   const copy = JSON.parse(JSON.stringify(d)) as TdDiagramMeta;
   copy.id = newId;
-  copy.name = d.name+' Copy';
+  copy.name = treeGetApi().uniqueDiagramName(project, d.name+'_Copy');
   if (copy.addressMode !== 'word') delete copy.baseMr;
   project.diagrams.push(copy);
   if (typeof ensureFlowAddressConfig === 'function') ensureFlowAddressConfig(copy, true);

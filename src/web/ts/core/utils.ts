@@ -61,6 +61,35 @@ function toast(msg: string, opts: ToastOptions = {}): void {
 function notifyError(msg: string): void { toast(msg, { kind: 'error' }); }
 
 // ── Address helpers ─────────────────────────────────────────
+/**
+ * A dotted name cut to fit `maxWidth`, keeping its two ends: the first part (the variable) and as much of the
+ * end as fits, whole parts first; a bit number stays with the part before it.
+ *   sequence.datastepint.instep.0  ->  sequence…instep.0  ->  …instep.0  ->  …tep.0
+ * `measure` gives the drawn width of a text.
+ */
+function fitDottedText(text: unknown, maxWidth: number, measure: (s: string) => number): string {
+  const full = String(text ?? '');
+  const fits = (s: string): boolean => measure(s) <= maxWidth;
+  if (!full || fits(full)) return full;
+  const cut = '…';
+  const parts = full.split('.');
+  // Fewest end parts to keep: the last one, with the part before it when the last is a bit number (.0).
+  const minTail = parts.length >= 3 && /^\d+$/.test(parts[parts.length - 1]) ? 2 : 1;
+  for (let k = parts.length - 2; k >= minTail; k--) {
+    const s = parts[0] + cut + parts.slice(-k).join('.');
+    if (fits(s)) return s;
+  }
+  for (let k = parts.length - 1; k >= minTail; k--) {
+    const s = cut + parts.slice(-k).join('.');
+    if (fits(s)) return s;
+  }
+  for (let n = full.length - 1; n > 0; n--) {
+    const s = cut + full.slice(-n);
+    if (fits(s)) return s;
+  }
+  return cut;
+}
+
 interface ParsedAddressBase {
   prefix: string;
   number: number;

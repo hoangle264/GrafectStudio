@@ -577,7 +577,11 @@ function loadProject(): void {
       // Auto-seed standard device templates cho project m?i
       addStandardDeviceTemplates();
     }
-  } catch (e) { addDiagram(true); }
+  } catch (e) {
+    // Only when nothing loaded: an error after the diagrams were read must not add a second GRAFCET_Main.
+    console.error('loadProject', e);
+    if (!project || !Array.isArray(project.diagrams) || project.diagrams.length === 0) addDiagram(true);
+  }
 }
 
 // -- Flush active diagram to localStorage ------------------------

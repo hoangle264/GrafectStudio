@@ -119,6 +119,7 @@ src/web/js/editor/export-drawio.js
 src/web/js/codegen/ladder-expr.js
 src/web/js/codegen/template-blocks.js
 src/web/js/codegen/template-blocks-ui.js
+src/web/js/editor/shortcut-help.js
 # Generated icons
 assets/icons/
 

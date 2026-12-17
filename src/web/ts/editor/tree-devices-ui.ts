@@ -398,7 +398,7 @@ function openPlcConfigModal(): void {
       <div class="dlg-grid-2">
         <div class="dlg-span-all">
           <div class="dev-field-lbl">Name / Model PLC</div>
-          <input id="plc-modal-name" type="text" placeholder="Model PLC" value="${esc2(cfg.name || project.plcName || project.machineName || 'Model PLC')}" class="dlg-input">
+          <input id="plc-modal-name" type="text" placeholder="Model PLC" value="${esc2(cfg.name || project.plcName || 'Model PLC')}" class="dlg-input">
         </div>
         <div class="dlg-span-all">
           <div class="dev-field-lbl">PLC</div>

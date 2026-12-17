@@ -105,6 +105,26 @@ namespace GrafcetStudioTree {
     return { ok: true, value: unit };
   }
 
+  /**
+   * True when another diagram of the project already has this name. Case is ignored: the Flows sheet links a
+   * flow variable to a diagram by name, case-insensitively, so two diagrams with one name share one flow.
+   */
+  export function isDiagramNameTaken(project: Project, name: string, exceptId?: string | null): boolean {
+    const key = String(name || '').trim().toLowerCase();
+    if (!key) return false;
+    return ensureDiagrams(project).some(d => d.id !== exceptId && String(d.name || '').trim().toLowerCase() === key);
+  }
+
+  /** `base` when it is free, otherwise base_2, base_3, ... (the first free one). */
+  export function uniqueDiagramName(project: Project, base: string, exceptId?: string | null): string {
+    const root = String(base || '').trim() || 'GRAFCET';
+    if (!isDiagramNameTaken(project, root, exceptId)) return root;
+    for (let n = 2; ; n++) {
+      const name = root + '_' + n;
+      if (!isDiagramNameTaken(project, name, exceptId)) return name;
+    }
+  }
+
   export function addDiagramInUnit(context: TreeContext, unitId: string | null | undefined, mode: string): AddDiagramResult {
     const id = 'diag-' + context.now();
     const diagrams = ensureDiagrams(context.project);
@@ -112,7 +132,7 @@ namespace GrafcetStudioTree {
     const resolvedMode = mode || 'Auto';
     const diagram: DiagramMeta = {
       id,
-      name: 'GRAFCET_' + resolvedMode,
+      name: uniqueDiagramName(context.project, 'GRAFCET_' + resolvedMode),
       unitId: (unitId || null) as unknown as string | undefined,
       mode: resolvedMode,
       diagramType: 'Macro',
@@ -309,6 +329,8 @@ namespace GrafcetStudioTree {
     removeUnit(context: TreeContext, id: string): MutationResult<{ removed?: Unit; unassignedCount: number }>;
     toggleUnitOpen(context: TreeContext, id: string): MutationResult<Unit>;
     addDiagramInUnit(context: TreeContext, unitId: string | null | undefined, mode: string): AddDiagramResult;
+    isDiagramNameTaken(project: Project, name: string, exceptId?: string | null): boolean;
+    uniqueDiagramName(project: Project, base: string, exceptId?: string | null): string;
     makeSignalIdFromName(signalName: string): string;
     confirmDeviceType(context: TreeContext, input: ConfirmDeviceTypeInput): ConfirmDeviceTypeResult;
     removeDeviceType(context: TreeContext, devId: string): MutationResult<DeviceType>;
@@ -322,6 +344,8 @@ namespace GrafcetStudioTree {
     removeUnit,
     toggleUnitOpen,
     addDiagramInUnit,
+    isDiagramNameTaken,
+    uniqueDiagramName,
     makeSignalIdFromName,
     confirmDeviceType,
     removeDeviceType,
