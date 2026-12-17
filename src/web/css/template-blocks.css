@@ -150,7 +150,22 @@ textarea.tb-edit{width:100%;resize:vertical;}
 .tb-dragging .tb-opslot{outline:1px dashed var(--cyan);}
 .tb-opslot.is-over{outline:2px solid var(--cyan);}
 .tb-edit-op{font-family:var(--font-mono);font-size:var(--fs-xs);min-width:8ch;}
-.tb-rtools{display:flex;flex-wrap:wrap;align-items:center;gap:4px;padding:4px 6px;border-top:1px dashed var(--border2);font-size:var(--fs-xs);}
-.tb-tool{border:1px solid var(--border2);background:var(--bg);color:var(--text2);border-radius:3px;cursor:pointer;font-size:var(--fs-xs);padding:2px 7px;}
-.tb-tool:hover{color:var(--text);border-color:var(--text3);}
-.tb-tool[disabled]{opacity:.45;cursor:not-allowed;}
+
+/* Properties panel (#template-props in the right panel) while the Template tab is open */
+#template-props{display:none;}
+#props-area.is-template > *{display:none !important;}
+#props-area.is-template > #template-props{display:block !important;}
+#template-props:empty::before{content:'Open Blocks in the Template Editor to change a block, a contact or an output here.';display:block;padding:12px;color:var(--text3);font-size:var(--fs-xs);line-height:1.5;}
+.tb-props .pg-input{width:100%;}
+.tb-props textarea.pg-input{resize:vertical;height:auto;min-height:60px;padding:4px 6px;font-family:var(--font-mono);}
+.tb-props .pg-input[disabled]{opacity:.5;}
+.tb-props-sym{font-family:var(--font-mono);color:var(--text);margin-left:6px;font-weight:400;}
+.tb-props-note{padding:4px 10px 8px;color:var(--text3);font-size:var(--fs-xs);line-height:1.45;}
+#template-props > .pg-cat .tb-props-note{padding:4px 10px 8px;}
+.tb-props-cond{display:flex;flex-direction:column;gap:4px;padding:5px 10px;border-bottom:1px dashed var(--border);}
+.tb-props-cond-op{display:flex;gap:4px;align-items:center;}
+.tb-props-cond-op select{flex:0 0 96px;width:auto;}
+.tb-props-cond-op input{flex:1;}
+.tb-props-inline{display:flex;gap:6px;padding:6px 10px;}
+.tb-props-acts{display:flex;flex-wrap:wrap;gap:6px;padding:8px 10px;}
+.tb-props-acts .btn,.tb-props-inline .btn{font-size:var(--fs-xs);padding:3px 9px;}

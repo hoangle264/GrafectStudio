@@ -30,6 +30,8 @@ function showMainView(view) {
   if(panels.template) panels.template.style.display = view === 'template' ? 'flex' : 'none';
   if(panels.canvas) panels.canvas.style.display = view === 'canvas' ? '' : 'none';
   if(panels.vartable) panels.vartable.style.display = view === 'canvas' ? '' : 'none';
+  // Properties show the Template Editor's selection while its tab is open
+  document.getElementById('props-area')?.classList.toggle('is-template', view === 'template');
 }
 
 function isVirtualTab(id) {

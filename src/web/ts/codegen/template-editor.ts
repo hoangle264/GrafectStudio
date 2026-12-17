@@ -39,6 +39,8 @@ namespace GrafcetStudioTemplateEditor {
   let activeId = '';
   let currentText = '';
   let loadedText = '';
+  /** Line break of the file as read: the editor works in \n (a textarea turns \r\n into \n), Save writes this back. */
+  let fileLineBreak = '\n';
   let defaultText = '';
   let visibleSuggestions: Suggestion[] = SUGGESTIONS;
   let suggestionVisible = false;
@@ -361,7 +363,9 @@ namespace GrafcetStudioTemplateEditor {
     const preset = presetById(id);
     const rootPath = templateRootPath();
     if (!rootPath || !canUseHostBridge()) throw new Error('Template Root or desktop host is not available');
-    return await readTemplateViaHost(rootPath, preset.path);
+    const raw = await readTemplateViaHost(rootPath, preset.path);
+    fileLineBreak = /\r\n/.test(raw) ? '\r\n' : '\n';
+    return raw.replace(/\r\n/g, '\n');
   }
 
   function setLoadError(message: string): void {
@@ -574,6 +578,7 @@ namespace GrafcetStudioTemplateEditor {
     el('template-editor-root')?.querySelector('.template-editor-code-wrap')?.classList.toggle('is-hidden', on);
     el('template-editor-blocks-toggle')?.classList.toggle('a', on);
     if (on) showCompletions(false);
+    else if (typeof GrafcetStudioTemplateBlocksUi !== 'undefined') GrafcetStudioTemplateBlocksUi.api.clearProps();
   }
 
   // Re-checks the text: the Blocks button says why a file is not in block form; the view follows the text.
@@ -982,7 +987,7 @@ namespace GrafcetStudioTemplateEditor {
       return;
     }
     try {
-      await writeTemplateViaHost(rootPath, preset.path, currentText || '');
+      await writeTemplateViaHost(rootPath, preset.path, (currentText || '').replace(/\n/g, fileLineBreak));
       loadedText = currentText;
       updateStatus(`Saved ${preset.path} (previous version kept as ${preset.path}.bak)`);
     } catch (error) {

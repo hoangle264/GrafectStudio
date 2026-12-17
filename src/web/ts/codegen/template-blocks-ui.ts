@@ -127,6 +127,8 @@ namespace GrafcetStudioTemplateBlocksUi {
   const L = (): GrafcetStudioLadderExpr.LadderExprApi => GrafcetStudioLadderExpr.api;
   /** Operands that hold a field path (no {{ }}); the others hold an address or {{field}} chips. */
   const PATH_OPS = ['path', 'guard', 'list', 'filter'];
+  /** Operands that may be left out: empty removes them ("only if" of a contact, filter of a loop). */
+  const OPTIONAL_OPS = ['guard', 'filter'];
 
   function opSlot(el: string, op: string, inner: string): string {
     return `<span class="tb-opslot" data-edit="op" data-slot="op" data-el="${el}" data-op="${op}" title="Double-click to type, or drop a field">${inner}</span>`;
@@ -343,52 +345,219 @@ namespace GrafcetStudioTemplateBlocksUi {
     return `<div class="tb-grid" style="width:${width}px;height:${height}px"><svg width="${width}" height="${height}" aria-hidden="true">${svg}</svg>${cells}</div>`;
   }
 
-  function toolButton(act: string, label: string, title: string): string {
-    return `<button class="tb-tool" data-ract="${act}" title="${esc(title)}">${label}</button>`;
+  // ---------- Properties panel (#template-props, in the app's right panel) ----------
+  // What the picked contact / output / loop, or the selected block, is made of; edits go through the same paths
+  // as the inline editors (commitEdit, rungAct, act), so a value that would not read back is refused the same way.
+
+  const PROPS_ID = 'template-props';
+
+  function propsButton(attr: 'act' | 'ract', name: string, label: string, title: string, css = ''): string {
+    return `<button class="btn${css}" data-${attr}="${name}" title="${esc(title)}">${label}</button>`;
   }
 
-  function toolSelect(act: string, options: [string, string][], value: string, title: string): string {
-    return `<select class="tb-sel" data-ract="${act}" title="${esc(title)}">${options.map(([v, label]) =>
-      `<option value="${v}"${v === value ? ' selected' : ''}>${esc(label)}</option>`).join('')}</select>`;
+  function propsSelect(attr: 'act' | 'ract', name: string, options: [string, string][], value: string, extra = ''): string {
+    return `<select class="pg-input" data-${attr}="${name}"${extra}>${options.map(([v, label]) =>
+      `<option value="${esc(v)}"${v === value ? ' selected' : ''}>${esc(label)}</option>`).join('')}</select>`;
   }
 
-  /** Tools for the picked part of the rung; with nothing picked, a hint and "edit as text". */
-  function rungTools(rung: Rung, bk: string): string {
-    let tools = '';
-    const el = picked && picked.block === bk ? picked.el : '';
-    if (el.startsWith('e:')) {
-      const elem = L().elemAt(rung, L().parsePath(el.slice(2)));
-      if (elem && elem.kind !== 'par' && elem.kind !== 'andEach') {
-        tools += toolSelect('type', [['tag', 'Contact'], ['cmp', 'Compare'], ['expr', 'Condition field']], elem.kind, 'Kind of contact');
-        if (elem.kind === 'tag') {
-          tools += toolButton('nc', elem.nc ? 'NC → NO' : 'NO → NC', 'Normally open / normally closed');
-          tools += toolSelect('edge', [['', 'no edge'], ['P', 'rising ↑'], ['F', 'falling ↓']], elem.edge || '', 'Edge');
-        }
-        if (elem.kind === 'cmp') tools += toolSelect('cmpop', ['=', '<>', '<', '>', '<=', '>='].map(op => [op, op] as [string, string]), elem.op, 'Compare');
-        const path = L().parsePath(el.slice(2));
-        if (elem.guard || path[path.length - 1] !== 0) tools += toolButton('guard', elem.guard ? 'Always' : 'Only if…', elem.guard ? 'Remove the condition of this contact' : 'Use this contact only when a field is set');
-        else tools += '<button class="tb-tool" disabled title="The first contact of a row is always used: add the contact after another one">Only if…</button>';
-      } else if (elem && elem.kind === 'andEach') {
-        tools += toolButton('filter', elem.filter ? 'All items' : 'Only items with…', 'Filter the items of the loop');
-      }
-      tools += toolButton('and', '+ AND', 'Add a contact after this one (series)')
-        + toolButton('or', '+ OR', 'Add a parallel branch')
-        + toolButton('andEach', '+ AND each', 'Add an AND loop after this one: one contact per item of a list')
-        + toolButton('orEach', '+ OR each', 'Add a parallel OR loop: one branch per item of a list')
-        + toolButton('del', 'Delete', 'Delete (Del)');
-    } else if (el.startsWith('b:')) {
-      const branch = L().branchAt(rung, L().parsePath(el.slice(2)));
-      tools += toolButton('filter', branch && branch.kind === 'orEach' && branch.filter ? 'All items' : 'Only items with…', 'Filter the items of the loop')
-        + toolButton('del', 'Delete', 'Delete this OR loop (Del)');
-    } else if (el.startsWith('c:')) {
-      const coil = rung.coils[Number(el.slice(2))];
-      if (coil) tools += toolSelect('instr', ['OUT', 'SET', 'RES', 'RST', 'MOV'].map(i => [i, i] as [string, string]), coil.instr, 'Output instruction');
-      tools += toolButton('coilAdd', '+ Output', 'Add another output on the same condition')
-        + toolButton('del', 'Delete', 'Delete this output (Del)');
+  function propsRow(label: string, control: string, title = ''): string {
+    return `<div class="pg-row"${title ? ` title="${esc(title)}"` : ''}><label class="pg-name">${esc(label)}</label><div class="pg-val">${control}</div></div>`;
+  }
+
+  function propsCat(title: string, rows: string): string {
+    return `<div class="pg-cat"><div class="pg-cat-head" onclick="pgToggle(this)"><span class="pg-chev">&#9662;</span>${title}</div><div class="pg-body">${rows}</div></div>`;
+  }
+
+  let propsLists = 0;
+
+  /** A text box for one operand of the picked part (data-el / data-op), with the fields in scope to pick from. */
+  function propsOperand(key: string, rung: Rung, el: string, op: string, placeholder = '', disabled = false): string {
+    const raw = operandOf(rung, el, op);
+    const value = PATH_OPS.includes(op) ? raw : operandText(raw);
+    const list = `tb-props-dl-${propsLists++}`;
+    const options = disabled ? '' : fieldOptions(rungChain(key, el, op)).map(path => `<option value="${esc(path)}">`).join('');
+    return `<input class="pg-input mono" data-pk="op" data-el="${el}" data-op="${op}" list="${list}" value="${esc(value)}"`
+      + ` placeholder="${esc(placeholder)}" spellcheck="false"${disabled ? ' disabled' : ''}><datalist id="${list}">${options}</datalist>`;
+  }
+
+  /** A text box for a block's own text (comment, note, FOR EACH list, written field, IF test field). */
+  function propsText(what: string, value: string, ci = 0, multiline = false): string {
+    return multiline
+      ? `<textarea class="pg-input mono tb-props-area" data-pk="${what}" data-ci="${ci}" rows="${Math.max(3, value.split('\n').length)}" spellcheck="false">${esc(value)}</textarea>`
+      : `<input class="pg-input mono" data-pk="${what}" data-ci="${ci}" value="${esc(value)}" spellcheck="false">`;
+  }
+
+  const CONTACT_KINDS: [string, string][] = [['tag', 'Contact'], ['cmp', 'Compare (CMP)'], ['expr', 'Condition field']];
+
+  function contactProps(key: string, rung: Rung, el: string, elem: Contact): string {
+    const path = elPath(el);
+    const first = path[path.length - 1] === 0;
+    let rows = propsRow('Kind', propsSelect('ract', 'type', CONTACT_KINDS, elem.kind));
+    if (elem.kind === 'tag') {
+      rows += propsRow('Address', propsOperand(key, rung, el, 'ref', 'field or address'), 'A field (typed bare, e.g. PhysicalOutputRef) or a fixed address (MR100)')
+        + propsRow('Contact', propsSelect('ract', 'nc', [['no', 'Normally open  -| |-'], ['nc', 'Normally closed  -|/|-']], elem.nc ? 'nc' : 'no'))
+        + propsRow('Edge', propsSelect('ract', 'edge', [['', 'none'], ['P', 'rising ↑'], ['F', 'falling ↓']], elem.edge || ''));
+    } else if (elem.kind === 'cmp') {
+      rows += propsRow('Left', propsOperand(key, rung, el, 'a'))
+        + propsRow('Compare', propsSelect('ract', 'cmpop', ['=', '<>', '<', '>', '<=', '>='].map(op => [op, op] as [string, string]), elem.op))
+        + propsRow('Right', propsOperand(key, rung, el, 'b'), 'A number is written with #, e.g. #20 or #{{StepValue}}');
     } else {
-      tools += '<span class="tb-faint">Click a contact or output to change it; double-click a field to type it.</span>';
+      rows += propsRow('Field', propsOperand(key, rung, el, 'path'), 'A field whose value is a whole condition, e.g. StepCondition = (MR300 | MR304); written in brackets');
     }
-    return `<div class="tb-rtools">${tools}<span class="tb-spacer"></span>${toolButton('text', 'Edit as text', 'Edit the whole rung as one "->" line')}</div>`;
+    const guardHint = first && !elem.guard
+      ? 'The first contact of a row is always used: add the condition to a contact after it'
+      : 'Leave empty to always use this contact. With a field, the contact is there only when the field is set (e.g. a Skip bit the flow may not have)';
+    rows += propsRow('Only if', propsOperand(key, rung, el, 'guard', 'always', first && !elem.guard), guardHint);
+    const title = elem.kind === 'tag' ? `Contact <span class="tb-props-sym">${elem.nc ? '-|/|-' : '-| |-'}</span>` : elem.kind === 'cmp' ? 'Compare' : 'Condition field';
+    return propsCat(title, rows);
+  }
+
+  function loopProps(key: string, rung: Rung, el: string, joiner: 'AND' | 'OR'): string {
+    const rows = propsRow('Each item of', propsOperand(key, rung, el, 'list'), 'A list field')
+      + propsRow('Only items with', propsOperand(key, rung, el, 'filter', 'all items'), 'Leave empty for every item; with a field, only the items where it is set');
+    const what = joiner === 'AND' ? 'one contact in series per item' : 'one parallel branch per item';
+    return propsCat(`${joiner} each`, rows + `<div class="tb-props-note">The body is repeated for each item: ${what}.</div>`);
+  }
+
+  function coilProps(key: string, rung: Rung, el: string, coil: GrafcetStudioLadderExpr.Coil): string {
+    let rows = propsRow('Instruction', propsSelect('ract', 'instr', ['OUT', 'SET', 'RES', 'RST', 'MOV'].map(i => [i, i] as [string, string]), coil.instr));
+    rows += coil.instr === 'MOV'
+      ? propsRow('Source', propsOperand(key, rung, el, 'o0'), 'A value (#20, T#2S, #{{Delay}}) or a field / address')
+        + propsRow('Destination', propsOperand(key, rung, el, 'o1'))
+      : propsRow('Address', propsOperand(key, rung, el, 'o0', 'field or address'));
+    return propsCat('Output', rows);
+  }
+
+  function rungPartProps(key: string, rung: Rung, el: string): string {
+    if (el.startsWith('c:')) {
+      const coil = rung.coils[Number(el.slice(2))];
+      if (!coil) return '';
+      return coilProps(key, rung, el, coil) + propsActions(
+        propsButton('ract', 'coilAdd', '+ Output', 'Add another output on the same condition')
+        + propsButton('ract', 'del', 'Delete', 'Delete this output (Del)', ' r'));
+    }
+    if (el.startsWith('b:')) {
+      const branch = L().branchAt(rung, elPath(el));
+      if (!branch || branch.kind !== 'orEach') return '';
+      return loopProps(key, rung, el, 'OR') + propsActions(propsButton('ract', 'del', 'Delete', 'Delete this OR loop and its contacts (Del)', ' r'));
+    }
+    const elem = L().elemAt(rung, elPath(el));
+    if (!elem || elem.kind === 'par') return '';
+    const body = elem.kind === 'andEach' ? loopProps(key, rung, el, 'AND') : contactProps(key, rung, el, elem);
+    return body + propsActions(
+      propsButton('ract', 'and', '+ AND', 'Add a contact after this one (series)')
+      + propsButton('ract', 'or', '+ OR', 'Add a parallel branch')
+      + propsButton('ract', 'andEach', '+ AND each', 'Add an AND loop after this one: one contact per item of a list')
+      + propsButton('ract', 'orEach', '+ OR each', 'Add a parallel OR loop: one branch per item of a list')
+      + propsButton('ract', 'del', 'Delete', 'Delete (Del)', ' r'));
+  }
+
+  function propsActions(buttons: string): string {
+    return `<div class="tb-props-acts">${buttons}</div>`;
+  }
+
+  const BLOCK_ACTIONS = propsButton('act', 'dup', 'Duplicate', 'Duplicate this block') + propsButton('act', 'del', 'Delete', 'Delete this block (Del)', ' r');
+
+  function blockProps(key: string, block: Block): string {
+    switch (block.kind) {
+      case 'rung': {
+        const text = GrafcetStudioLadderExpr.api.printRung(block.rung);
+        return propsCat('Rung', propsText('rung', text, 0, true)
+          + '<div class="tb-props-note">The rung as one "->" line. Click a contact or an output in the ladder to change it.</div>')
+          + propsActions(propsButton('ract', 'coilAdd', '+ Output', 'Add an output on the same condition') + BLOCK_ACTIONS);
+      }
+      case 'if': {
+        const ops: [string, string][] = [['truthy', 'is set'], ['falsy', 'is empty'], ['eq', '=='], ['ne', '!=']];
+        let rows = block.conds.length > 1
+          ? propsRow('Join', propsSelect('act', 'join', [['and', 'AND - all tests'], ['or', 'OR - any test']], block.join))
+          : '';
+        block.conds.forEach((cond, index) => {
+          const value = cond.op === 'eq' || cond.op === 'ne'
+            ? `<input class="pg-input mono" data-act="val" data-ci="${index}" value="${esc(T().valueText(cond.value))}" title="Text, or a number / true / false" spellcheck="false">`
+            : '';
+          const remove = block.conds.length > 1 ? `<button class="tb-x" data-act="cond-del" data-ci="${index}" title="Remove this test">×</button>` : '';
+          rows += `<div class="tb-props-cond">${propsText('cond', cond.field, index)}<div class="tb-props-cond-op">`
+            + `${propsSelect('act', 'op', ops, cond.op, ` data-ci="${index}"`)}${value}${remove}</div></div>`;
+        });
+        rows += `<div class="tb-props-inline">${propsButton('act', 'cond-add', '+ Test', 'Add a test')}`
+          + (block.else ? propsButton('act', 'else-del', 'Remove ELSE', 'Remove the ELSE branch') : propsButton('act', 'else-add', '+ ELSE', 'Add an ELSE branch')) + '</div>';
+        return propsCat('IF', rows) + propsActions(BLOCK_ACTIONS);
+      }
+      case 'each':
+        return propsCat('FOR EACH', propsRow('List', propsText('each', block.list)))
+          + propsActions(BLOCK_ACTIONS);
+      case 'comment':
+        return propsCat('Comment ;', propsText('comment', block.text)
+          + '<div class="tb-props-note">Written to the output as a ";" line; {{field}} is filled in.</div>') + propsActions(BLOCK_ACTIONS);
+      case 'note':
+        return propsCat('Template note', propsText('note', block.lines.join('\n'), 0, true)
+          + '<div class="tb-props-note">Only in the template, not written to the output.</div>') + propsActions(BLOCK_ACTIONS);
+      case 'output':
+        return propsCat(block.helper ? 'Device code' : 'Write field', propsText('output', block.helper ? `${block.helper} ${block.path}` : block.path))
+          + propsActions(BLOCK_ACTIONS);
+      case 'blank':
+        return propsCat('Blank line', '<div class="tb-props-note">An empty line in the output.</div>') + propsActions(BLOCK_ACTIONS);
+    }
+  }
+
+  function propsHtml(): string {
+    propsLists = 0;
+    const key = picked ? picked.block : selected;
+    const block = key ? T().blockAt(model, T().parseAddr(key)) : null;
+    if (!block) {
+      return propsCat('Template', '<div class="tb-props-note">Click a block, or a contact / output in a rung, to change it here. '
+        + 'Double-click a field in the template to type it in place; drag fields from the left.</div>');
+    }
+    const body = picked && block.kind === 'rung' ? rungPartProps(key, block.rung, picked.el) : blockProps(key, block);
+    return `<div class="tb-props" data-addr="${key}">${body}</div>`;
+  }
+
+  function drawProps(): void {
+    const panel = document.getElementById(PROPS_ID);
+    if (!panel) return;
+    bindProps(panel);
+    panel.innerHTML = propsHtml();
+  }
+
+  /** Empties the Properties panel when the Blocks view goes away (CSS then shows how to get it back). */
+  function clearProps(): void {
+    const panel = document.getElementById(PROPS_ID);
+    if (panel) panel.innerHTML = '';
+  }
+
+  function propsEdit(input: HTMLInputElement | HTMLTextAreaElement): void {
+    const host = input.closest<HTMLElement>('[data-addr]');
+    if (!host) return;
+    const key = host.dataset.addr || '';
+    const what = input.dataset.pk || '';
+    const edit = what === 'op'
+      ? { key, what, ci: 0, el: input.dataset.el || '', op: input.dataset.op || '' }
+      : { key, what, ci: Number(input.dataset.ci || 0) };
+    commitEdit(edit, input.value);
+  }
+
+  function bindProps(panel: HTMLElement): void {
+    if (panel.dataset.tbBound) return;
+    panel.dataset.tbBound = '1';
+    panel.addEventListener('click', event => {
+      const button = (event.target as HTMLElement).closest<HTMLElement>('button[data-act], button[data-ract]');
+      if (!button) return;
+      if (button.dataset.ract) rungAct(button.dataset.ract, button); else act(button.dataset.act || '', button);
+    });
+    panel.addEventListener('change', event => {
+      const target = event.target as HTMLElement;
+      if (target.matches('[data-pk]')) propsEdit(target as HTMLInputElement);
+      else if (target.matches('select[data-ract]')) rungAct(target.dataset.ract || '', target);
+      else if (target.matches('select[data-act], input[data-act]')) act(target.dataset.act || '', target);
+    });
+    panel.addEventListener('keydown', event => {
+      const target = event.target as HTMLElement;
+      // Enter applies a one-line box (Ctrl+Enter a multi-line one), Escape puts the value back
+      if (event.key === 'Enter' && target.matches('input[data-pk], input[data-act]')) { event.preventDefault(); (target as HTMLInputElement).blur(); }
+      else if (event.key === 'Enter' && event.ctrlKey && target.matches('textarea[data-pk]')) { event.preventDefault(); (target as HTMLTextAreaElement).blur(); }
+      else if (event.key === 'Escape' && target.matches('[data-pk]')) { event.preventDefault(); drawProps(); }
+      event.stopPropagation();
+    });
   }
 
   /** The element path of a picked key ("e:2/b/0/1" -> [2,'b',0,1]). */
@@ -428,8 +597,9 @@ namespace GrafcetStudioTemplateBlocksUi {
       return next;
     }
     const part = el.startsWith('b:') ? L().branchAt(next, elPath(el)) : L().elemAt(next, elPath(el));
-    if (!part || !(op in part)) return null;
-    (part as unknown as Record<string, string>)[op] = value;
+    if (!part || (!(op in part) && !OPTIONAL_OPS.includes(op))) return null;
+    const fields = part as unknown as Record<string, string>;
+    if (value === '' && OPTIONAL_OPS.includes(op)) delete fields[op]; else fields[op] = value;
     return next;
   }
 
@@ -505,8 +675,7 @@ namespace GrafcetStudioTemplateBlocksUi {
         return `${open('tb-output')}${GRIP(key)}<span class="tb-kw">${block.helper ? 'DEVICE CODE' : 'WRITE'}</span>`
           + `<span class="tb-slot" data-edit="output" data-slot="output" title="Double-click to type, or drop a field">${chip(block.path, ctx)}</span>${DEL}</div>`;
       case 'rung':
-        return `${open('tb-rung')}<div class="tb-rung-row">${GRIP(key)}<div class="tb-ladder">${rungHtml(block.rung, ctx, key)}</div>${DUP}${DEL}</div>`
-          + (selected === key || (picked && picked.block === key) ? rungTools(block.rung, key) : '') + '</div>';
+        return `${open('tb-rung')}<div class="tb-rung-row">${GRIP(key)}<div class="tb-ladder">${rungHtml(block.rung, ctx, key)}</div>${DUP}${DEL}</div></div>`;
       case 'each': {
         const inner = inList(ctx, block.list);
         const body = folded.has(key)
@@ -577,7 +746,7 @@ namespace GrafcetStudioTemplateBlocksUi {
       + PALETTE.map(([kind, label, hint]) => `<div class="tb-pal-item tb-pal-${kind}" draggable="true" data-new="${kind}" title="${esc(hint)}">${esc(label)}</div>`).join('')
       + '<div class="tb-pal-title">Fields <small>at the selected block</small></div>'
       + `<div class="tb-vars">${fieldsHtml()}</div>`
-      + '<div class="tb-pal-help">Drag blocks and fields into the template. Double-click a chip or comment to edit it. In a rung, click a contact or output for its tools. Del deletes the selected block or contact, Ctrl+Z / Ctrl+Y undo / redo.</div>';
+      + '<div class="tb-pal-help">Drag blocks and fields into the template. Double-click a chip or comment to edit it. Click a block, or a contact / output in a rung, to change it in Properties. Del deletes the selected block or contact, Ctrl+Z / Ctrl+Y undo / redo.</div>';
   }
 
   // ---------- drawing ----------
@@ -592,6 +761,7 @@ namespace GrafcetStudioTemplateBlocksUi {
       + `<div class="tb-canvas" tabindex="0"><div class="tb-view">${listHtml(model, [], topCtx())}</div></div></div>`;
     const next = root.querySelector<HTMLElement>('.tb-canvas');
     if (next) next.scrollTop = scroll;
+    drawProps();
   }
 
   function pickedExists(): boolean {
@@ -616,13 +786,16 @@ namespace GrafcetStudioTemplateBlocksUi {
       host.classList.add('is-selected');
       if (picked) host.querySelector(`:scope > .tb-rung-row [data-el="${picked.el}"]`)?.classList.add('is-picked');
     }
-    root.querySelectorAll<HTMLElement>('.tb-block.tb-rung').forEach(node => {
-      node.querySelector(':scope > .tb-rtools')?.remove();
-      const block = node === host ? T().blockAt(model, T().parseAddr(key)) : null;
-      if (block && block.kind === 'rung') node.insertAdjacentHTML('beforeend', rungTools(block.rung, key));
-    });
     const vars = root.querySelector('.tb-vars');
     if (vars) vars.innerHTML = fieldsHtml();
+    drawProps();
+    if (key) revealProps();
+  }
+
+  /** Opens the right panel on Properties when it is collapsed (as the diagram does on a selection). */
+  function revealProps(): void {
+    const reveal = (window as unknown as { revealPropsForSelection?: (has: boolean) => void }).revealPropsForSelection;
+    if (typeof reveal === 'function') reveal(true);
   }
 
   // ---------- edits ----------
@@ -758,6 +931,11 @@ namespace GrafcetStudioTemplateBlocksUi {
     if (!edit) return;
     editing = null;
     if (!save) { draw(); return; }
+    commitEdit(edit, value);
+  }
+
+  /** Writes one typed value (from an inline editor or the Properties panel) into the template. */
+  function commitEdit(edit: NonNullable<typeof editing>, value: string): void {
     const next = T().clone(model);
     const block = T().blockAt(next, T().parseAddr(edit.key));
     if (!block) { draw(); return; }
@@ -766,8 +944,9 @@ namespace GrafcetStudioTemplateBlocksUi {
     if (edit.what === 'op' && block.kind === 'rung') {
       const el = edit.el || '';
       const op = edit.op || '';
-      const typed = PATH_OPS.includes(op)
-        ? (isPath(text.replace(/^\{\{\s*|\s*\}\}$/g, '')) ? text.replace(/^\{\{\s*|\s*\}\}$/g, '') : null)
+      const bare = text.replace(/^\{\{\s*|\s*\}\}$/g, '');
+      const typed = !text && OPTIONAL_OPS.includes(op) ? ''
+        : PATH_OPS.includes(op) ? (isPath(bare) ? bare : null)
         : typedOperand(text, rungChain(edit.key, el, op));
       if (typed === null) { status(`"${text}" is not ${PATH_OPS.includes(op) ? 'a field' : 'a field or an address'}`); draw(); return; }
       const rung = withOperand(block.rung, el, op, typed);
@@ -872,7 +1051,7 @@ namespace GrafcetStudioTemplateBlocksUi {
   }
 
   function rungAct(name: string, target: HTMLElement): void {
-    const host = target.closest<HTMLElement>('.tb-block[data-addr]');
+    const host = target.closest<HTMLElement>('[data-addr]');
     if (!host) return;
     const key = host.dataset.addr || '';
     const block = T().blockAt(model, T().parseAddr(key));
@@ -881,11 +1060,6 @@ namespace GrafcetStudioTemplateBlocksUi {
     const el = own ? own.dataset.el || '' : picked && picked.block === key ? picked.el : '';
     const rung = block.rung;
     const value = (target as HTMLSelectElement).value;
-    if (name === 'text') {
-      const ladder = host.querySelector<HTMLElement>(':scope > .tb-rung-row > .tb-ladder');
-      if (ladder) { ladder.dataset.edit = 'rung'; picked = null; startEdit(ladder); }
-      return;
-    }
     try {
       if (el.startsWith('c:')) {
         const index = Number(el.slice(2));
@@ -1122,5 +1296,5 @@ namespace GrafcetStudioTemplateBlocksUi {
     draw();
   }
 
-  export const api = { render };
+  export const api = { render, clearProps };
 }
