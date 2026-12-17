@@ -502,7 +502,10 @@ namespace GrafcetStudioTemplateEditor {
 
   /** project.js calls this when the Template tab is shown again (back from a diagram, Variables, IO Mapping ...). */
   function templateEditorTabShown(): void {
-    if (isOpen()) refreshProjectData();
+    if (!isOpen()) return;
+    // Drawn while the tab was hidden, the rungs could not be measured to line up their right rails.
+    if (blocksOn && typeof GrafcetStudioTemplateBlocksUi !== 'undefined') GrafcetStudioTemplateBlocksUi.api.align();
+    refreshProjectData();
   }
 
   /** Fields of the current file from the host. clear: drop the old ones first (another file has other fields). */

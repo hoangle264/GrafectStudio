@@ -147,6 +147,10 @@ namespace GrafcetStudioTemplateBlocksUi {
   const CH = 76;    // cell (row) height: loop label on top, field name, symbol on the wire, sample below
   const WY = 48;    // wire height inside a row
   const PAD = 10;   // room left of the left rail and right of the right rail
+  // A rung is drawn at least MIN_COLS cells wide (6 logic + 1 output): a short rung gets a longer wire
+  // before its outputs, so the right rails line up. A longer rung keeps its own length.
+  const MIN_COLS = 7;
+  const DEFAULT_RAIL = PAD + MIN_COLS * CW;
 
   type Size = { w: number; h: number };
 
@@ -206,7 +210,8 @@ namespace GrafcetStudioTemplateBlocksUi {
     return { html: `<span class="tb-cl tb-cl-${infos[0].css}${missing ? ' tb-cl-missing' : ''}" title="${esc(title)}">${esc(label)}</span>`, sample };
   }
 
-  function rungHtml(rung: Rung, ctx: Ctx, bk: string): string {
+  /** `railAt`: where the right rail should stand in this grid (px); a rung longer than that keeps its own length. */
+  function rungHtml(rung: Rung, ctx: Ctx, bk: string, railAt = DEFAULT_RAIL): string {
     const logic = seriesSize(rung.series);
     const coilCol = logic.w;
     const outCols = rung.fb ? 3 : 1;   // an FB box is three cells wide
@@ -214,7 +219,9 @@ namespace GrafcetStudioTemplateBlocksUi {
     const X = (col: number): number => PAD + col * CW;
     const top = (row: number): number => row * CH;
     const Y = (row: number): number => row * CH + WY;
-    const width = X(coilCol + outCols) + PAD;
+    const rail = Math.max(X(coilCol + outCols), railAt);
+    const OX = rail - outCols * CW;   // left edge of the outputs: the logic ends at X(coilCol), a wire fills the rest
+    const width = rail + PAD;
     const height = rows * CH + 2;
     let svg = '';
     let cells = '';
@@ -222,9 +229,10 @@ namespace GrafcetStudioTemplateBlocksUi {
     const wire = (x1: number, y1: number, x2: number, y2: number, css = 'tb-w'): void => {
       svg += `<line class="${css}" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}"/>`;
     };
-    const cell = (el: string, col: number, row: number, inner: string, css = ''): void => {
-      cells += `<div class="tb-cell${css}${pickedCss(bk, el)}" data-el="${el}" style="left:${X(col)}px;top:${top(row)}px;width:${CW}px;height:${CH}px">${inner}</div>`;
+    const cellAt = (el: string, x: number, row: number, inner: string, css = ''): void => {
+      cells += `<div class="tb-cell${css}${pickedCss(bk, el)}" data-el="${el}" style="left:${x}px;top:${top(row)}px;width:${CW}px;height:${CH}px">${inner}</div>`;
     };
+    const cell = (el: string, col: number, row: number, inner: string, css = ''): void => cellAt(el, X(col), row, inner, css);
     const pill = (el: string, col: number, row: number, inner: string): void => {
       cells += `<div class="tb-pill${pickedCss(bk, el)}" data-el="${el}" style="left:${X(col) + 4}px;top:${top(row) + 1}px;max-width:${CW * 2 - 8}px">${inner}</div>`;
     };
@@ -268,7 +276,7 @@ namespace GrafcetStudioTemplateBlocksUi {
 
     /** The FB box: its first line with the fields named, the other lines on hover. */
     function fbBox(lines: string[]): void {
-      const x = X(coilCol);
+      const x = OX;
       const y = Y(0);
       const w = CW * outCols;
       wire(x, y, x + 10, y);
@@ -333,17 +341,18 @@ namespace GrafcetStudioTemplateBlocksUi {
 
     // rails, logic, outputs
     wire(X(0), 4, X(0), height - 4, 'tb-railv');
-    wire(X(coilCol + outCols), 4, X(coilCol + outCols), height - 4, 'tb-railv');
+    wire(rail, 4, rail, height - 4, 'tb-railv');
     series(rung.series, 0, 0, logic.w, [], ctx);
+    if (OX > X(coilCol)) wire(X(coilCol), Y(0), OX, Y(0));
     if (rung.fb) {
       fbBox(rung.fb);
       return `<div class="tb-grid" style="width:${width}px;height:${height}px"><svg width="${width}" height="${height}" aria-hidden="true">${svg}</svg>${cells}</div>`;
     }
-    const join = X(coilCol) + 8;
+    const join = OX + 8;
     if (rung.coils.length > 1) wire(join, Y(0), join, Y(rung.coils.length - 1));
     rung.coils.forEach((coil, index) => {
       const el = 'c:' + index;
-      const x = X(coilCol);
+      const x = OX;
       const y = Y(index);
       const cx = x + CW / 2;
       wire(index === 0 ? x : join, y, coil.instr === 'MOV' ? x + 14 : cx - 13, y);
@@ -361,7 +370,7 @@ namespace GrafcetStudioTemplateBlocksUi {
         const target = cellLabel(coil.operands[0] || '', ctx, false);
         inner = `<span class="tb-cell-name">${slot(el, 'o0', target.html)}</span>${target.sample ? `<span class="tb-cell-sub">${esc(target.sample)}</span>` : ''}`;
       }
-      cell(el, coilCol, index, inner, ' tb-cell-coil');
+      cellAt(el, OX, index, inner, ' tb-cell-coil');
     });
 
     return `<div class="tb-grid" style="width:${width}px;height:${height}px"><svg width="${width}" height="${height}" aria-hidden="true">${svg}</svg>${cells}</div>`;
@@ -746,6 +755,7 @@ namespace GrafcetStudioTemplateBlocksUi {
         return `${open('tb-output')}${GRIP(key)}<span class="tb-kw">${block.helper ? 'DEVICE CODE' : 'WRITE'}</span>`
           + `<span class="tb-slot" data-edit="output" data-slot="output" title="Double-click to type, or drop a field">${chip(block.path, ctx)}</span>${DEL}</div>`;
       case 'rung':
+        rungCtx.set(key, ctx);
         return `${open('tb-rung')}<div class="tb-rung-row">${GRIP(key)}<div class="tb-ladder">${rungHtml(block.rung, ctx, key)}</div>${DUP}${DEL}</div></div>`;
       case 'each': {
         const inner = inList(ctx, block.list);
@@ -822,8 +832,52 @@ namespace GrafcetStudioTemplateBlocksUi {
 
   // ---------- drawing ----------
 
+  /** The scope each drawn rung was drawn in, so alignRails can draw it again. */
+  const rungCtx = new Map<string, Ctx>();
+
+  /**
+   * Lines up the right rails of the short rungs. Rungs inside IF / FOR EACH start further right, so they are
+   * measured: the deepest one gets MIN_COLS cells, the others a longer wire, all rails at the same x. The rail
+   * never goes past the visible right edge of the narrowest rung, so a narrow view does not hide the outputs.
+   * Hidden (another tab), nothing can be measured: the rungs keep MIN_COLS cells each.
+   */
+  function alignRails(): void {
+    const view = root ? root.querySelector<HTMLElement>('.tb-view') : null;
+    if (!view || !view.getClientRects().length) return;
+    const ladders = Array.from(view.querySelectorAll<HTMLElement>('.tb-rung > .tb-rung-row > .tb-ladder'));
+    if (!ladders.length) return;
+    const base = view.getBoundingClientRect().left;
+    const boxes = ladders.map(ladder => ladder.getBoundingClientRect());
+    const lefts = boxes.map(box => box.left - base);
+    const target = Math.min(Math.max(...lefts) + DEFAULT_RAIL, Math.min(...boxes.map(box => box.right - base)) - PAD);
+    ladders.forEach((ladder, index) => {
+      const railAt = Math.round(target - lefts[index]);
+      if (railAt === Number(ladder.dataset.rail || DEFAULT_RAIL)) return;
+      const key = ladder.closest<HTMLElement>('.tb-rung')?.dataset.addr || '';
+      const block = T().blockAt(model, T().parseAddr(key));
+      const ctx = rungCtx.get(key);
+      if (!block || block.kind !== 'rung' || !ctx) return;
+      ladder.innerHTML = rungHtml(block.rung, ctx, key, railAt);
+      ladder.dataset.rail = String(railAt);
+    });
+  }
+
+  let alignTimer = 0;
+  /** A resized view (window, side panels) moves the visible right edge: line the rails up again. */
+  function watchWidth(container: HTMLElement): void {
+    if (typeof ResizeObserver === 'undefined') return;
+    let lastWidth = -1;
+    new ResizeObserver(() => {
+      if (container.clientWidth === lastWidth) return;
+      lastWidth = container.clientWidth;
+      clearTimeout(alignTimer);
+      alignTimer = window.setTimeout(alignRails, 60);
+    }).observe(container);
+  }
+
   function draw(): void {
     if (!root) return;
+    rungCtx.clear();
     const canvas = root.querySelector<HTMLElement>('.tb-canvas');
     const scroll = canvas ? canvas.scrollTop : 0;
     if (selected && !T().blockAt(model, T().parseAddr(selected))) selected = '';
@@ -832,6 +886,7 @@ namespace GrafcetStudioTemplateBlocksUi {
       + `<div class="tb-canvas" tabindex="0"><div class="tb-view">${listHtml(model, [], topCtx())}</div></div></div>`;
     const next = root.querySelector<HTMLElement>('.tb-canvas');
     if (next) next.scrollTop = scroll;
+    alignRails();
     drawProps();
   }
 
@@ -1313,6 +1368,7 @@ namespace GrafcetStudioTemplateBlocksUi {
   function bind(container: HTMLElement): void {
     if (container.dataset.tbBound) return;
     container.dataset.tbBound = '1';
+    watchWidth(container);
     container.addEventListener('click', event => {
       const target = event.target as HTMLElement;
       const button = target.closest<HTMLElement>('button[data-act]');
@@ -1412,5 +1468,5 @@ namespace GrafcetStudioTemplateBlocksUi {
     draw();
   }
 
-  export const api = { render, clearProps };
+  export const api = { render, clearProps, align: alignRails };
 }
