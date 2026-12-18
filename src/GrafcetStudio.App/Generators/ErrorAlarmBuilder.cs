@@ -52,10 +52,11 @@ public sealed class AlarmBuildResult
 /// <list type="bullet">
 /// <item>ErrorID alarm: <see cref="ErrorField"/> names one of the device type's error codes; the rung checks the
 /// Error signal and compares ErrorID with the code.</item>
-/// <item>Bit alarm (no ErrorID): <see cref="ErrorField"/> empty with a Bool variable as Device (the Bool itself),
-/// or with a device whose type has an errorSignal in Devices.json (that signal); or <see cref="ErrorField"/>
-/// naming a Bool member of the device, e.g. a driver's alarm input. The rung is on while the bit is on.</item>
+/// <item>Bit alarm (no ErrorID): <see cref="ErrorField"/> naming a Bool member of the device, e.g. a driver's
+/// alarm input; or <see cref="ErrorField"/> empty, for the errorSignal of the device's type in Devices.json.
+/// The rung is on while the bit is on.</item>
 /// </list>
+/// Device is always a device (a variable of a Struct Data), never an outside variable.
 /// </para>
 /// </summary>
 public static class ErrorAlarmBuilder
@@ -134,7 +135,7 @@ public static class ErrorAlarmBuilder
             }
             if (deviceLabel.Length == 0)
             {
-                result.Errors.Add($"Alarm \"{alarm.Label}\": {DeviceField} is empty. Put what the alarm watches: a Bool variable (Error empty), or a device with one of its errors or Bool members in {ErrorField}.");
+                result.Errors.Add($"Alarm \"{alarm.Label}\": {DeviceField} is empty. Put the device, and in {ErrorField} one of its errors or Bool members (empty: its errorSignal).");
                 continue;
             }
             if (!variablesByLabel.TryGetValue(deviceLabel, out var device))
@@ -242,7 +243,7 @@ public static class ErrorAlarmBuilder
     /// <summary>What a bit alarm watches.</summary>
     /// <param name="IsBit">The row is a bit alarm (even when it could not be resolved).</param>
     /// <param name="Address">Operand of the bit; null when the row has an error.</param>
-    /// <param name="Path">Member path in the device ("" for a Bool variable itself), for the duplicate check.</param>
+    /// <param name="Path">Member path in the device, for the duplicate check.</param>
     /// <param name="Shown">How the bit is named in messages, e.g. "SM01.AlmIn".</param>
     /// <param name="NeedsLibrary">The bit is the device type's errorSignal, which only Devices.json names.</param>
     private sealed record BitTarget(bool IsBit, string? Address, string Path, string Shown, bool NeedsLibrary)
@@ -269,24 +270,10 @@ public static class ErrorAlarmBuilder
     {
         if (deviceType is null)
         {
-            // A plain variable: the alarm watches the variable itself.
-            if (!IsBool(device.Format))
-            {
-                errors.Add($"Alarm \"{alarm.Label}\": {DeviceField} \"{device.Label}\" is a {device.Format}; a bit alarm needs a Bool (or a device whose Struct Data is known).");
-                return BitTarget.Failed();
-            }
-            if (errorName.Length > 0)
-            {
-                errors.Add($"Alarm \"{alarm.Label}\": {DeviceField} \"{device.Label}\" is a Bool variable, so the alarm watches it directly; leave {ErrorField} empty (it is \"{errorName}\").");
-                return BitTarget.Failed();
-            }
-            var address = device.Address?.Trim();
-            if (string.IsNullOrWhiteSpace(address) || string.Equals(address, device.Label, StringComparison.OrdinalIgnoreCase))
-            {
-                unaddressed.Add(device.Label);
-                address = device.Label;
-            }
-            return new BitTarget(true, address, string.Empty, device.Label, false);
+            // An Alarm always watches something of a device, never an outside variable.
+            errors.Add($"Alarm \"{alarm.Label}\": {DeviceField} \"{device.Label}\" is a {device.Format} variable, not a device (no Struct Data). "
+                + $"Put the device in {DeviceField}, and in {ErrorField} one of its errors or Bool members (empty: its errorSignal).");
+            return BitTarget.Failed();
         }
 
         if (errorName.Length > 0)
