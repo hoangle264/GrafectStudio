@@ -78,3 +78,31 @@ run('auto: same name, separators and case ignored', () => match(['CYL1-LSL', 'In
   'OK Cyl1.LSL:matched:1 Cyl2.CoilA:matched:1 bStartButton:matched:1');
 run('auto: no such name stores no variable', () => match(['DOOR_SENSOR', 'Input']), 'OK -:unmatched:0');
 run('auto: ending of a name is not enough', () => match(['LSL', 'Input'], ['X.Cyl1.LSL', 'Input']), 'OK -:unmatched:0 -:unmatched:0');
+
+// ---- Auto-match again (Sync, Auto match button): only rows without a variable change ----
+run('auto again: an unmatched row gets its variable once the name exists', () => {
+  context.project.ioMapping = {
+    physicalIOs: [
+      { id: 'p0', deviceTag: 'bStartButton', direction: 'Input', plcAddress: 'R0' },
+      { id: 'p1', deviceTag: 'CYL2-LSL', direction: 'Input', plcAddress: 'R1' },
+      { id: 'p2', deviceTag: 'DOOR', direction: 'Input', plcAddress: 'R2' },
+      { id: 'p3', deviceTag: 'Cyl1.LSH', direction: 'Input', plcAddress: 'R3' }
+    ],
+    entries: [
+      { physicalIOId: 'p0', appVariable: '', status: 'unmatched', matchScore: 0 },
+      { physicalIOId: 'p1', appVariable: 'Cyl11.LSL', status: 'mapped', matchScore: 1 },
+      { physicalIOId: 'p2', appVariable: '', status: 'unmatched', matchScore: 0 },
+      { physicalIOId: 'gone', appVariable: 'X', status: 'mapped', matchScore: 1 }
+    ]
+  };
+  const r = IO.ioAutoMatch(context);
+  return r.matched + '/' + r.unmatched + ' ' + r.entries.map(e => e.physicalIOId + '=' + (e.appVariable || '-') + ':' + e.status).join(' ');
+}, 'OK 2/1 p0=bStartButton:matched p1=Cyl11.LSL:mapped p2=-:unmatched p3=Cyl1.LSH:matched');
+run('auto again: a row mapped by hand is kept even when another name would match', () => {
+  context.project.ioMapping = {
+    physicalIOs: [{ id: 'p0', deviceTag: 'Cyl2.LSL', direction: 'Input', plcAddress: 'R0' }],
+    entries: [{ physicalIOId: 'p0', appVariable: 'Cyl1.LSL', status: 'mapped', matchScore: 1 }]
+  };
+  const r = IO.ioAutoMatch(context);
+  return r.matched + ' ' + r.entries[0].appVariable;
+}, 'OK 0 Cyl1.LSL');

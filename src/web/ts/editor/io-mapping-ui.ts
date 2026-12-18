@@ -18,9 +18,57 @@ function ioCollectCandidateVariables(): GrafcetStudioIOMapping.CandidateVariable
   return ioGetApi().ioCollectCandidateVariables(ioGetContext());
 }
 
-function ioAutoMatchEntries(): void {
-  ioGetApi().ioAutoMatchEntries(ioGetContext());
+/** Same-name match for every row without a variable; rows with one are kept. Returns how many got one. */
+function ioMatchUnmatched(): GrafcetStudioIOMapping.AutoMatchResult {
+  if (typeof ensureProjectIOMapping === 'function') ensureProjectIOMapping();
+  return ioGetApi().ioAutoMatch(ioGetContext());
+}
+
+function ioAutoMatchSummary(result: GrafcetStudioIOMapping.AutoMatchResult): string {
+  return result.matched + ' IO row(s) matched by name'
+    + (result.unmatched ? ', ' + result.unmatched + ' still unmatched (map them by hand)' : '');
+}
+
+/**
+ * ioMatchUnmatched with an Undo for the toast (undefined when nothing was matched). The Undo puts back only
+ * the IO entries, so it does not take away anything else done since.
+ */
+function ioMatchUnmatchedUndoable(): { result: GrafcetStudioIOMapping.AutoMatchResult; undo?: { label: string; run: () => void } } {
+  if (typeof ensureProjectIOMapping === 'function') ensureProjectIOMapping();
+  const before = JSON.stringify(project.ioMapping.entries);
+  const result = ioMatchUnmatched();
+  if (!result.matched) return { result };
+  return {
+    result,
+    undo: {
+      label: 'Undo',
+      run: function() {
+        project.ioMapping.entries = JSON.parse(before);
+        saveProject();
+        renderIOMappingTable(ioCurrentFilter());
+        toast('Restored');
+      }
+    }
+  };
+}
+
+/** The Auto match button: fills only rows without a variable, by the same name. */
+function ioAutoMatchButton(): void {
+  if (typeof ensureProjectIOMapping === 'function') ensureProjectIOMapping();
+  if (!project.ioMapping.physicalIOs.length) {
+    toast('No physical IO yet: Sync from Excel first');
+    return;
+  }
+  const { result, undo } = ioMatchUnmatchedUndoable();
   saveProject();
+  renderIOMappingTable(ioCurrentFilter());
+  if (!result.matched) {
+    toast(result.unmatched
+      ? 'No row matched: ' + result.unmatched + ' IO row(s) have no variable with the same name. Map them by hand.'
+      : 'Every IO row already has a variable');
+    return;
+  }
+  toast(ioAutoMatchSummary(result), { action: undo });
 }
 function ioResolveVariableAddressTarget(appVariable: string): IuiAddressTarget | null {
   const target = ioGetApi().ioResolveVariableAddressTarget(ioGetContext(), appVariable);

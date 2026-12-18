@@ -99,12 +99,21 @@ namespace GrafcetStudioIOMapping {
     return out;
   }
 
+  export interface AutoMatchResult {
+    entries: IOMappingEntry[];
+    /** Rows that had no variable and got one now. */
+    matched: number;
+    /** Rows still without a variable. */
+    unmatched: number;
+  }
+
   /**
-   * Maps each physical IO to the variable with the same name (separators and case ignored), preferring one of
-   * its direction. Anything less than the same name stays unmatched with no variable: codegen wires whatever
-   * is stored, so a guess must never be stored.
+   * Maps each physical IO that has no variable yet to the variable with the same name (separators and case
+   * ignored), preferring one of its direction. Rows that already have a variable (matched or mapped by hand)
+   * are kept as they are. Anything less than the same name stays unmatched with no variable: codegen wires
+   * whatever is stored, so a guess must never be stored.
    */
-  export function ioAutoMatchEntries(context: IOMappingContext): IOMappingEntry[] {
+  export function ioAutoMatch(context: IOMappingContext): AutoMatchResult {
     const io = ensureIO(context);
     const byName = new Map<string, CandidateVariable[]>();
     ioCollectCandidateVariables(context).forEach(function(candidate) {
@@ -112,16 +121,29 @@ namespace GrafcetStudioIOMapping {
       if (same) same.push(candidate);
       else byName.set(candidate.norm, [candidate]);
     });
+    const existing = new Map<string, IOMappingEntry>();
+    io.entries.forEach(function(entry) { if (entry && !existing.has(entry.physicalIOId)) existing.set(entry.physicalIOId, entry); });
+    let matched = 0;
+    let unmatched = 0;
     io.entries = io.physicalIOs.map(function(physical) {
+      const kept = existing.get(physical.id);
+      if (kept && kept.appVariable && kept.status !== 'unmatched') return kept;
       const same = byName.get(ioNormalizeTag(physical.deviceTag)) || [];
       const best = same.find(candidate => !!candidate.direction && candidate.direction === physical.direction)
         || same.find(candidate => !candidate.direction)
         || same[0];
+      if (best) matched++;
+      else unmatched++;
       return best
         ? { physicalIOId: physical.id, appVariable: best.appVariable, status: 'matched', matchScore: 1 }
         : { physicalIOId: physical.id, appVariable: '', status: 'unmatched', matchScore: 0 };
     });
-    return io.entries;
+    return { entries: io.entries, matched, unmatched };
+  }
+
+  /** ioAutoMatch, returning only the entries. */
+  export function ioAutoMatchEntries(context: IOMappingContext): IOMappingEntry[] {
+    return ioAutoMatch(context).entries;
   }
 
   // ---- Variable suggestions for mapping by hand ----------------------------------------------------------
@@ -343,6 +365,7 @@ namespace GrafcetStudioIOMapping {
     ioNormalizeTag(value: unknown): string;
     ioCollectCandidateVariables(context: IOMappingContext): CandidateVariable[];
     ioAutoMatchEntries(context: IOMappingContext): IOMappingEntry[];
+    ioAutoMatch(context: IOMappingContext): AutoMatchResult;
     ioBuildSearchIndex(candidates: CandidateVariable[]): SearchIndex;
     ioSearchCandidates(index: SearchIndex, request: SearchRequest): SearchResult;
     ioResolveVariableAddressTarget(context: IOMappingContext, appVariable: string): AddressTarget | null;
@@ -355,6 +378,7 @@ namespace GrafcetStudioIOMapping {
     ioNormalizeTag,
     ioCollectCandidateVariables,
     ioAutoMatchEntries,
+    ioAutoMatch,
     ioBuildSearchIndex,
     ioSearchCandidates,
     ioResolveVariableAddressTarget,

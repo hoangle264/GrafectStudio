@@ -472,11 +472,11 @@ function dlErrorsHtml(device: DlDevice, deviceIndex: number, issues: DlIssue[], 
     </div>
     <table class="dl-table dl-table-codes">
       <thead><tr><th style="width:26%">Id</th><th style="width:12%">Code</th><th style="width:56%">Message</th><th style="width:6%"></th></tr></thead>
-      <tbody>${rows || '<tr><td colspan="4" class="dl-muted">No errors. Alarms in Error.mnm pick one of these by Id.</td></tr>'}</tbody>
+      <tbody>${rows || '<tr><td colspan="4" class="dl-muted">No errors. An Alarm row with Error empty still watches the Error signal alone; ErrorID is only for named errors.</td></tr>'}</tbody>
     </table>
     <div class="dl-under">
       <button class="btn" data-action="add-code">+ Add error</button>
-      <span class="dl-muted">Code is the ErrorID value; a new row takes the largest code + 1. Without errors nothing is written under "error".</span>
+      <span class="dl-muted">Code is the ErrorID value; a new row takes the largest code + 1. An Alarm row picks one by Id, or leaves Error empty to watch the Error signal alone (no ErrorID needed).</span>
     </div>`;
 }
 

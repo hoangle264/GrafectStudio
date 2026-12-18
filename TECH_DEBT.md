@@ -130,6 +130,34 @@ Hiện tại: Sync from Excel coi mỗi dòng `unitConfig` là biến `Unit Stat
 
 ---
 
+## [TD-008] KV-8000 trở xuống: thời gian DelayStep phải là số nguyên, chưa đổi
+
+| Trường | Nội dung |
+|---|---|
+| **Ngày ghi nhận** | 2026-12-11 |
+| **Mức độ** | 🟡 Trung bình — chỉ ảnh hưởng project chạy KV-8000/7000/5000; KV-X chạy đúng |
+| **Module liên quan** | [`ResolvedStep.cs:121`](src/GrafcetStudio.App/Domain/Models/ResolvedStep.cs#L121) (`DelayTime`), [`IecTime.cs:57`](src/GrafcetStudio.App/Domain/Resolution/IecTime.cs#L57) (`Format`), `templates/unitAuto.hbs` (dòng `MOV {{DelayTime}}`, gitignore), [`tree-devices-ui.ts:376`](src/web/ts/editor/tree-devices-ui.ts#L376) (danh sách PLC) |
+
+### Vấn đề
+
+Step có action D sinh `LD <Active>` / `MOV T#500MS <flow>.DelayStep` (commit 43ff233). KV-X nhận literal TIME `T#...`, nhưng KV-8000 trở xuống chỉ nhận số nguyên (`#50`). Hiện codegen luôn ghi `T#...`, nên project KV-8000 sẽ không nạp được dòng MOV này.
+
+Danh sách PLC trong hộp cấu hình chưa có KV-X (có KV-8000 với DEVICE:57), nên cũng chưa có chỗ phân biệt rõ hai dòng PLC.
+
+### Phương án đề xuất khi xử lý
+
+- Chọn dạng theo PLC của project (`project.plc.deviceCode` trong payload): KV-X giữ `T#...`, KV-8000 trở xuống đổi sang số nguyên.
+- Thêm thuộc tính `DelayValue` (hoặc cho `DelayTime` tự đổi) trong `ResolvedStep`, để template chỉ viết `MOV {{DelayValue}} ...`.
+- Chốt với người dùng **đơn vị** số nguyên (ms / 10ms / 100ms, theo timer trong khối FB sequence) và kiểu của `DelayStep` trong struct Flow (TIME → UINT/UDINT) cho KV-8000.
+- Thời gian không chia hết cho đơn vị (vd `T#5MS` với 10ms) thì làm tròn và cảnh báo trong `StepSkipDelayChecker`.
+- Thêm KV-X vào danh sách PLC nếu cần phân biệt bằng DEVICE code.
+
+### Điều kiện để ưu tiên xử lý
+
+- Khi có project đầu tiên chạy KV-8000 trở xuống dùng action D / DelayStep
+
+---
+
 *File này được duy trì thủ công. Khi một mục được xử lý xong, chuyển nó sang mục `## Đã Xử Lý` bên dưới và ghi ngày hoàn thành.*
 
 ## Đã Xử Lý
