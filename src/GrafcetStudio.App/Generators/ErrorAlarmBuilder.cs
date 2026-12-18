@@ -134,7 +134,7 @@ public static class ErrorAlarmBuilder
             }
             if (deviceLabel.Length == 0)
             {
-                result.Errors.Add($"Alarm \"{alarm.Label}\": {DeviceField} is empty.");
+                result.Errors.Add($"Alarm \"{alarm.Label}\": {DeviceField} is empty. Put what the alarm watches: a Bool variable (Error empty), or a device with one of its errors or Bool members in {ErrorField}.");
                 continue;
             }
             if (!variablesByLabel.TryGetValue(deviceLabel, out var device))
