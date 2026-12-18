@@ -13,6 +13,8 @@ namespace GrafcetStudio.App.Generators;
 /// <see cref="CompareOp"/> <see cref="ErrorCode"/>; the Alarm function is then called for the row.
 /// A bit alarm (<see cref="BitOnly"/>) has no ErrorID: <see cref="Active"/> follows <see cref="ErrorSignal"/>
 /// alone, and <see cref="ErrorIdSignal"/> is empty, <see cref="ErrorCode"/> 0 and <see cref="CompareOp"/> "=".
+/// A standalone alarm (<see cref="Standalone"/>, Device and Error empty) has no rung: <see cref="Active"/> is the
+/// bit itself (e.g. a variable) or set by the user's own logic; Device, ErrorSignal and ErrorIdSignal are empty.
 /// </summary>
 public sealed record AlarmBinding(
     string Name,
@@ -26,7 +28,8 @@ public sealed record AlarmBinding(
     string ErrorIdSignal,
     string Active,
     IDictionary<string, string> SignalAddresses,
-    bool BitOnly = false);
+    bool BitOnly = false,
+    bool Standalone = false);
 
 public sealed class AlarmBuildResult
 {
@@ -55,8 +58,11 @@ public sealed class AlarmBuildResult
 /// <item>Bit alarm (no ErrorID): <see cref="ErrorField"/> naming a Bool member of the device, e.g. a driver's
 /// alarm input; or <see cref="ErrorField"/> empty, for the errorSignal of the device's type in Devices.json.
 /// The rung is on while the bit is on.</item>
+/// <item>Standalone alarm: Device, Error and Compare empty. Tied to no device; <see cref="ActiveField"/> is the
+/// bit itself (e.g. a variable such as bDoorClose100), or the user's own logic sets it. No rung is generated,
+/// only the Alarm call.</item>
 /// </list>
-/// Device is always a device (a variable of a Struct Data), never an outside variable.
+/// A filled Device is always a device (a variable of a Struct Data), never an outside variable.
 /// </para>
 /// </summary>
 public static class ErrorAlarmBuilder
@@ -135,7 +141,26 @@ public static class ErrorAlarmBuilder
             }
             if (deviceLabel.Length == 0)
             {
-                result.Errors.Add($"Alarm \"{alarm.Label}\": {DeviceField} is empty. Put the device, and in {ErrorField} one of its errors or Bool members (empty: its errorSignal).");
+                if (errorName.Length > 0 || compareText.Length > 0)
+                {
+                    result.Errors.Add($"Alarm \"{alarm.Label}\": {DeviceField} is empty but {(errorName.Length > 0 ? $"{ErrorField} is \"{errorName}\"" : $"{CompareField} is \"{compareText}\"")}. "
+                        + $"Put the device in {DeviceField}, or leave {ErrorField} and {CompareField} empty too for an alarm of its own (its {ActiveField} is the bit, e.g. a variable).");
+                    continue;
+                }
+                // Standalone alarm: tied to no device; Active is the bit itself (e.g. a variable) or set by the user's own logic.
+                result.Alarms.Add(new AlarmBinding(
+                    alarm.Label,
+                    string.Empty,
+                    string.Empty,
+                    string.Empty,
+                    0,
+                    "=",
+                    string.Empty,
+                    string.Empty,
+                    string.Empty,
+                    ActiveAddress(alarm),
+                    new Dictionary<string, string>(alarm.SignalAddresses, StringComparer.OrdinalIgnoreCase),
+                    Standalone: true));
                 continue;
             }
             if (!variablesByLabel.TryGetValue(deviceLabel, out var device))
