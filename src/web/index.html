@@ -174,7 +174,7 @@
             </section>
             <section id="iomap-main-panel" class="virtual-panel is-hidden" aria-label="IO Mapping">
                 <div class="sub-panel-head sub-panel-head-fixed"> <span class="sub-panel-title">IO MAPPING</span> 
-                    <button class="panel-head-btn" onclick="exportIOCode()" title="Export IO Mapping Code">Export Code</button> <button class="panel-head-btn wb-edit" onclick="clearIOMappingImport()" title="Clear IO Mapping imported data">Clear Data</button> 
+                    <button class="panel-head-btn" onclick="ioAutoMatchButton()" title="Map every IO row that has no variable yet to the variable with the same name (exact name only; rows already mapped are kept)">Auto match</button> <button class="panel-head-btn" onclick="exportIOCode()" title="Export IO Mapping Code">Export Code</button> <button class="panel-head-btn wb-edit" onclick="clearIOMappingImport()" title="Clear IO Mapping imported data">Clear Data</button> 
                 </div>
                 <div class="wb-link-bar is-hidden"></div>
                 <div class="gvt-toolbar"> <select id="iomap-filter" class="gvt-search-input iomap-filter" onchange="renderIOMappingTable(this.value)">

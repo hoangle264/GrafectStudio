@@ -83,6 +83,9 @@ function receiveVariableWorkbook(message: WsMessage): void {
     // Nothing to apply: the file as read is what the project already has.
     const { path, hash, quiet, warnings } = wsState;
     const platform = message.workbook.meta.platform;
+    // Still a sync: IO rows without a variable get one by the same name, as after an apply.
+    const { result: ioMatch, undo: ioUndo } = ioMatchUnmatchedUndoable();
+    if (ioMatch.matched) wsRefreshIOMapping();
     if (wbLinkedTo(path)) {
       wbRecordSync(path, hash, platform);
       saveProject();
@@ -92,15 +95,25 @@ function receiveVariableWorkbook(message: WsMessage): void {
         const structSheets = wsStructSheetGaps().length;
         wsState = null;
         toast('✓ ' + wsFileName(path) + ' matches the project.'
+          + (ioMatch.matched ? ' ' + ioAutoMatchSummary(ioMatch) + '.' : '')
           + (flows ? ' ' + flows + ' Macro diagram(s) have no row on the Flows sheet: open Sync from Excel to add them.' : '')
-          + (structSheets ? ' ' + structSheets + ' struct(s) have no sheet or lack signal columns: open Sync from Excel to add them.' : ''));
+          + (structSheets ? ' ' + structSheets + ' struct(s) have no sheet or lack signal columns: open Sync from Excel to add them.' : ''),
+          { action: ioUndo });
         return;
       }
     } else {
+      if (ioMatch.matched) saveProject();
       void wbOfferLink(path, hash, platform);
     }
+    if (ioUndo) toast(ioAutoMatchSummary(ioMatch), { action: ioUndo });
   }
   wsRenderDiff();
+}
+
+function wsRefreshIOMapping(): void {
+  if (typeof renderIOMappingTable === 'function') {
+    renderIOMappingTable((document.getElementById('iomap-filter') as HTMLSelectElement | null)?.value || 'All');
+  }
 }
 
 function wsFileName(path: string): string {
@@ -399,16 +412,15 @@ async function wsApply(): Promise<void> {
       return false;
     }
     if (typeof syncVariableSignalAddressesFromDeviceTypes === 'function') syncVariableSignalAddressesFromDeviceTypes();
-    if (result.addedPhysicalIOIds.length) wsAutoMatchNew();
+    // Every row still without a variable, not only the new ones: the variable it needs may have just come in.
+    ioMatchUnmatched();
     // Part of the same change, so Undo also puts the link back to the previous sync.
     if (linkedHere) wbRecordSync(path, hash, platform);
     saveProject();
     if (typeof renderTree === 'function') renderTree();
     if (typeof renderGlobalVarTable === 'function') renderGlobalVarTable();
     if (typeof updateVarDatalist === 'function') updateVarDatalist();
-    if (typeof renderIOMappingTable === 'function') {
-      renderIOMappingTable((document.getElementById('iomap-filter') as HTMLSelectElement | null)?.value || 'All');
-    }
+    wsRefreshIOMapping();
     closeModal('modal-workbook-sync');
     wsState = null;
     applied = true;
@@ -421,13 +433,6 @@ async function wsApply(): Promise<void> {
   } else {
     void wbOfferLink(path, hash, platform);
   }
-}
-
-/** Auto-matches only IO rows without a mapping (the ones just added); existing mappings stay as they are. */
-function wsAutoMatchNew(): void {
-  const keptEntries = new Map(project.ioMapping.entries.map(e => [e.physicalIOId, e] as [string, GrafcetStudioProject.IOMappingEntry]));
-  ioGetApi().ioAutoMatchEntries(ioGetContext());
-  project.ioMapping.entries = project.ioMapping.entries.map(entry => keptEntries.get(entry.physicalIOId) || entry);
 }
 
 // ── Export: project → new workbook ───────────────────────────────────────────
