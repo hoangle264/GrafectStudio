@@ -144,8 +144,8 @@ public class ErrorAlarmBuilderTests
     }
 
     [Theory]
-    [InlineData("CY01", "", "", "Error is empty")]
-    [InlineData("CY01", "Jammed", "", "Error \"Jammed\" is not an error of \"Cylinder\" in Devices.json (ExtendNG, RetractNG)")]
+    [InlineData("CY01", "Jammed", "", "Error \"Jammed\" is neither an error of \"Cylinder\" in Devices.json (ExtendNG, RetractNG) nor a Bool member of it")]
+    [InlineData("CY01", "Status.ErrorID", "", "Error \"Status.ErrorID\" is neither an error of \"Cylinder\"")]
     [InlineData("", "ExtendNG", "", "Device is empty")]
     [InlineData("CY99", "ExtendNG", "", "Device \"CY99\" does not exist")]
     [InlineData("CY01", "ExtendNG", "<>", "Compare \"<>\" is not one of = < > <= >=")]
@@ -311,14 +311,26 @@ public class ErrorAlarmBuilderTests
     [Fact]
     public void Generate_ThrowsListingEveryAlarmError()
     {
-        var payload = Payload(null, Alarm("Err1", ""), Alarm("Err2", "CY99"));
+        var payload = Payload(null, Alarm("Err1", ""), Alarm("Err2", "CY99"),
+            Cylinder("CY01", "MR1000", "DM2000"), Alarm("Err3", "CY01", "ExtendNG"), Bool("DoorOpen", "R1005"), Alarm("Err4", "DoorOpen", ""));
 
         var ex = Assert.Throws<InvalidOperationException>(() => new ErrorGenerator().Generate(payload));
 
-        // No device library either: its error is listed next to the field errors, not instead of them.
+        // No device library either (Err3 needs it): its error is listed next to the field errors, not instead of them.
         Assert.Contains("Err1", ex.Message);
         Assert.Contains("Err2", ex.Message);
         Assert.Contains("Device library path is not set", ex.Message);
+        // A bit alarm on a Bool variable needs no library and has no error.
+        Assert.DoesNotContain("Err4", ex.Message);
+    }
+
+    [Fact]
+    public void Generate_WithOnlyBitAlarmsOnVariablesNeedsNoDeviceLibrary()
+    {
+        var payload = Payload(null, Bool("DoorOpen", "R1005"), Alarm("Err1", "DoorOpen", ""));
+
+        Assert.Empty(ErrorAlarmBuilder.Build(payload).Errors);
+        Assert.Empty(ErrorGenerator.CollectWarnings(payload));
     }
 
     [Fact]
@@ -499,6 +511,215 @@ public class ErrorAlarmBuilderTests
             Assert.Contains(
                 ";[1] Err2 : CY01.RetractNG (ErrorID >= 2) Retract <timeout>\n" +
                 "LD   MR1000\nAND>= DM2000 #2\nOUT  Err2.Active\n", output);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    // ---- Bit alarms: no ErrorID, the alarm is on while one Bool is on ----
+
+    private static List<DeviceType> TypesWithStepper()
+    {
+        var types = Types();
+        types.Add(new() { Id = "t-step", Name = "Stepper", Signals = new List<DeviceSignal>
+        {
+            new() { Id = "Pulse", Name = "Pulse", DataType = "Bool" },
+            new() { Id = "AlmIn", Name = "AlmIn", DataType = "Bool" },
+            new() { Id = "Speed", Name = "Speed", DataType = "Int" }
+        } });
+        return types;
+    }
+
+    private static DeviceVariable Stepper(string label, string almIn = "") => new()
+    {
+        Label = label,
+        Format = "Stepper",
+        SignalAddresses = new Dictionary<string, string> { ["Pulse"] = "", ["AlmIn"] = almIn, ["Speed"] = "" }
+    };
+
+    private static DeviceVariable Bool(string label, string address = "") => new() { Label = label, Format = "Bool", Address = address };
+
+    private static DeviceLibraryRoot LibraryWithStepper(string stepperErrorSignal = "")
+        => new(Library().Devices.Concat(new[]
+        {
+            new DeviceLibraryEntry
+            {
+                DeviceId = "stepper", Name = "Stepper",
+                Error = stepperErrorSignal.Length > 0 ? new DeviceErrorSignals { ErrorSignal = stepperErrorSignal } : null
+            }
+        }).ToList());
+
+    [Fact]
+    public void Build_BitAlarmOnABoolVariable_NeedsNoDeviceLibrary()
+    {
+        var payload = Payload(null, Bool("DoorOpen", "R1005"), Bool("AirLow"), Alarm("Err1", "DoorOpen", ""), Alarm("Err2", "airlow", "", active: "MR3001"));
+
+        var result = ErrorAlarmBuilder.Build(payload);
+
+        Assert.Empty(result.Errors);
+        Assert.Collection(result.Alarms,
+            alarm =>
+            {
+                Assert.True(alarm.BitOnly);
+                Assert.Equal(("Err1", "DoorOpen", "", "R1005", "", "Err1.Active"), (alarm.Name, alarm.Device, alarm.ErrorName, alarm.ErrorSignal, alarm.ErrorIdSignal, alarm.Active));
+            },
+            alarm => Assert.Equal(("AirLow", "MR3001"), (alarm.ErrorSignal, alarm.Active)));
+        var warning = Assert.Single(result.Warnings);
+        Assert.Contains("AirLow have no address", warning);
+    }
+
+    [Fact]
+    public void Build_BitAlarmOnABoolMember_NeedsNoErrorSection()
+    {
+        var payload = Payload(TypesWithStepper(), Stepper("SM01", "R2003"), Alarm("Err1", "SM01", "almin"));
+
+        var result = ErrorAlarmBuilder.Build(payload, LibraryWithStepper());
+
+        Assert.Empty(result.Errors);
+        Assert.Empty(result.Warnings);
+        var alarm = Assert.Single(result.Alarms);
+        Assert.True(alarm.BitOnly);
+        Assert.Equal(("SM01", "Stepper", "AlmIn", "R2003", "", "="), (alarm.Device, alarm.DeviceType, alarm.ErrorName, alarm.ErrorSignal, alarm.ErrorIdSignal, alarm.CompareOp));
+    }
+
+    [Fact]
+    public void Build_ErrorEmptyOnADevice_WatchesItsErrorSignalAndCoversAllItsErrors()
+    {
+        var payload = Payload(null, Cylinder("CY01", "MR1000", "DM2000"), Cylinder("CY02", "MR1100", "DM2100"),
+            Alarm("Err1", "CY01", ""),
+            Alarm("Err2", "CY02", "ExtendNG"));
+
+        var result = ErrorAlarmBuilder.Build(payload, Library());
+
+        Assert.Empty(result.Errors);
+        Assert.Collection(result.Alarms,
+            alarm =>
+            {
+                Assert.True(alarm.BitOnly);
+                Assert.Equal(("CY01", "", "MR1000", ""), (alarm.Device, alarm.ErrorName, alarm.ErrorSignal, alarm.ErrorIdSignal));
+            },
+            alarm => Assert.False(alarm.BitOnly));
+        var warning = Assert.Single(result.Warnings);
+        Assert.Contains("1 device error(s)", warning);
+        Assert.Contains("CY02.RetractNG", warning);
+        Assert.DoesNotContain("CY01", warning);
+    }
+
+    [Fact]
+    public void Build_DeviceWithOnlyAnErrorSignal_IsReportedUntilAnAlarmWatchesIt()
+    {
+        var types = TypesWithStepper();
+        var library = LibraryWithStepper("AlmIn");
+
+        var without = ErrorAlarmBuilder.Build(Payload(types, Stepper("SM01", "R2003"), Alarm("Err1", "SM01", "Pulse")), library);
+        var bySignal = ErrorAlarmBuilder.Build(Payload(types, Stepper("SM01", "R2003"), Alarm("Err1", "SM01", "")), library);
+        var byMember = ErrorAlarmBuilder.Build(Payload(types, Stepper("SM01", "R2003"), Alarm("Err1", "SM01", "AlmIn")), library);
+
+        Assert.Empty(without.Errors);
+        Assert.Contains(without.Warnings, warning => warning.Contains("SM01.AlmIn"));
+        Assert.Empty(bySignal.Errors);
+        Assert.Equal("R2003", Assert.Single(bySignal.Alarms).ErrorSignal);
+        Assert.DoesNotContain(bySignal.Warnings, warning => warning.Contains("SM01"));
+        Assert.Empty(byMember.Errors);
+        Assert.DoesNotContain(byMember.Warnings, warning => warning.Contains("SM01"));
+    }
+
+    [Fact]
+    public void Build_AnErrorCodeWinsOverAMemberOfTheSameName()
+    {
+        var types = Types();
+        types.Single(type => type.Name == "Cylinder").Signals.Add(new DeviceSignal { Id = "ExtendNG", Name = "ExtendNG", DataType = "Bool" });
+        var payload = Payload(types, Cylinder("CY01", "MR1000", "DM2000"), Alarm("Err1", "CY01", "ExtendNG"));
+
+        var alarm = Assert.Single(ErrorAlarmBuilder.Build(payload, Library()).Alarms);
+
+        Assert.False(alarm.BitOnly);
+        Assert.Equal(1, alarm.ErrorCode);
+    }
+
+    [Theory]
+    [InlineData("DoorOpen", "Open", "", "is a Bool variable, so the alarm watches it directly; leave Error empty")]
+    [InlineData("Count1", "", "", "Device \"Count1\" is a Int; a bit alarm needs a Bool")]
+    [InlineData("M01", "", "", "Error is empty, so the alarm watches the error signal of \"M01\", but \"Motor\" has no errorSignal in Devices.json")]
+    [InlineData("DoorOpen", "", ">", "Compare \">\" only applies to an ErrorID alarm")]
+    [InlineData("SM01", "AlmIn", ">=", "Compare \">=\" only applies to an ErrorID alarm")]
+    [InlineData("SM01", "Speed", "", "\"Stepper\" has no \"error\" section in Devices.json")]
+    public void Build_RejectsBadBitAlarm(string device, string error, string compare, string expected)
+    {
+        var payload = Payload(TypesWithStepper(),
+            Bool("DoorOpen", "R1005"), new DeviceVariable { Label = "Count1", Format = "Int", Address = "DM10" },
+            new DeviceVariable { Label = "M01", Format = "Motor" }, Stepper("SM01", "R2003"),
+            Alarm("Err_X", device, error, compare));
+
+        var result = ErrorAlarmBuilder.Build(payload, LibraryWithStepper());
+
+        Assert.Contains(result.Errors, message => message.Contains("Alarm \"Err_X\"") && message.Contains(expected));
+        Assert.Empty(result.Alarms);
+    }
+
+    [Fact]
+    public void Build_RejectsTwoBitAlarmsOnTheSameBit_AndActiveOnTheWatchedBit()
+    {
+        var payload = Payload(TypesWithStepper(), Stepper("SM01", "R2003"), Bool("DoorOpen", "R1005"),
+            Alarm("Err_A", "SM01", "AlmIn"),
+            Alarm("Err_B", "sm01", "almin"),
+            Alarm("Err_C", "DoorOpen", "", active: "R1005"));
+
+        var result = ErrorAlarmBuilder.Build(payload, LibraryWithStepper());
+
+        Assert.Equal(2, result.Errors.Count);
+        Assert.Contains(result.Errors, error => error.Contains("Alarm \"Err_B\": SM01.AlmIn is already watched by \"Err_A\""));
+        Assert.Contains(result.Errors, error => error.Contains("Alarm \"Err_C\": Active \"R1005\" is the bit the alarm watches"));
+        Assert.Equal("Err_A", Assert.Single(result.Alarms).Name);
+    }
+
+    [Fact]
+    public void GenerateModel_MarksBitAlarmsAndLeavesErrorCodeOut()
+    {
+        var payload = Payload(null, Bool("DoorOpen", "R1005"), Alarm("Err1", "DoorOpen", "", active: "MR3000"));
+
+        using var doc = JsonDocument.Parse(new ErrorGenerator().Generate(payload));
+
+        var alarm = doc.RootElement.GetProperty("alarms").EnumerateArray().Single();
+        Assert.True(alarm.GetProperty("bitOnly").GetBoolean());
+        Assert.Equal(JsonValueKind.Null, alarm.GetProperty("errorCode").ValueKind);
+        Assert.Equal("R1005", alarm.GetProperty("errorSignal").GetString());
+        Assert.Equal("", alarm.GetProperty("errorIdSignal").GetString());
+        Assert.Equal("MR3000", alarm.GetProperty("active").GetString());
+    }
+
+    [Fact]
+    public void ErrorTemplate_CanRenderBitAlarmsWithoutErrorId()
+    {
+        const string template = """
+            {{#each alarms}}
+            {{#if bitOnly}}
+            LD   {{errorSignal}}
+            {{else}}
+            LD   {{errorSignal}}
+            AND{{{compare}}} {{errorIdSignal}} #{{errorCode}}
+            {{/if}}
+            OUT  {{active}}
+            {{/each}}
+            """;
+        var path = WriteLibrary("""[ { "id": "ExtendNG", "code": 1, "message": "Extend timeout" } ]""");
+        try
+        {
+            var payload = Payload(null,
+                Cylinder("CY01", "MR1000", "DM2000"), Bool("DoorOpen", "R1005"),
+                Alarm("Err1", "CY01", "ExtendNG", active: "MR3000"),
+                Alarm("Err2", "DoorOpen", "", active: "MR3001"));
+            payload.DeviceLibraryPath = path;
+            payload.TemplateProfile = "simple";
+            var templates = new TemplateManager(Handlebars.Create());
+            templates.LoadTemplate("simple.Error", template);
+
+            var output = new CodeGeneratorService(new ICodeGenerator[] { new ErrorOnlyGenerator() }, templates)
+                .Generate("Keyence", payload).Files.Single().Content.Replace("\r\n", "\n");
+
+            Assert.Equal("LD   MR1000\nAND= DM2000 #1\nOUT  MR3000\nLD   R1005\nOUT  MR3001\n", output);
         }
         finally
         {

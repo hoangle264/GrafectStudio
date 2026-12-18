@@ -49,14 +49,16 @@ public sealed class ErrorGenerator : IErrorGenerator
             throw new InvalidOperationException("Error.mnm: cannot resolve the alarms.\n- " + string.Join("\n- ", alarmBuild.Errors));
         }
 
+        // A bit alarm (bitOnly) has no ErrorID: errorIdSignal is empty and errorCode null; errorSignal is the bit.
         var alarms = alarmBuild.Alarms.Select((alarm, index) => new
         {
             index,
             name = alarm.Name,
             device = alarm.Device,
             deviceType = alarm.DeviceType,
+            bitOnly = alarm.BitOnly,
             errorName = alarm.ErrorName,
-            errorCode = alarm.ErrorCode,
+            errorCode = alarm.BitOnly ? (int?)null : alarm.ErrorCode,
             compare = alarm.CompareOp,
             message = alarm.Message,
             errorSignal = alarm.ErrorSignal,
