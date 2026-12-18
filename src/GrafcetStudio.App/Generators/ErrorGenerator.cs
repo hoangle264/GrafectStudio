@@ -50,7 +50,6 @@ public sealed class ErrorGenerator : IErrorGenerator
         }
 
         // A bit alarm (bitOnly) has no ErrorID: errorIdSignal is empty and errorCode null; errorSignal is the bit.
-        // A standalone alarm watches nothing (device, errorSignal, errorIdSignal empty): only its Alarm call is generated.
         var alarms = alarmBuild.Alarms.Select((alarm, index) => new
         {
             index,
@@ -58,9 +57,8 @@ public sealed class ErrorGenerator : IErrorGenerator
             device = alarm.Device,
             deviceType = alarm.DeviceType,
             bitOnly = alarm.BitOnly,
-            standalone = alarm.Standalone,
             errorName = alarm.ErrorName,
-            errorCode = alarm.BitOnly || alarm.Standalone ? (int?)null : alarm.ErrorCode,
+            errorCode = alarm.BitOnly ? (int?)null : alarm.ErrorCode,
             compare = alarm.CompareOp,
             message = alarm.Message,
             errorSignal = alarm.ErrorSignal,
