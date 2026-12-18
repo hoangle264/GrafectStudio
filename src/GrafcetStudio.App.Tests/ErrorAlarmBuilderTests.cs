@@ -705,4 +705,27 @@ public class ErrorAlarmBuilderTests
             File.Delete(path);
         }
     }
+
+    [Fact]
+    public void ErrorTemplate_BitAlarmRungInLadderFormBecomesMnemonic()
+    {
+        // The bitOnly branch of the user's templates/simple/Error.hbs (templates/ is not in git).
+        const string template = """
+            {{#each alarms}}
+            {{#if bitOnly}}
+            {{errorSignal}} -> OUT {{active}}
+            {{/if}}
+            {{/each}}
+            """;
+        var payload = Payload(TypesWithStepper(), Stepper("SM01", "R2003"), Alarm("Err1", "SM01", "AlmIn", active: "MR3000"));
+        payload.TemplateProfile = "simple";
+        var templates = new TemplateManager(Handlebars.Create());
+        templates.LoadTemplate("simple.Error", template);
+
+        var output = new CodeGeneratorService(new ICodeGenerator[] { new ErrorOnlyGenerator() }, templates)
+            .Generate("Keyence", payload).Files.Single().Content.Replace("\r\n", "\n");
+
+        Assert.DoesNotContain("->", output);
+        Assert.Matches(@"LD\s+R2003\nOUT\s+MR3000", output);
+    }
 }
