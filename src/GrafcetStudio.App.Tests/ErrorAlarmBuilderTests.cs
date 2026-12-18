@@ -726,4 +726,70 @@ public class ErrorAlarmBuilderTests
             File.Delete(path);
         }
     }
+
+    // ---- Standalone alarms: no device, the user's own logic sets Active ----
+
+    [Fact]
+    public void Build_AlarmWithoutDeviceAndError_IsStandalone_AndNeedsNoDeviceLibrary()
+    {
+        var payload = Payload(null, Alarm("Err147", "", ""), Alarm("Err148", "", "", active: "MR3005"));
+
+        var result = ErrorAlarmBuilder.Build(payload);
+
+        Assert.Empty(result.Errors);
+        Assert.Empty(result.Warnings);
+        Assert.Collection(result.Alarms,
+            alarm =>
+            {
+                Assert.True(alarm.Standalone);
+                Assert.False(alarm.BitOnly);
+                Assert.Equal(("Err147", "", "", "", "Err147.Active"), (alarm.Name, alarm.Device, alarm.ErrorSignal, alarm.ErrorIdSignal, alarm.Active));
+            },
+            alarm => Assert.Equal("MR3005", alarm.Active));
+    }
+
+    [Theory]
+    [InlineData("ExtendNG", "", "Device is empty but Error is \"ExtendNG\"")]
+    [InlineData("", ">", "Device is empty but Compare is \">\"")]
+    public void Build_RejectsErrorOrCompareWithoutDevice(string error, string compare, string expected)
+    {
+        var result = ErrorAlarmBuilder.Build(Payload(null, Alarm("Err_X", "", error, compare)), Library());
+
+        Assert.Contains(result.Errors, message => message.Contains("Alarm \"Err_X\"") && message.Contains(expected) && message.Contains("standalone alarm"));
+        Assert.Empty(result.Alarms);
+    }
+
+    [Fact]
+    public void ErrorTemplate_CanSkipTheRungOfStandaloneAlarms()
+    {
+        const string template = """
+            {{#each alarms}}
+            {{#if standalone}}
+            ;{{name}} standalone
+            {{else if bitOnly}}
+            LD   {{errorSignal}}
+            OUT  {{active}}
+            {{else}}
+            LD   {{errorSignal}}
+            AND{{{compare}}} {{errorIdSignal}} #{{errorCode}}
+            OUT  {{active}}
+            {{/if}}
+            {{/each}}
+            """;
+        var payload = Payload(null, Bool("DoorOpen", "R1005"),
+            Alarm("Err1", "DoorOpen", "", active: "MR3001"),
+            Alarm("Err2", "", "", active: "MR3002"));
+        payload.TemplateProfile = "simple";
+        var templates = new TemplateManager(Handlebars.Create());
+        templates.LoadTemplate("simple.Error", template);
+
+        var output = new CodeGeneratorService(new ICodeGenerator[] { new ErrorOnlyGenerator() }, templates)
+            .Generate("Keyence", payload).Files.Single().Content.Replace("\r\n", "\n");
+
+        Assert.Equal("LD   R1005\nOUT  MR3001\n;Err2 standalone\n", output);
+        using var doc = JsonDocument.Parse(new ErrorGenerator().Generate(payload));
+        var model = doc.RootElement.GetProperty("alarms")[1];
+        Assert.True(model.GetProperty("standalone").GetBoolean());
+        Assert.Equal(JsonValueKind.Null, model.GetProperty("errorCode").ValueKind);
+    }
 }
