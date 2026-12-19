@@ -60,3 +60,44 @@ run('drawings do not carry their own stylesheet; style() gives it once', () => {
   const svg = L.draw({ status: 'new', text: 'LD MR1\r\nOUT R500', oldText: '' }).current;
   return svg.includes('<style') + ' ' + L.style().includes('.kvl-wire');
 }, 'OK false true');
+
+// "Ladder" view of the Result step: the whole generated file.
+const fileText = [
+  'DEVICE:57', ';MODULE:Error', ';MODULE_TYPE:0',
+  ';<h1/>Alarm', ';[0] Err1', 'LD MR1000                ; Fault', 'AND= DM2000 #1', 'OUT MR3000',
+  ';<h1/> Command', 'LD MR1000', 'OUT MR3001',
+  ';next', 'END', 'ENDH',
+].join('\r\n');
+run('drawFile: every rung drawn, section headers as headings, rung comments kept', () => {
+  const f = L.drawFile(fileText);
+  const sections = [...f.html.matchAll(/class="od-ladder-section">([^<]*)</g)].map(m => m[1]);
+  return [f.rungs, (f.html.match(/<svg /g) || []).length, sections.join('|'), f.html.includes('[0] Err1'), f.html.includes('h1/'), f.problems.length].join(' ');
+}, 'OK 2 2 Alarm|Command true false 0');
+run('drawFile: rungs share one width so the right rail lines up', () => {
+  const widths = [...L.drawFile(fileText).html.matchAll(/<svg [^>]*width="(\d+)"/g)].map(m => m[1]);
+  return new Set(widths).size;
+}, 'OK 1');
+run('drawFile: device comments, rung numbers and comments after the last rung', () => {
+  const html = L.drawFile(fileText).html;
+  return [html.includes('Fault'), html.includes('#2 · L10'), /od-ladder-tail">; next</.test(html)].join(' ');
+}, 'OK true true true');
+run('drawFile: a rung kvladder warns about is still drawn, the warning listed', () => {
+  const f = L.drawFile('LD MR1\r\nAND MR2\r\nLD MR3\r\nOUT R500');
+  return f.rungs + ' ' + (f.problems.length > 0) + ' ' + /^L\d+: /.test(f.problems[0]);
+}, /^OK \d+ true true$/);
+run('drawFile: no rung or no kvladder gives null', () => [L.drawFile(''), L.drawFile(';only a comment'), load(false).drawFile(fileText)].map(String).join(' '), 'OK null null null');
+run('drawFile: notes kvladder only informs about (";DEVICE:" header) are not listed', () => L.drawFile(';DEVICE:57\r\n;MODULE:A\r\nLD MR1\r\nOUT R500').problems.length, 'OK 0');
+
+// Minimum width: 6 cells (100 px each) plus 12 px on each side.
+const svgWidth = svg => Number(/<svg [^>]*width="(\d+)"/.exec(svg)[1]);
+run('a short rung is drawn 6 cells wide', () => svgWidth(L.draw({ status: 'new', text: 'LD MR1\r\nOUT R500', oldText: '' }).current), 'OK 624');
+run('a rung wider than 6 cells keeps its width', () => {
+  const text = ['LD MR1', 'AND MR2', 'AND MR3', 'AND MR4', 'AND MR5', 'AND MR6', 'AND MR7', 'OUT R500'].join('\r\n');
+  return svgWidth(L.draw({ status: 'new', text, oldText: '' }).current);
+}, 'OK 824');
+run('a changed rung and its loaded version are drawn the same width', () => {
+  const now = ['LD MR1', 'AND MR2', 'AND MR3', 'AND MR4', 'AND MR5', 'AND MR6', 'AND MR7', 'OUT R500'].join('\r\n');
+  const d = L.draw({ status: 'logic', text: now, oldText: 'LD MR1\r\nOUT R500' });
+  return svgWidth(d.current) + ' ' + svgWidth(d.old);
+}, 'OK 824 824');
+run('drawFile: short rungs are drawn 6 cells wide', () => svgWidth(L.drawFile('LD MR1\r\nOUT R500').html), 'OK 624');
