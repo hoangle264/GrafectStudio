@@ -45,13 +45,28 @@ public class CodeGeneratorService : ICodeGeneratorService
             });
         }
 
+        FormatKeyenceFiles(platform, output.Files);
         AttachRungs(platform, data, output.Files);
         return output;
     }
 
     /// <summary>
+    /// Keyence .mnm files are laid out the way KV STUDIO exports them (one space between operands, no blank
+    /// lines, CRLF), so importing a file into KV STUDIO and exporting it again gives the same text back.
+    /// </summary>
+    private static void FormatKeyenceFiles(string platform, IList<CodegenFile> files)
+    {
+        if (!string.Equals(platform, "Keyence", StringComparison.OrdinalIgnoreCase)) return;
+
+        foreach (var file in files.Where(file => file.Path.EndsWith(".mnm", StringComparison.OrdinalIgnoreCase)))
+        {
+            file.Content = Keyence.KeyenceMnemonicFormat.Normalize(file.Content);
+        }
+    }
+
+    /// <summary>
     /// Keyence .mnm files carry their rungs with stable keys so the UI can diff them against the
-    /// "loaded" baseline (docs/DESIGN_OUTPUT_DIFF.md). The text itself is not changed.
+    /// "loaded" baseline (docs/DESIGN_OUTPUT_DIFF.md). Runs on the formatted text and does not change it.
     /// </summary>
     private static void AttachRungs(string platform, CodegenPayload data, IList<CodegenFile> files)
     {

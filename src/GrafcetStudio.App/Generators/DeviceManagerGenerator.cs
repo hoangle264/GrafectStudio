@@ -47,7 +47,8 @@ public sealed class DeviceManagerGenerator : IDeviceManagerGenerator
             })
             .ToList();
 
-        return JsonSerializer.Serialize(new { deviceTypes, devices }, JsonOptions);
+        // project: the header line ";DEVICE:{{project.Plc.DeviceCode}}" of DeviceManager.hbs, as in Error.hbs.
+        return JsonSerializer.Serialize(new { project = payload.Project, deviceTypes, devices }, JsonOptions);
     }
 
     private static string NormalizeDeviceKind(string? format)

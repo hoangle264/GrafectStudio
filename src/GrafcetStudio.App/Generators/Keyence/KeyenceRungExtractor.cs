@@ -92,6 +92,9 @@ public static class KeyenceRungExtractor
             }
 
             var opcode = Opcode(trimmed);
+            // The file frame KeyenceMnemonicFormat adds (DEVICE:57 header, END/ENDH) is not a rung.
+            if (IsFileFrame(opcode)) continue;
+
             var isCondition = IsCondition(opcode);
             if (current.HasOutput && opcode.StartsWith("LD", StringComparison.Ordinal)) Close();
 
@@ -104,6 +107,9 @@ public static class KeyenceRungExtractor
         Close();
         return drafts;
     }
+
+    private static bool IsFileFrame(string opcode) =>
+        opcode is "END" or "ENDH" || opcode.StartsWith("DEVICE:", StringComparison.Ordinal);
 
     private static BuiltRung Build(Draft draft, RungSymbolTable symbols)
     {

@@ -188,18 +188,11 @@ public class GeneratorSmokeTests
         
         var content = ioMappingFile.Content;
 
-        Assert.Contains("LD   MR100", content);
-        Assert.Contains("ANB  MR101", content);
-        Assert.Contains("OUT  Y000", content);
-
-        Assert.Contains("LDB  X000", content);
-        Assert.Contains("OUT  MR100", content);
-
-        Assert.Contains("LD   MR100", content);
-        Assert.Contains("OUT  Y001", content);
-
-        Assert.Contains("LD   X001", content);
-        Assert.Contains("OUT  MR100", content);
+        // CodeGeneratorService lays .mnm files out as KV STUDIO exports them: one space between operands.
+        Assert.Contains("LD MR100\r\nANB MR101\r\nOUT Y000\r\n", content);
+        Assert.Contains("LDB X000\r\nOUT MR100\r\n", content);
+        Assert.Contains("LD MR100\r\nOUT Y001\r\n", content);
+        Assert.Contains("LD X001\r\nOUT MR100\r\n", content);
     }
 
     [Fact]
@@ -307,6 +300,20 @@ public class GeneratorSmokeTests
         Assert.Contains("deviceTypes", output);
         Assert.Contains("devices", output);
         Assert.Contains("DeviceManager_", output);
+    }
+
+    [Fact]
+    public void DeviceManagerGenerator_PassesTheProject_ForTheDeviceHeader()
+    {
+        // DeviceManager.hbs starts with ";DEVICE:{{project.Plc.DeviceCode}}"; without project it rendered ";DEVICE:".
+        var payload = BuildPayload();
+        payload.Project = new ProjectInfo { Plc = new PlcPayloadInfo { NamePlc = "KV-8000", DeviceCode = "57" } };
+
+        var model = System.Text.Json.Nodes.JsonNode.Parse(new DeviceManagerGenerator().Generate(payload))!;
+
+        Assert.Equal("57", (string?)model["project"]?["plc"]?["deviceCode"]);
+        Assert.NotNull(model["deviceTypes"]);
+        Assert.NotNull(model["devices"]);
     }
 
     [Fact]
@@ -419,7 +426,7 @@ public class GeneratorSmokeTests
         var systemFile = result.Files.FirstOrDefault(f => f.Path == "System.mnm");
 
         Assert.NotNull(systemFile);
-        Assert.Equal(";Start %M0.0 Lamp %Q0.0", systemFile.Content);
+        Assert.Equal(";Start %M0.0 Lamp %Q0.0\r\n", systemFile.Content);
     }
 
     [Fact]

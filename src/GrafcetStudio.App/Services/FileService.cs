@@ -54,7 +54,7 @@ public class FileService : IFileService
 
         if (files.Count == 1)
         {
-            await File.WriteAllTextAsync(path, files[0].Content ?? string.Empty, Utf8NoBom);
+            await File.WriteAllTextAsync(path, files[0].Content ?? string.Empty, EncodingFor(files[0].Path));
             return;
         }
 
@@ -64,10 +64,16 @@ public class FileService : IFileService
             var entryName = NormalizeExportPath(file.Path, platform);
             var entry = archive.CreateEntry(entryName, CompressionLevel.Optimal);
             await using var stream = entry.Open();
-            await using var writer = new StreamWriter(stream, Utf8NoBom);
+            await using var writer = new StreamWriter(stream, EncodingFor(file.Path));
             await writer.WriteAsync(file.Content ?? string.Empty);
         }
    }
+
+    /// <summary>A Keyence mnemonic list is written in the encoding KV STUDIO exports (UTF-16 with BOM); other code as UTF-8.</summary>
+    private static Encoding EncodingFor(string? path)
+        => path is not null && path.EndsWith(".mnm", StringComparison.OrdinalIgnoreCase)
+            ? GrafcetStudio.App.Generators.Keyence.KeyenceMnemonicFormat.FileEncoding
+            : Utf8NoBom;
 
     public Task<string?> BrowseDeviceLibraryPathAsync()
     {

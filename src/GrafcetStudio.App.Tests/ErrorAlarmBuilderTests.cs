@@ -504,13 +504,15 @@ public class ErrorAlarmBuilderTests
             var output = new CodeGeneratorService(new ICodeGenerator[] { new ErrorOnlyGenerator() }, templates)
                 .Generate("Keyence", payload).Files.Single().Content.Replace("\r\n", "\n");
 
-            Assert.StartsWith(";DEVICE:KV-X550\n", output);
+            // The template block editor keeps ";DEVICE:"; the formatter writes it the way KV STUDIO reads it.
+            Assert.StartsWith("DEVICE:KV-X550\n;MODULE:Error\n", output);
+            Assert.EndsWith("END\nENDH\n", output);
             Assert.Contains(
                 ";[0] Err1 : CY01.ExtendNG (ErrorID = 1) Extend timeout\n" +
-                "LD   MR1000\nAND= DM2000 #1\nOUT  MR3000\n", output);
+                "LD MR1000\nAND= DM2000 #1\nOUT MR3000\n", output);
             Assert.Contains(
                 ";[1] Err2 : CY01.RetractNG (ErrorID >= 2) Retract <timeout>\n" +
-                "LD   MR1000\nAND>= DM2000 #2\nOUT  Err2.Active\n", output);
+                "LD MR1000\nAND>= DM2000 #2\nOUT Err2.Active\n", output);
         }
         finally
         {
@@ -698,7 +700,7 @@ public class ErrorAlarmBuilderTests
             var output = new CodeGeneratorService(new ICodeGenerator[] { new ErrorOnlyGenerator() }, templates)
                 .Generate("Keyence", payload).Files.Single().Content.Replace("\r\n", "\n");
 
-            Assert.Equal("LD   MR1000\nAND= DM2000 #1\nOUT  MR3000\nLD   MR1000\nOUT  MR3001\n", output);
+            Assert.Equal("LD MR1000\nAND= DM2000 #1\nOUT MR3000\nLD MR1000\nOUT MR3001\n", output);
         }
         finally
         {
@@ -788,7 +790,7 @@ public class ErrorAlarmBuilderTests
         var output = new CodeGeneratorService(new ICodeGenerator[] { new ErrorOnlyGenerator() }, templates)
             .Generate("Keyence", payload).Files.Single().Content.Replace("\r\n", "\n");
 
-        Assert.Equal("LD   R2003\nOUT  MR3001\n;Err147 standalone bDoorClose100\n", output);
+        Assert.Equal("LD R2003\nOUT MR3001\n;Err147 standalone bDoorClose100\n", output);
         using var doc = JsonDocument.Parse(new ErrorGenerator().Generate(payload));
         var model = doc.RootElement.GetProperty("alarms")[1];
         Assert.True(model.GetProperty("standalone").GetBoolean());

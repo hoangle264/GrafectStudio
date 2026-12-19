@@ -8,6 +8,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text.Json;
 using Xunit;
 
 namespace GrafcetStudio.App.Tests;
@@ -27,6 +28,42 @@ public class KeyenceRungExtractorTests
         var actual = rungs.SelectMany(rung => Lines(rung.Text)).ToList();
         Assert.Equal(expected, actual);
         Assert.Equal(10, rungs.Count);
+    }
+
+    /// <summary>
+    /// KeyenceMnemonicFormat adds a DEVICE:57 header and END/ENDH to each module. They frame the file
+    /// and are not rungs: the split, keys and code stay the same, so a baseline saved before the
+    /// formatter existed does not show the first or last rung as changed.
+    /// </summary>
+    [Fact]
+    public void GoldenOutput_FileFrameAddedByTheFormatter_IsNotARung()
+    {
+        var content = File.ReadAllText(GoldenFilePath);
+        var symbols = RungSymbolTable.Build(KeyenceGeneratorBaselineTests.BuildComprehensivePayload());
+        var framed = KeyenceMnemonicFormat.Normalize(";DEVICE:57\n;MODULE:Golden\n;MODULE_TYPE:0\n" + content);
+        Assert.StartsWith("DEVICE:57\r\n", framed);
+        Assert.EndsWith("END\r\nENDH\r\n", framed);
+
+        var plain = KeyenceRungExtractor.Extract(content, symbols);
+        var formatted = KeyenceRungExtractor.Extract(framed, symbols);
+
+        Assert.Equal(plain.Select(rung => (rung.Key, rung.Code, rung.Symbolic)), formatted.Select(rung => (rung.Key, rung.Code, rung.Symbolic)));
+        Assert.DoesNotContain(formatted, rung => rung.Text.Contains("DEVICE:") || rung.Code.Contains("END"));
+    }
+
+    /// <summary>
+    /// The web draws each rung with kvladder (src/web/vendor/kvladder), which splits rungs on its own.
+    /// KeyenceGoldenRungs.json is kvladder's split of the golden output; tests/web/kvladder-bundle.test.js
+    /// checks kvladder against the same file, so the two splitters cannot drift apart unnoticed.
+    /// </summary>
+    [Fact]
+    public void GoldenOutput_SplitMatchesKvladder()
+    {
+        var content = File.ReadAllText(GoldenFilePath);
+        var rungs = KeyenceRungExtractor.Extract(content, RungSymbolTable.Build(KeyenceGeneratorBaselineTests.BuildComprehensivePayload()));
+        var kvladder = JsonSerializer.Deserialize<string[]>(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "../../../KeyenceGoldenRungs.json")));
+
+        Assert.Equal(kvladder, rungs.Select(rung => rung.Code));
     }
 
     [Fact]
@@ -146,19 +183,22 @@ public class KeyenceRungExtractorTests
     }
 
     [Fact]
-    public void CodeGeneratorService_AttachesRungsToKeyenceMnmFilesOnly()
+    public void CodeGeneratorService_FormatsAndAttachesRungsToKeyenceMnmFilesOnly()
     {
         var service = new CodeGeneratorService(new ICodeGenerator[] { new FixedGenerator() }, new TemplateManager(Handlebars.Create()));
         var output = service.Generate("Keyence", new CodegenPayload { Flows = new List<FlowInfo> { Flow("f1", ("a", 0)) } });
 
         var unit = output.Files.Single(file => file.Path == "Units/Unit_A.mnm");
-        Assert.Equal(UnitText, unit.Content);
+        // Laid out as KV STUDIO exports (KeyenceMnemonicFormat); other files are left as generated.
+        Assert.Equal("LD CR2002\r\nSET F1.ActiveWord.0\r\nLD F1.ActiveWord.0\r\nSET F1.CompleteWord.0\r\n", unit.Content);
         Assert.NotNull(unit.Rungs);
         Assert.Equal(new[] { "step:f1/a.exec", "step:f1/a.done" }, unit.Rungs!.Select(rung => rung.Key));
-        Assert.Null(output.Files.Single(file => file.Path == "KV/Declarations.txt").Rungs);
+        var declarations = output.Files.Single(file => file.Path == "KV/Declarations.txt");
+        Assert.Null(declarations.Rungs);
+        Assert.Equal("Cyl1  :  Cylinder", declarations.Content);
     }
 
-    private const string UnitText = "LD CR2002\nSET F1.ActiveWord.0\nLD F1.ActiveWord.0\nSET F1.CompleteWord.0";
+    private const string UnitText = "LD   CR2002\nSET  F1.ActiveWord.0\n\nLD   F1.ActiveWord.0\nSET  F1.CompleteWord.0";
 
     private sealed class FixedGenerator : ICodeGenerator
     {
@@ -167,7 +207,7 @@ public class KeyenceRungExtractorTests
         public IEnumerable<CodegenFile> GenerateFiles(CodegenPayload payload)
         {
             yield return new CodegenFile { Path = "Units/Unit_A.mnm", Content = UnitText };
-            yield return new CodegenFile { Path = "KV/Declarations.txt", Content = "Cyl1 : Cylinder" };
+            yield return new CodegenFile { Path = "KV/Declarations.txt", Content = "Cyl1  :  Cylinder" };
         }
     }
 
