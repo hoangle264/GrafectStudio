@@ -34,8 +34,13 @@ export interface LayoutOptions {
 export declare const CELL_CHARS = 12;
 /** OUT/OUB/SET/RES on one operand are drawn as a coil; every other output as a box. */
 export declare function isCoil(instr: Instruction): boolean;
-/** Text inside a contact drawn as a box: comparisons, week and calendar contacts. */
+/**
+ * Text inside a contact drawn as a box: week and calendar contacts. A comparison is a contact of one
+ * cell, as KV STUDIO draws it (svg.ts), not a box.
+ */
 export declare function contactBoxText(c: ContactNode): string | undefined;
+/** The comparison shown between the bars of a comparison contact: '<', '>=.D' ... */
+export declare function compareText(c: ContactNode): string;
 export declare function textCells(text: string): number;
 /** Columns a leaf needs. */
 export declare function leafWidth(node: LeafNode): number;

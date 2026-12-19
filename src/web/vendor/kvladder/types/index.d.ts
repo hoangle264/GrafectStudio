@@ -8,7 +8,7 @@ export { parseProgram, buildProgram, normalize } from './rungs.js';
 export { nodeText, rungText, instructionText, leaves, outputs, shapes } from './canonical.js';
 export { diffRungs, diffTrees, similarity, type DiffOptions, type Mark, type RungChange } from './diff.js';
 export { matchSequences } from './sequence.js';
-export { layoutRung, layoutNode, minWidth, heightOf, hasOutput, isCoil, leafWidth, boxWidth, boxInputRows, contactBoxText, CELL_CHARS, type Placed, type Wire, type RungLayout, type LayoutOptions, } from './layout.js';
+export { layoutRung, layoutNode, minWidth, heightOf, hasOutput, isCoil, leafWidth, boxWidth, boxInputRows, contactBoxText, compareText, CELL_CHARS, type Placed, type Wire, type RungLayout, type LayoutOptions, } from './layout.js';
 export { renderRungSvg, renderLayoutSvg, STYLE, CELL_W, ROW_H, esc, type SvgOptions } from './svg.js';
 export { renderModuleHtml, renderDiffHtml, moduleSection, diffSection, countChanges, countsText, rungTitle, rungWidth, rungSearchText, PAGE_STYLE, type DiffPageOptions, type SectionOptions, type DiffCounts, } from './html.js';
 /** Decode the bytes of a .mnm file and build its program. */

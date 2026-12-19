@@ -32,6 +32,7 @@ var kvladder = (() => {
     boxInputRows: () => boxInputRows,
     boxWidth: () => boxWidth,
     buildProgram: () => buildProgram,
+    compareText: () => compareText,
     contactBoxText: () => contactBoxText,
     contactInfo: () => contactInfo,
     countChanges: () => countChanges,
@@ -981,12 +982,11 @@ var kvladder = (() => {
   function contactBoxText(c) {
     const suffix = c.instr.suffix ? "." + c.instr.suffix : "";
     const bar = c.variant === "NC" ? "B" : "";
-    if (c.type === "CMP") {
-      const [a = "", b = ""] = c.instr.operands;
-      return `${a} ${c.compare}${suffix} ${b}`;
-    }
     if (c.type === "WK" || c.type === "CAL") return `${c.type}${bar}${suffix} ${c.instr.operands.join(" ")}`;
     return void 0;
+  }
+  function compareText(c) {
+    return (c.compare ?? "") + (c.instr.suffix ? "." + c.instr.suffix : "");
   }
   function textCells(text2) {
     return Math.max(1, Math.ceil((text2.length + 2) / CELL_CHARS));
@@ -1214,6 +1214,7 @@ var kvladder = (() => {
   function drawContact(c, b, comments) {
     const boxText = contactBoxText(c);
     if (boxText) return drawTextBox(boxText, c.instr, b, comments, 22);
+    if (c.type === "CMP") return drawCompare(c, b, comments);
     const cx = (b.left + b.right) / 2;
     const { cy } = b;
     const o = [
@@ -1229,6 +1230,24 @@ var kvladder = (() => {
     const label = c.type === "BIT" ? `${c.instr.operands.join(".")}${c.instr.suffix ? "." + c.instr.suffix : ""}` : c.instr.operands.join(" ");
     o.push(text(label, cx, cy - 17, b, "kvl-label"));
     o.push(commentText(c.instr, cx, cy + 27, b, comments));
+    return o.join("");
+  }
+  function drawCompare(c, b, comments) {
+    const cx = (b.left + b.right) / 2;
+    const { cy } = b;
+    const half = Math.min(30, (b.right - b.left) / 2 - 8);
+    const [first = "", second = ""] = c.instr.operands;
+    const o = [
+      line(b.left, cy, cx - half, cy, "kvl-wire"),
+      line(cx + half, cy, b.right, cy, "kvl-wire"),
+      line(cx - half, cy - 9, cx - half, cy + 9, "kvl-sym"),
+      line(cx + half, cy - 9, cx + half, cy + 9, "kvl-sym"),
+      text(compareText(c), cx, cy + 4, { left: cx - half + 2, right: cx + half - 2 }, "kvl-name")
+    ];
+    if (c.variant === "NC") o.push(line(cx - half - 4, cy + 9, cx - half + 4, cy - 9, "kvl-sym"));
+    o.push(text(first, cx, cy - 15, b, "kvl-label"));
+    o.push(text(second, cx, cy + 21, b, "kvl-label"));
+    o.push(commentText(c.instr, cx, cy + 31, b, comments));
     return o.join("");
   }
   function drawModifier(m, b) {
