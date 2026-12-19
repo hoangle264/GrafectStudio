@@ -14,6 +14,8 @@ const IO_MAPPING_TAB_ID = '__io_mapping__';
 const STRUCT_TAB_PREFIX = '__struct__:';
 /** Template Editor (Tools > Template Editor): one tab, its file picker switches the file. Not restored on reload. */
 const TEMPLATE_TAB_ID = '__template__';
+/** Generate Code (header button): one tab, filled by codegen/modal. Not restored on reload. */
+const CODEGEN_TAB_ID = '__codegen__';
 
 function showMainView(view) {
   const panels = {
@@ -21,6 +23,7 @@ function showMainView(view) {
     struct: document.getElementById('struct-main-panel'),
     iomap: document.getElementById('iomap-main-panel'),
     template: document.getElementById('template-main-panel'),
+    codegen: document.getElementById('codegen-main-panel'),
     canvas: document.getElementById('canvas-wrap'),
     vartable: document.getElementById('vartable-panel')
   };
@@ -28,6 +31,7 @@ function showMainView(view) {
   if(panels.struct) panels.struct.style.display = view === 'struct' ? 'flex' : 'none';
   if(panels.iomap) panels.iomap.style.display = view === 'iomap' ? 'flex' : 'none';
   if(panels.template) panels.template.style.display = view === 'template' ? 'flex' : 'none';
+  if(panels.codegen) panels.codegen.style.display = view === 'codegen' ? 'flex' : 'none';
   if(panels.canvas) panels.canvas.style.display = view === 'canvas' ? '' : 'none';
   if(panels.vartable) panels.vartable.style.display = view === 'canvas' ? '' : 'none';
   // Properties show the Template Editor's selection while its tab is open
@@ -35,7 +39,18 @@ function showMainView(view) {
 }
 
 function isVirtualTab(id) {
-  return id === VARS_TAB_ID || id === IO_MAPPING_TAB_ID || id === TEMPLATE_TAB_ID || String(id).startsWith(STRUCT_TAB_PREFIX);
+  return id === VARS_TAB_ID || id === IO_MAPPING_TAB_ID || id === TEMPLATE_TAB_ID || id === CODEGEN_TAB_ID || String(id).startsWith(STRUCT_TAB_PREFIX);
+}
+
+/** Shows the Generate Code tab; codegen/modal fills #codegen-main-panel. */
+function openCodegenTab() {
+  flushActiveDiagramIfNeeded();
+  if(!openTabs.find(t=>t.id===CODEGEN_TAB_ID)) openTabs.push({id:CODEGEN_TAB_ID});
+  activeDiagramId = CODEGEN_TAB_ID;
+  showMainView('codegen');
+  selIds.clear();
+  renderTabs();
+  renderTree();
 }
 
 /** Shows the Template Editor tab; the editor itself (codegen/template-editor) fills #template-main-panel. */
@@ -170,6 +185,12 @@ function openTab(id) {
   if(id === VARS_TAB_ID) { openVarsTab(); return; }
   if(id === IO_MAPPING_TAB_ID) { openIOMappingTab(); return; }
   if(String(id).startsWith(STRUCT_TAB_PREFIX)) { openStructTab(String(id).slice(STRUCT_TAB_PREFIX.length)); return; }
+  if(id === CODEGEN_TAB_ID) {
+    openCodegenTab();
+    // an empty panel (tab restored by Undo) gets the wizard (codegen/modal)
+    if(typeof codegenTabShown === 'function') codegenTabShown();
+    return;
+  }
   if(id === TEMPLATE_TAB_ID) {
     openTemplateTab();
     // fields read again only if the project changed while away (template-editor)

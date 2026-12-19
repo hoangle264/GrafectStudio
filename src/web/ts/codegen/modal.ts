@@ -10,6 +10,7 @@ declare function cgGenerateSelectedUnit(): boolean;
 declare function cgGenerateAllUnits(): boolean;
 declare function cgResolveHostPlatform(target: string): string;
 declare function openTemplateEditor(): void;
+declare function openCodegenTab(): void;
 declare function saveProject(): void;
 declare function confirmDialog(title: string, message: string, okLabel?: string, danger?: boolean): Promise<boolean>;
 
@@ -19,21 +20,35 @@ let cgPendingSiemensTiaPush = false;
 
 let cgStep = 1;
 
-// Output diff (docs/DESIGN_OUTPUT_DIFF.md): 'diff' shows only the rungs that changed since "Đánh dấu đã nạp".
-let cgDiffView: 'diff' | 'full' = 'diff';
+// Output diff (docs/DESIGN_OUTPUT_DIFF.md): 'diff' shows only the rungs that changed since "Đánh dấu đã nạp",
+// 'ladder' the whole .mnm file drawn by kvladder, 'full' the text. The choice holds for the session.
+type CgView = 'diff' | 'ladder' | 'full';
+let cgDiffView: CgView = 'diff';
 let cgCurrentDiff: GrafcetStudioOutputDiff.FileDiff | null = null;
 let cgCurrentGroups: GrafcetStudioOutputDiff.FlowGroup[] = [];
 
+/**
+ * Generate Code opens the wizard in its own tab (like the Template Editor), so the result has the whole work area
+ * and stays there while you switch to a diagram or a template. The header button starts again from step 1;
+ * clicking the tab shows it as it was.
+ */
 function showGenerateCodeModal(): void {
   if (activeDiagramId && typeof flushState === 'function') flushState();
-  let el = document.getElementById('modal-codegen');
-  if (el) el.remove();
-  el = document.createElement('div');
-  el.id = 'modal-codegen';
-  el.className = 'modal-bg show';
+  const panel = document.getElementById('codegen-main-panel');
+  if (!panel) return;
+  openCodegenTab();
+  cgBuildWizard(panel);
+}
 
-  el.innerHTML = `
-    <div class="modal cg-modal" role="dialog" aria-label="Generate code">
+/** The Generate Code tab was shown again (tab click, Undo): an empty panel gets a new wizard. */
+function codegenTabShown(): void {
+  const panel = document.getElementById('codegen-main-panel');
+  if (panel && !document.getElementById('cg-root')) cgBuildWizard(panel);
+}
+
+function cgBuildWizard(panel: HTMLElement): void {
+  panel.innerHTML = `
+    <div id="cg-root" class="modal cg-modal cg-tab" aria-label="Generate code">
       <div class="cg-head">
         <span class="cg-title">GENERATE CODE</span>
         <div class="cg-stepper" id="cg-stepper">
@@ -41,7 +56,7 @@ function showGenerateCodeModal(): void {
           <span class="cg-stepper-item" data-step="2" onclick="cgGoStep(2)"><span class="cg-stepper-num">2</span>Scope</span>
           <span class="cg-stepper-item" data-step="3"><span class="cg-stepper-num">3</span>Result</span>
         </div>
-        <button class="btn cg-close" onclick="closeModal('modal-codegen')" title="Close">✕</button>
+        <button class="btn cg-close" onclick="closeTab(CODEGEN_TAB_ID)" title="Close">✕</button>
       </div>
 
       <!-- Step 1: Target -->
@@ -132,14 +147,13 @@ function showGenerateCodeModal(): void {
       <div class="cg-foot" data-step="3">
         <button class="btn" onclick="cgGoStep(2)">Back</button>
         <span id="cg-stat" class="cg-stat"></span>
-        <button class="btn" onclick="closeModal('modal-codegen'); openTemplateEditor()" title="Open the Template Editor tab">Template Editor</button>
+        <button class="btn" onclick="openTemplateEditor()" title="Open the Template Editor tab (this tab stays open)">Template Editor</button>
         <button class="btn" id="cg-mark-loaded" onclick="cgMarkLoaded()" title="Lưu các file đang tích làm mốc: lần sau chỉ hiện các rung thay đổi so với bản này">Đánh dấu đã nạp</button>
         <button class="btn" id="cg-copy-all" onclick="cgCopyAllFiles()">Copy all</button>
         <button class="btn a" id="cg-download-zip" onclick="cgDownloadAllFiles()">Download ZIP</button>
       </div>
     </div>`;
 
-  document.body.appendChild(el);
   cgApplySavedPaths();
   cgApplySavedSiemensTiaConfig();
   cgBuildUnitList();
@@ -150,7 +164,7 @@ function showGenerateCodeModal(): void {
 }
 
 function cgGoStep(step: number): void {
-  const root = document.getElementById('modal-codegen');
+  const root = document.getElementById('cg-root');
   if (!root) return;
   cgStep = Math.max(1, Math.min(3, step));
   root.querySelectorAll<HTMLElement>('.cg-step').forEach(el => el.classList.toggle('active', Number(el.dataset.step) === cgStep));
@@ -205,7 +219,7 @@ function cgRenderGeneratedFiles(files: MdCodegenFile[]): void {
   root.innerHTML = `<div class="cg-result-body${pick ? '' : ' cg-no-pick'}">`
     + (pick ? '<aside id="cg-pick" class="cg-pick" aria-label="File xuất"></aside>' : '')
     + `<section class="cg-result-view"><div class="cg-file-bar"><label for="cg-file-select">FILE</label><select id="cg-file-select" class="cg-select cg-file-select" onchange="cgShowGeneratedFile(this.value)"></select>`
-    + `<span id="cg-view-toggle" class="od-view-toggle"><button class="btn" data-view="diff" onclick="cgSetDiffView('diff')">Thay đổi</button><button class="btn" data-view="full" onclick="cgSetDiffView('full')">Toàn bộ file</button></span>`
+    + `<span id="cg-view-toggle" class="od-view-toggle"><button class="btn" data-view="diff" onclick="cgSetDiffView('diff')">Thay đổi</button><button class="btn" data-view="ladder" onclick="cgSetDiffView('ladder')" title="Vẽ cả file thành ladder">Ladder</button><button class="btn" data-view="full" onclick="cgSetDiffView('full')" title="Toàn bộ file dạng text">Mnemonic</button></span>`
     + `<span class="cg-foot-spacer"></span><button class="btn" id="cg-copy-file" onclick="cgCopySelectedFile()">Copy file</button><button class="btn" id="cg-download-file" onclick="cgDownloadSelectedFile()">Download file</button></div>`
     + `<div id="cg-file-meta" class="cg-file-meta"></div><pre id="cg-file-preview" class="cg-file-preview"></pre><div id="cg-diff-view" class="od-view"></div></section></div>`;
   cgRenderExportPick();
@@ -327,21 +341,42 @@ function cgShowGeneratedFile(index: number | string): void {
 
   cgCurrentDiff = cgDiffOf(file);
   cgCurrentGroups = cgCurrentDiff ? GrafcetStudioOutputDiff.api.groups(cgCurrentDiff) : [];
-  // The diff view needs rungs (Keyence .mnm) and a loaded baseline to compare with.
+  // The diff view needs rungs (Keyence .mnm) and a loaded baseline to compare with; the ladder view only a .mnm
+  // file and kvladder. A view the file cannot have falls back to the text.
   const canDiff = !!cgCurrentDiff && cgHasBaseline();
-  const showDiff = canDiff && cgDiffView === 'diff';
+  const canLadder = /\.mnm$/i.test(file.path || '') && GrafcetStudioOutputLadder.api.style() !== '';
+  let view: CgView = cgDiffView === 'diff' && canDiff ? 'diff' : cgDiffView === 'ladder' && canLadder ? 'ladder' : 'full';
+  const ladder = view === 'ladder' ? GrafcetStudioOutputLadder.api.drawFile(file.content || '') : null;
+  if (view === 'ladder' && !ladder) view = 'full';
   if (toggle) {
-    toggle.style.display = canDiff ? '' : 'none';
-    toggle.querySelectorAll<HTMLElement>('button').forEach(button => button.classList.toggle('a', button.dataset.view === (showDiff ? 'diff' : 'full')));
+    toggle.style.display = canDiff || canLadder ? '' : 'none';
+    toggle.querySelectorAll<HTMLElement>('button').forEach(button => {
+      const shown = button.dataset.view === 'diff' ? canDiff : button.dataset.view === 'ladder' ? canLadder : true;
+      button.style.display = shown ? '' : 'none';
+      button.classList.toggle('a', button.dataset.view === view);
+    });
   }
-  preview.style.display = showDiff ? 'none' : '';
+  if (meta && ladder) meta.textContent += ` - ${ladder.rungs} rung`;
+  preview.style.display = view === 'full' ? '' : 'none';
   if (diffRoot) {
-    diffRoot.style.display = showDiff ? '' : 'none';
-    diffRoot.innerHTML = showDiff && cgCurrentDiff ? cgRenderDiff(cgCurrentDiff, cgCurrentGroups) : '';
+    diffRoot.style.display = view === 'full' ? 'none' : '';
+    diffRoot.innerHTML = view === 'diff' && cgCurrentDiff ? cgRenderDiff(cgCurrentDiff, cgCurrentGroups)
+      : ladder ? cgRenderFileLadder(ladder) : '';
   }
 }
 
-function cgSetDiffView(view: 'diff' | 'full'): void {
+/** The whole file as ladder; what kvladder could not read well is listed above it, the rungs are drawn anyway. */
+function cgRenderFileLadder(ladder: GrafcetStudioOutputLadder.FileLadder): string {
+  cgEnsureLadderStyle();
+  const shown = ladder.problems.slice(0, 5).map(problem => `<div>${esc2(problem)}</div>`).join('');
+  const more = ladder.problems.length > 5 ? `<div>… và ${ladder.problems.length - 5} cảnh báo khác</div>` : '';
+  const note = ladder.problems.length
+    ? `<div class="od-ladder-note"><strong>kvladder: ${ladder.problems.length} cảnh báo</strong> (xem tab Mnemonic để đối chiếu)${shown}${more}</div>`
+    : '';
+  return `${note}<div class="od-ladder od-ladder-file">${ladder.html}</div>`;
+}
+
+function cgSetDiffView(view: CgView): void {
   cgDiffView = view;
   const index = cgSelectedFileIndex();
   if (index >= 0) cgShowGeneratedFile(index);

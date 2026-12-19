@@ -10,6 +10,7 @@ type TreeUiDeviceType = GrafcetStudioProject.DeviceType;
 declare const IO_MAPPING_TAB_ID: string;
 declare const STRUCT_TAB_PREFIX: string;
 declare const TEMPLATE_TAB_ID: string;
+declare const CODEGEN_TAB_ID: string;
 declare function openStructTab(devId: string): void;
 declare function openIOMappingTab(): void;
 declare function openVarsTab(): void;
@@ -59,6 +60,15 @@ function renderTabs(): void {
       tab.dataset.id = TEMPLATE_TAB_ID;
       tab.innerHTML = `<span class="tab-name">${esc2(info.label || 'Template')}</span><span class="tab-mode">[Template]</span><button class="tab-close" onclick="closeTab('${TEMPLATE_TAB_ID}',event)" title="Close">✕</button>`;
       tab.addEventListener('click', e=>{ if(!(e.target as HTMLElement).classList.contains('tab-close')) openTab(TEMPLATE_TAB_ID); });
+      bar.appendChild(tab);
+      return;
+    }
+    if(t.id === CODEGEN_TAB_ID) {
+      const tab = document.createElement('div');
+      tab.className = 'tab' + (activeDiagramId===CODEGEN_TAB_ID?' active':'');
+      tab.dataset.id = CODEGEN_TAB_ID;
+      tab.innerHTML = `<span class="tab-name">Generate Code</span><button class="tab-close" onclick="closeTab('${CODEGEN_TAB_ID}',event)" title="Close">✕</button>`;
+      tab.addEventListener('click', e=>{ if(!(e.target as HTMLElement).classList.contains('tab-close')) openTab(CODEGEN_TAB_ID); });
       bar.appendChild(tab);
       return;
     }

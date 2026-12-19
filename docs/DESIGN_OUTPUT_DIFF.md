@@ -107,6 +107,12 @@ Cùng hướng với **phát hiện lệch so với PLC thật** (đã chốt 10
 
 **Vẽ ladder** (2026-12-19): mỗi rung hiện thành ladder do kvladder vẽ (`src/web/vendor/kvladder`, lõi dùng chung với extension VS Code), text mnemonic gập trong mục "Mnemonic" bên dưới. Rung 🟢 tô xanh cả rung, 🔴 tô đỏ cả rung. Rung 🟡/🔵 so cây logic với bản đã nạp: phần tử thêm tô xanh, phần tử đổi (khác loại tiếp điểm hoặc khác địa chỉ) tô vàng, trên cả bản mới lẫn "Bản đã nạp". kvladder chỉ đọc text của từng rung do C# đã tách; text kvladder không đọc được thành đúng một rung (hoặc đọc có cảnh báo) thì hiện text như cũ. Dòng tiêu đề template (`;<h1/>...`) không hiện trên ladder. Ô chọn file ghi số thay đổi của từng file.
 
+**Tab Generate Code** (2026-12-19): nút Generate Code mở trình hướng dẫn trong một tab (`__codegen__`, như Template Editor) thay cho modal, nên bước Result có cả vùng làm việc và vẫn giữ nguyên khi chuyển sang sơ đồ hay template rồi quay lại. Bấm Generate Code lần nữa thì bắt đầu lại từ bước 1; bấm vào tab thì thấy như lúc rời đi. Tab không được mở lại khi tải lại trang.
+
+**Chế độ xem** (2026-12-19): thanh file có ba nút "Thay đổi | Ladder | Mnemonic". "Thay đổi" chỉ có khi file có rung và project đã có mốc đã nạp. "Ladder" có với mọi file `.mnm`, không cần mốc: kvladder vẽ cả file, rung nối tiếp rung, cùng chiều rộng để thanh cái phải thẳng hàng; mỗi rung ghi số thứ tự và dòng (`#3 · L13`); dòng `;<h1/>...` của template thành tiêu đề mục; comment sau rung cuối hiện dạng text. Cảnh báo và lỗi kvladder đọc ra được liệt kê phía trên, rung vẫn được vẽ (`GrafcetStudioOutputLadder.drawFile`). "Mnemonic" là toàn bộ file dạng text (trước đây tên là "Toàn bộ file"). Chế độ chọn giữ nguyên trong phiên khi đổi file; file không có chế độ đó thì hiện text.
+
+Ở cả hai chế độ, mỗi rung rộng tối thiểu 6 ô (`GrafcetStudioOutputLadder.MIN_CELLS`) để các rung ngắn kết thúc cùng chỗ; rung dài hơn giữ chiều rộng của nó. Rung 🟡/🔵 vẽ bản mới và "Bản đã nạp" cùng chiều rộng.
+
 **Chưa kiểm chứng / giới hạn**
 - Chưa thử dán đè từng rung trên KV Studio thật. Text copy gồm cả các dòng comment ngay trước rung, nên rung đầu của một phần có thể mang theo dòng tiêu đề `;<h1/>...`.
 - Comment chỉ thay đổi (đổi nhãn step) không tính là thay đổi.
