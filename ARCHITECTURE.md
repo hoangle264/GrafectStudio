@@ -22,12 +22,14 @@ src/GrafcetStudio.Mcp.Contracts       giao thức pipe dùng chung App ↔ exe M
 ## Phân chia trách nhiệm
 **Web (`src/web`)**: toàn bộ giao diện, soạn sơ đồ, lưu `localStorage`, dựng payload sinh code (`payload.ts`), tính địa chỉ step, làm sạch context cho AI, xem trước/Apply đề xuất AI.
 
+**kvladder (`src/web/vendor/kvladder`)**: lõi dùng chung với extension VS Code, đọc file `.mnm` của Keyence, tách rung, so sánh hai bản và vẽ ladder ra SVG. File `kvladder.js` và `types/` là bản sinh từ repo kvladder (`node scripts/bundle.mjs --out <thư mục này>`), không sửa tay. Script định nghĩa biến toàn cục `kvladder`, kiểu khai báo ở `src/web/ts/types/kvladder.d.ts`, test ở `tests/web/kvladder-bundle.test.js`. Màn hình output diff dùng nó để vẽ từng rung thành ladder (`codegen/output-ladder.ts`). Việc tách rung và tạo khoá vẫn ở C# (`KeyenceRungExtractor`); test `GoldenOutput_SplitMatchesKvladder` và `tests/web/kvladder-bundle.test.js` cùng so với `KeyenceGoldenRungs.json` để hai bộ tách không lệch nhau.
+
 **C# (`src/GrafcetStudio.App`)**: sinh code, render template, lưu quyền AI, hộp thoại file native, đẩy XML vào TIA. Địa chỉ step do web tính, C# chỉ đọc (thiếu là báo lỗi).
 
 ## Nền tảng sinh code
 | Platform | Generator | Đầu ra |
 |---|---|---|
-| `Keyence` | `MultiFileGenerator` (+ `KeyenceGenerator`, Error, System, Orchestrator, DeviceManager, MapIO) | `.mnm` |
+| `Keyence` | `MultiFileGenerator` (+ `KeyenceGenerator`, Error, System, Orchestrator, DeviceManager, MapIO) | `.mnm`, trình bày như file KV STUDIO xuất (`KeyenceMnemonicFormat`: một dấu cách giữa toán hạng, comment cuối dòng từ cột 26, bỏ dòng trống, CRLF; dòng `;DEVICE:` trong template thành `DEVICE:` vì KV STUDIO từ chối file có `;`, và file có `;MODULE:` được thêm `END`/`ENDH` nếu thiếu — template block editor chỉ nhận dòng `;` là comment nên phần này làm trong code), ghi UTF-16 LE có BOM. `KeyenceRungExtractor` bỏ qua các dòng khung file này |
 | `siemens-lad` | `SiemensLadDslGenerator` | XML FC (template `.hbs` dạng text → SimaticML) |
 | `siemens-db` | `SiemensDbUdtGenerator` | XML UDT/DB |
 | `runtime-plan` | `RuntimePlanGenerator` | JSON debug |
@@ -76,7 +78,7 @@ Client MCP → GrafcetStudio.Mcp.exe (stdio) → named pipe → app → WebView
 | Lớp | Công nghệ |
 |---|---|
 | Host | WPF, .NET 8, WebView2 |
-| Giao diện | HTML, CSS, TypeScript (tsc, không bundler) |
+| Giao diện | HTML, CSS, TypeScript (tsc, không bundler; kvladder nhận bản đã gói sẵn) |
 | DI / sự kiện | Prism 9 + DryIoc |
 | Template | Handlebars.Net |
 | Parser biểu thức | Sprache |

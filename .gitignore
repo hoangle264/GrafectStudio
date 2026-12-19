@@ -108,6 +108,7 @@ src/web/js/editor/workbook-link-ui.js
 src/web/js/editor/flow-relations.js
 src/web/js/editor/flow-relations-ui.js
 src/web/js/codegen/output-diff.js
+src/web/js/codegen/output-ladder.js
 src/web/js/codegen/export-select.js
 src/web/js/ai/mcp-read.js
 src/web/js/editor/mcp-tools.js

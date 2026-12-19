@@ -1099,6 +1099,12 @@ textarea.prop-input{resize:vertical;min-height:70px;height:auto;padding:6px 8px;
 .od-old{padding:0 8px 6px;}
 .od-old summary{cursor:pointer;font-size:var(--fs-xs);color:var(--text3);}
 .od-old pre{color:var(--text3);}
+/* Ladder drawn by kvladder (output-ladder.ts); its SVG classes read these variables. */
+.od-ladder{padding:4px 10px 8px;overflow:auto;--kvl-fg:var(--text);--kvl-bg:var(--bg);--kvl-muted:var(--text3);--kvl-comment:#6a9955;--kvl-added:rgba(57,211,83,.25);--kvl-removed:rgba(227,90,79,.3);--kvl-changed:rgba(245,166,35,.3);}
+.od-ladder svg{display:block;}
+.od-old .od-ladder{opacity:.85;}
+.od-mnemonic{padding:0 8px 6px;}
+.od-mnemonic summary{cursor:pointer;font-size:var(--fs-xs);color:var(--text3);}
 .cg-generating{display:flex;align-items:center;gap:10px;padding:16px;color:var(--text2);font-size:var(--fs-md);}
 #cg-files{flex:1;min-height:0;display:flex;flex-direction:column;}
 /* Result step: tick the files to export (codegen/export-select.ts) */

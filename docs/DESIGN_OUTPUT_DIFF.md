@@ -97,12 +97,15 @@ Cùng hướng với **phát hiện lệch so với PLC thật** (đã chốt 10
 | Tách rung + khoá | `src/GrafcetStudio.App/Generators/Keyence/KeyenceRungExtractor.cs` |
 | Gắn `rungs` vào mọi file `.mnm` khi platform là Keyence | `CodeGeneratorService.AttachRungs` |
 | So sánh, nhóm theo flow, lưu mốc (không có DOM) | `src/web/ts/codegen/output-diff.ts` |
+| Vẽ rung thành ladder bằng kvladder, tô chỗ khác bản đã nạp (không có DOM) | `src/web/ts/codegen/output-ladder.ts` |
 | UI: nút "Đánh dấu đã nạp", xem "Thay đổi / Toàn bộ file", Copy từng rung, "Copy cả flow" | `src/web/ts/codegen/modal.ts` |
-| Test | `KeyenceRungExtractorTests.cs`, `tests/web/output-diff.test.js` |
+| Test | `KeyenceRungExtractorTests.cs`, `tests/web/output-diff.test.js`, `tests/web/output-ladder.test.js` |
 
 **Mốc "đã nạp"** lưu trong project: `project.loadedBaseline = { markedAt, files: [{ path, markedAt, rungs }] }`. Mốc được lưu cùng project trong localStorage, và được đưa vào khi Export / Import (replace) `.grafcet2`. Đánh dấu chỉ thay mốc của những file vừa sinh; file của unit không sinh lần này giữ mốc cũ. File chưa từng đánh dấu thì mọi rung là 🟢 Mới.
 
-**Màn hình kết quả**: khi có mốc, file đang chọn hiện ở chế độ "Thay đổi". Phần trên cùng là tóm tắt số lượng theo từng nhãn. Tiếp theo là nhóm 🔴 **Phải tự xoá trong PLC**, luôn hiện khi có rung bị xoá. Sau đó là từng flow có thay đổi, mỗi flow có nút "Copy cả flow" (copy mọi rung của flow, kể cả rung không đổi, theo thứ tự), rồi đến nhóm "Output và phần khác". Mỗi rung thay đổi có nút Copy; rung 🟡/🔵 có thể mở xem "Bản đã nạp". Ô chọn file ghi số thay đổi của từng file.
+**Màn hình kết quả**: khi có mốc, file đang chọn hiện ở chế độ "Thay đổi". Phần trên cùng là tóm tắt số lượng theo từng nhãn. Tiếp theo là nhóm 🔴 **Phải tự xoá trong PLC**, luôn hiện khi có rung bị xoá. Sau đó là từng flow có thay đổi, mỗi flow có nút "Copy cả flow" (copy mọi rung của flow, kể cả rung không đổi, theo thứ tự), rồi đến nhóm "Output và phần khác". Mỗi rung thay đổi có nút Copy; rung 🟡/🔵 có thể mở xem "Bản đã nạp".
+
+**Vẽ ladder** (2026-12-19): mỗi rung hiện thành ladder do kvladder vẽ (`src/web/vendor/kvladder`, lõi dùng chung với extension VS Code), text mnemonic gập trong mục "Mnemonic" bên dưới. Rung 🟢 tô xanh cả rung, 🔴 tô đỏ cả rung. Rung 🟡/🔵 so cây logic với bản đã nạp: phần tử thêm tô xanh, phần tử đổi (khác loại tiếp điểm hoặc khác địa chỉ) tô vàng, trên cả bản mới lẫn "Bản đã nạp". kvladder chỉ đọc text của từng rung do C# đã tách; text kvladder không đọc được thành đúng một rung (hoặc đọc có cảnh báo) thì hiện text như cũ. Dòng tiêu đề template (`;<h1/>...`) không hiện trên ladder. Ô chọn file ghi số thay đổi của từng file.
 
 **Chưa kiểm chứng / giới hạn**
 - Chưa thử dán đè từng rung trên KV Studio thật. Text copy gồm cả các dòng comment ngay trước rung, nên rung đầu của một phần có thể mang theo dòng tiêu đề `;<h1/>...`.

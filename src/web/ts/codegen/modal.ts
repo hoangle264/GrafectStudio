@@ -392,6 +392,7 @@ function cgFormatTime(iso: string | null): string {
 }
 
 function cgRenderDiff(diff: GrafcetStudioOutputDiff.FileDiff, groups: GrafcetStudioOutputDiff.FlowGroup[]): string {
+  cgEnsureLadderStyle();
   const badge = (status: GrafcetStudioOutputDiff.Status, text: string) => `<span class="od-badge od-${status}" title="${esc2(CG_STATUS_HINT[status])}">${esc2(text)}</span>`;
   const counts = (['new', 'logic', 'address', 'deleted'] as GrafcetStudioOutputDiff.Status[])
     .filter(status => diff.counts[status] > 0)
@@ -425,13 +426,32 @@ function cgRenderDiff(diff: GrafcetStudioOutputDiff.FileDiff, groups: GrafcetStu
   return html;
 }
 
+/**
+ * A rung is drawn as ladder by kvladder (output-ladder.ts), with its mnemonic text folded below; a rung kvladder
+ * cannot draw shows its text as before. "Bản đã nạp" of a changed rung is drawn the same way, shaded where it differs.
+ */
 function cgRenderRung(rung: GrafcetStudioOutputDiff.RungChange, id: string): string {
   const copy = rung.status === 'deleted' ? '' : `<button class="btn" onclick="cgOdCopyRung('${id}')">Copy</button>`;
+  const drawing = GrafcetStudioOutputLadder.api.draw(rung);
+  const body = drawing.current
+    ? `<div class="od-ladder">${drawing.current}</div><details class="od-mnemonic"><summary>Mnemonic</summary><pre class="od-text">${esc2(rung.text)}</pre></details>`
+    : `<pre class="od-text">${esc2(rung.text)}</pre>`;
   const old = rung.status === 'logic' || rung.status === 'address'
-    ? `<details class="od-old"><summary>Bản đã nạp</summary><pre>${esc2(rung.oldText)}</pre></details>`
+    ? `<details class="od-old"><summary>Bản đã nạp</summary>${drawing.old ? `<div class="od-ladder">${drawing.old}</div>` : ''}<pre>${esc2(rung.oldText)}</pre></details>`
     : '';
   return `<div class="od-rung od-rung-${rung.status}"><div class="od-rung-head"><span class="od-badge od-${rung.status}" title="${esc2(CG_STATUS_HINT[rung.status])}">${esc2(CG_STATUS_LABEL[rung.status])}</span>`
-    + `<span class="od-key">${esc2(rung.key)}</span><span class="cg-foot-spacer"></span>${copy}</div><pre class="od-text">${esc2(rung.text)}</pre>${old}</div>`;
+    + `<span class="od-key">${esc2(rung.key)}</span><span class="cg-foot-spacer"></span>${copy}</div>${body}${old}</div>`;
+}
+
+/** The ladder drawings share one stylesheet from kvladder, added to the page the first time a diff is shown. */
+function cgEnsureLadderStyle(): void {
+  if (document.getElementById('kvl-style')) return;
+  const css = GrafcetStudioOutputLadder.api.style();
+  if (!css) return;
+  const style = document.createElement('style');
+  style.id = 'kvl-style';
+  style.textContent = css;
+  document.head.appendChild(style);
 }
 
 function cgOdFindRung(id: string): GrafcetStudioOutputDiff.RungChange | null {
