@@ -1,4 +1,3 @@
-using GrafcetStudio.Domain.Models;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -7,33 +6,6 @@ namespace GrafcetStudio.App.Generators.Keyence;
 
 public static class ExpressionHelper
 {
-    public static string BuildConditionExpression(string? condition)
-    {
-        var value = (condition ?? string.Empty).Trim();
-        return string.Equals(value, "1", StringComparison.OrdinalIgnoreCase) ? string.Empty : value;
-    }
-
-    public static string BuildActivationExpression(Step step, Step? previousStep, string inTransitionExpression, bool isFirstStep)
-    {
-        var terms = new List<string>();
-        if (!isFirstStep && !step.IsInitial && !string.IsNullOrWhiteSpace(previousStep?.DoneAddress))
-        {
-            terms.Add(previousStep!.DoneAddress!);
-        }
-
-        AddConditionTerm(terms, inTransitionExpression);
-        return JoinAnd(terms);
-    }
-
-    public static string BuildHoldExpression(Step step, string outTransitionExpression)
-    {
-        var terms = new List<string>();
-        AddConditionTerm(terms, step.ExecAddress);
-        AddConditionTerm(terms, NegateExpression(outTransitionExpression));
-        return JoinAnd(terms);
-    }
-
-
     public static string NegateExpression(string? expression)
     {
         if (string.IsNullOrWhiteSpace(expression)) return string.Empty;
@@ -53,20 +25,6 @@ public static class ExpressionHelper
             .Select(term => term!.Trim())
             .Distinct(StringComparer.OrdinalIgnoreCase));
 
-    public static string JoinByAggregationMode(IEnumerable<string?> expressions, string? aggregationMode)
-    {
-        var values = expressions
-            .Where(expression => !string.IsNullOrWhiteSpace(expression) && !string.Equals(expression.Trim(), "1", StringComparison.OrdinalIgnoreCase))
-            .Select(expression => expression!.Trim())
-            .Distinct(StringComparer.OrdinalIgnoreCase)
-            .ToList();
-        if (values.Count == 0) return string.Empty;
-        if (values.Count == 1) return values[0];
-
-        var separator = string.Equals(aggregationMode, "AND", StringComparison.OrdinalIgnoreCase) ? " & " : " | ";
-        return string.Join(separator, values.Select(WrapCompoundExpression));
-    }
-
     public static string WrapCompoundExpression(string expression)
     {
         var value = expression.Trim();
@@ -74,14 +32,6 @@ public static class ExpressionHelper
         return value.Contains(" & ", StringComparison.Ordinal) || value.Contains(" | ", StringComparison.Ordinal)
             ? $"({value})"
             : value;
-    }
-
-    public static string WrapConditionTerm(string expression)
-    {
-        var value = expression.Trim();
-        return string.IsNullOrWhiteSpace(value) || IsSimpleOperand(value)
-            ? value
-            : $"({value})";
     }
 
     public static void AddConditionTerm(IList<string> terms, string? value)
