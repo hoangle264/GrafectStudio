@@ -49,9 +49,27 @@ public sealed class ErrorGenerator : IErrorGenerator
             throw new InvalidOperationException("Error.mnm: cannot resolve the alarms.\n- " + string.Join("\n- ", alarmBuild.Errors));
         }
 
-        // A bit alarm (bitOnly) has no ErrorID: errorIdSignal is empty and errorCode null; errorSignal is the bit.
-        // A standalone alarm watches nothing (device, errorSignal, errorIdSignal empty): only its Alarm call is generated.
-        var alarms = alarmBuild.Alarms.Select((alarm, index) => new
+        var variables = payload.Variables ?? Enumerable.Empty<DeviceVariable>();
+        var result = new JsonObject
+        {
+            // Header line ";DEVICE:{{project.Plc.DeviceCode}}" of Error.hbs.
+            ["project"]      = JsonSerializer.SerializeToNode(payload.Project, JsonOptions),
+            ["alarms"]       = AlarmsNode(alarmBuild.Alarms),
+            ["errors"]       = TransitionsNode(payload),
+            ["deviceGroups"] = DeviceGroupsNode(variables)
+        };
+        AddUnits(result, payload, variables);
+        AddSystemControl(result, variables);
+        return result.ToJsonString(JsonOptions);
+    }
+
+    /// <summary>
+    /// A bit alarm (bitOnly) has no ErrorID: errorIdSignal is empty and errorCode null; errorSignal is the bit.
+    /// A standalone alarm watches nothing (device, errorSignal, errorIdSignal empty): only its Alarm call is generated.
+    /// </summary>
+    private static JsonNode? AlarmsNode(IEnumerable<AlarmBinding> alarmBindings)
+    {
+        var alarms = alarmBindings.Select((alarm, index) => new
         {
             index,
             name = alarm.Name,
@@ -68,7 +86,12 @@ public sealed class ErrorGenerator : IErrorGenerator
             active = alarm.Active,
             signalAddresses = alarm.SignalAddresses
         }).ToList();
+        return JsonSerializer.SerializeToNode(alarms, JsonOptions);
+    }
 
+    /// <summary>The "errors" field: every transition of every flow.</summary>
+    private static JsonNode? TransitionsNode(CodegenPayload payload)
+    {
         var errors = payload.Flows
             .SelectMany(flow => flow.Transitions)
             .Select(transition => new
@@ -80,8 +103,13 @@ public sealed class ErrorGenerator : IErrorGenerator
                 toStepIds = transition.ToStepIds
             })
             .ToList();
+        return JsonSerializer.SerializeToNode(errors, JsonOptions);
+    }
 
-        var deviceGroups = (payload.Variables ?? Enumerable.Empty<DeviceVariable>())
+    /// <summary>Devices (variables of a Struct Data, not primitives) grouped by their type.</summary>
+    private static JsonNode? DeviceGroupsNode(IEnumerable<DeviceVariable> variables)
+    {
+        var deviceGroups = variables
             .Where(v => !PrimitiveFormats.Contains(v.Format))
             .GroupBy(v => v.Format)
             .Select(g => new
@@ -96,40 +124,17 @@ public sealed class ErrorGenerator : IErrorGenerator
                 }).ToList()
             })
             .ToList();
+        return JsonSerializer.SerializeToNode(deviceGroups, JsonOptions);
+    }
 
-        // Dùng JsonNode để có thể bỏ qua field "unit" khi null
-        var result = new JsonObject
-        {
-            // Header line ";DEVICE:{{project.Plc.DeviceCode}}" of Error.hbs.
-            ["project"]      = JsonSerializer.SerializeToNode(payload.Project, JsonOptions),
-            ["alarms"]       = JsonSerializer.SerializeToNode(alarms, JsonOptions),
-            ["errors"]       = JsonSerializer.SerializeToNode(errors, JsonOptions),
-            ["deviceGroups"] = JsonSerializer.SerializeToNode(deviceGroups, JsonOptions)
-        };
-
-        // Helper giải quyết signalAddresses của 1 UnitInfo
-        IDictionary<string, string> ResolveUnitSignalAddresses(UnitInfo u)
-        {
-            var unitId = u.Id ?? string.Empty;
-            if (payload.UnitConfig != null && payload.UnitConfig.TryGetValue(unitId, out var cfg) && cfg?.SignalAddresses is { Count: > 0 } cfgAddresses)
-            {
-                return cfgAddresses;
-            }
-
-            var unitVar = (payload.Variables ?? Enumerable.Empty<DeviceVariable>())
-                .FirstOrDefault(v => string.Equals(v.Format, "Unit Station", StringComparison.OrdinalIgnoreCase)
-                                  && (string.Equals(v.Label, u.Label, StringComparison.OrdinalIgnoreCase)
-                                   || string.Equals(v.Label, u.Name, StringComparison.OrdinalIgnoreCase)
-                                   || string.Equals(v.Label, u.Id, StringComparison.OrdinalIgnoreCase)));
-
-            unitVar ??= (payload.Variables ?? Enumerable.Empty<DeviceVariable>())
-                .FirstOrDefault(v => string.Equals(v.Format, "Unit Station", StringComparison.OrdinalIgnoreCase));
-
-            return unitVar?.SignalAddresses ?? new Dictionary<string, string>();
-        }
-
+    /// <summary>
+    /// The "unit" field (only when the payload has one; kept for older templates) and the "units" field (every
+    /// unit of the project, else that one unit). Neither is written when there is no unit.
+    /// </summary>
+    private static void AddUnits(JsonObject result, CodegenPayload payload, IEnumerable<DeviceVariable> variables)
+    {
         // Devices được sử dụng trong unit: lọc bỏ primitive và Unit Station (giống nhau cho "unit" và mọi phần tử "units")
-        var unitDevices = (payload.Variables ?? Enumerable.Empty<DeviceVariable>())
+        var unitDevices = variables
             .Where(v => !PrimitiveFormats.Contains(v.Format)
                      && !string.Equals(v.Format, "Unit Station", StringComparison.OrdinalIgnoreCase))
             .Select(v => new
@@ -145,7 +150,7 @@ public sealed class ErrorGenerator : IErrorGenerator
         // 1. Tạo field "unit" đơn lẻ nếu payload.Unit != null (tương thích ngược)
         if (payload.Unit is not null)
         {
-            var signalAddresses = ResolveUnitSignalAddresses(payload.Unit);
+            var signalAddresses = ResolveUnitSignalAddresses(payload, payload.Unit, variables);
 
             result["unit"] = JsonSerializer.SerializeToNode(new
             {
@@ -170,14 +175,42 @@ public sealed class ErrorGenerator : IErrorGenerator
                 id              = u.Id,
                 name            = u.Name,
                 label           = u.Label ?? u.Name,
-                signalAddresses = ResolveUnitSignalAddresses(u),
+                signalAddresses = ResolveUnitSignalAddresses(payload, u, variables),
                 devices         = unitDevices
             }).ToList();
 
             result["units"] = JsonSerializer.SerializeToNode(unitsList, JsonOptions);
         }
+    }
 
-        var sysCtrl = (payload.Variables ?? Enumerable.Empty<DeviceVariable>())
+    /// <summary>
+    /// signalAddresses of a unit: its UnitConfig when that has any, else the Unit Station variable named like the
+    /// unit (label, name or id), else the first Unit Station variable.
+    /// </summary>
+    private static IDictionary<string, string> ResolveUnitSignalAddresses(CodegenPayload payload, UnitInfo u, IEnumerable<DeviceVariable> variables)
+    {
+        var unitId = u.Id ?? string.Empty;
+        if (payload.UnitConfig != null && payload.UnitConfig.TryGetValue(unitId, out var cfg) && cfg?.SignalAddresses is { Count: > 0 } cfgAddresses)
+        {
+            return cfgAddresses;
+        }
+
+        var unitVar = variables
+            .FirstOrDefault(v => string.Equals(v.Format, "Unit Station", StringComparison.OrdinalIgnoreCase)
+                              && (string.Equals(v.Label, u.Label, StringComparison.OrdinalIgnoreCase)
+                               || string.Equals(v.Label, u.Name, StringComparison.OrdinalIgnoreCase)
+                               || string.Equals(v.Label, u.Id, StringComparison.OrdinalIgnoreCase)));
+
+        unitVar ??= variables
+            .FirstOrDefault(v => string.Equals(v.Format, "Unit Station", StringComparison.OrdinalIgnoreCase));
+
+        return unitVar?.SignalAddresses ?? new Dictionary<string, string>();
+    }
+
+    /// <summary>The "systemControl" field: the first SystemControl variable, when there is one.</summary>
+    private static void AddSystemControl(JsonObject result, IEnumerable<DeviceVariable> variables)
+    {
+        var sysCtrl = variables
             .FirstOrDefault(v => string.Equals(v.Format, "SystemControl", StringComparison.OrdinalIgnoreCase));
 
         if (sysCtrl is not null)
@@ -188,7 +221,5 @@ public sealed class ErrorGenerator : IErrorGenerator
                 signalAddresses = sysCtrl.SignalAddresses
             }, JsonOptions);
         }
-
-        return result.ToJsonString(JsonOptions);
     }
 }
