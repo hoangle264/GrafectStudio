@@ -1,6 +1,7 @@
 using GrafcetStudio.App.Events;
 using Prism.Events;
 using System;
+using System.Threading.Tasks;
 
 namespace GrafcetStudio.App.Services;
 
@@ -28,10 +29,17 @@ public class CodeGenerationOrchestrator
     {
         try
         {
-            var payload = CodegenRunner.ParsePayload(message.RawJson);
-            _runner.PrepareTemplates(payload, message.TemplatePath);
+            // Reading the payload, loading the templates and generating take a moment on a big project: they run off
+            // the UI thread, like the MCP tools do, so the window keeps painting the editor's busy overlay. The
+            // awaits come back to the UI thread, where the bridge must run.
+            var payload = await Task.Run(() =>
+            {
+                var parsed = CodegenRunner.ParsePayload(message.RawJson);
+                _runner.PrepareTemplates(parsed, message.TemplatePath);
+                return parsed;
+            });
             await _config.SavePathsAsync(message.DevPath, message.TemplatePath, message.OutputPath);
-            var output = _runner.Generate(payload, message.Platform);
+            var output = await Task.Run(() => _runner.Generate(payload, message.Platform));
             await _bridge.SendGeneratedCodeAsync(output);
         }
         catch (CodegenStepException ex)

@@ -21,6 +21,8 @@ declare function cgGetSiemensTiaConfig(): {
 };
 declare function cgSetSiemensLadStatus(message: string, ok: boolean | null): void;
 declare function cgRenderGeneratedFiles(files: GrafcetStudioProject.CodegenFile[]): void;
+declare function showBusy(message: string, opts?: { maxMs?: number; onTimeout?: () => void }): void;
+declare function hideBusy(): void;
 
 interface MhWebViewMessage {
   type: string;
@@ -148,21 +150,59 @@ function cgGenerateViaHost(platform: string, diagId: string): boolean {
       });
       return true;
     }
-
-    const payload = cgBuildCSharpPayload(platform, diagId);
-    chromeHost.webview!.postMessage!({ type: 'GENERATE_CODE', payload });
-    return true;
   } catch (err) {
-    const pre = document.getElementById('cg-files');
-    const message = err instanceof Error ? err.message : String(err);
-    if (pre) pre.textContent = 'Payload validation error: ' + message;
-    if (stat) { stat.textContent = 'Payload validation failed'; stat.classList.add('cg-stat-error'); }
-    notifyError('Code generation: ' + message);
+    cgReportPayloadError(err);
     return false;
   }
+
+  // The app waits on the run: building the payload, the host generating and drawing the result each take a moment
+  // on a big project. The overlay goes up first and gets one frame to paint, then the payload is built; it comes
+  // down when receiveGeneratedCode or receiveError has run.
+  if (typeof showBusy === 'function') {
+    showBusy(diagId === '__all__' ? 'Đang sinh code cho tất cả unit…' : 'Đang sinh code…', {
+      onTimeout: function() {
+        const stat = document.getElementById('cg-stat');
+        if (stat) { stat.textContent = 'No reply from the C# host'; stat.classList.add('cg-stat-error'); }
+        notifyError('Code generation: no reply from the C# host after 2 minutes.');
+      }
+    });
+  }
+  requestAnimationFrame(function() {
+    setTimeout(function() {
+      try {
+        const payload = cgBuildCSharpPayload(platform, diagId);
+        chromeHost.webview!.postMessage!({ type: 'GENERATE_CODE', payload });
+      } catch (err) {
+        cgHideBusy();
+        cgReportPayloadError(err);
+      }
+    }, 0);
+  });
+  return true;
+}
+
+function cgHideBusy(): void {
+  if (typeof hideBusy === 'function') hideBusy();
+}
+
+function cgReportPayloadError(err: unknown): void {
+  const pre = document.getElementById('cg-files');
+  const stat = document.getElementById('cg-stat');
+  const message = err instanceof Error ? err.message : String(err);
+  if (pre) pre.textContent = 'Payload validation error: ' + message;
+  if (stat) { stat.textContent = 'Payload validation failed'; stat.classList.add('cg-stat-error'); }
+  notifyError('Code generation: ' + message);
 }
 
 function receiveGeneratedCode(output: { files?: GrafcetStudioProject.CodegenFile[]; warnings?: string[] } | string): void {
+  try {
+    cgShowGeneratedCode(output);
+  } finally {
+    cgHideBusy();
+  }
+}
+
+function cgShowGeneratedCode(output: { files?: GrafcetStudioProject.CodegenFile[]; warnings?: string[] } | string): void {
   const warnings = output && typeof output === 'object' && Array.isArray(output.warnings) ? output.warnings : [];
   if (warnings.length && typeof toast === 'function') toast('Warning: ' + warnings.join(' '));
   const pre = document.getElementById('cg-files');
@@ -185,6 +225,7 @@ function receiveGeneratedCode(output: { files?: GrafcetStudioProject.CodegenFile
 }
 
 function receiveError(payload: { source?: string; message?: string } | string): void {
+  cgHideBusy();
   const pre = document.getElementById('cg-files');
   const stat = document.getElementById('cg-stat');
   const data = typeof payload === 'object' && payload ? payload : {};

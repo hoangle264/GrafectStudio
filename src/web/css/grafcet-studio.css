@@ -709,6 +709,13 @@ textarea.prop-input{resize:vertical;min-height:70px;height:auto;padding:6px 8px;
 .ui-dialog-msg{color:var(--text);font-size:var(--fs-md);line-height:1.5;white-space:pre-wrap;margin-bottom:18px;}
 .ui-dialog .btn{font-size:var(--fs-sm);padding:6px 14px;}
 .ui-dialog .btn:focus-visible{outline:2px solid var(--blue);outline-offset:1px;}
+/* Busy overlay (showBusy): under the toasts, so a warning that comes with the result can still be read. */
+.ui-busy-bg{z-index:1700;cursor:progress;}
+.ui-busy{display:flex;align-items:center;gap:14px;min-width:0;padding:16px 22px;}
+.ui-busy-msg{color:var(--text);font-size:var(--fs-md);}
+.ui-busy-spinner{width:22px;height:22px;flex-shrink:0;border:3px solid var(--border2);border-top-color:var(--purple);border-radius:50%;animation:ui-busy-spin .8s linear infinite;}
+@keyframes ui-busy-spin{to{transform:rotate(360deg);}}
+@media (prefers-reduced-motion:reduce){.ui-busy-spinner{animation-duration:2.4s;}}
 
 /* ─── Export Tables Modal ─── */
 .et-tab{

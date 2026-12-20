@@ -89,6 +89,59 @@ function confirmDialog(title: string, message: string, okLabel = 'OK', danger = 
   });
 }
 
+// ── Busy overlay ───────────────────────────────────────────
+
+interface BusyOptions {
+  /** Hide by itself after this long, in case the reply never comes. Default 2 minutes. */
+  maxMs?: number;
+  /** Called when maxMs ran out with the overlay still shown. */
+  onTimeout?: () => void;
+}
+
+let busyTimer: number | null = null;
+
+function busySwallowKey(e: KeyboardEvent): void {
+  // No shortcut (Undo, Delete…) may change the project while it is being read for a run.
+  e.preventDefault();
+  e.stopPropagation();
+}
+
+/**
+ * A "please wait" box over the whole app, for work the user waits on (Generate Code). It blocks clicks and keys
+ * until hideBusy(). The spinner turns on the compositor, so it keeps turning while a script is busy.
+ */
+function showBusy(message: string, opts: BusyOptions = {}): void {
+  let bg = document.getElementById('ui-busy');
+  if (!bg) {
+    bg = document.createElement('div');
+    bg.id = 'ui-busy';
+    bg.className = 'modal-bg show ui-busy-bg';
+    bg.innerHTML = '<div class="modal ui-busy" role="alertdialog" aria-modal="true" aria-live="assertive" aria-busy="true">'
+      + '<span class="ui-busy-spinner" aria-hidden="true"></span><span class="ui-busy-msg"></span></div>';
+    document.body.appendChild(bg);
+    document.addEventListener('keydown', busySwallowKey, true);
+  }
+  const msg = bg.querySelector('.ui-busy-msg');
+  if (msg) msg.textContent = message;
+  // Move focus off the button that started the work, so Enter or Space cannot start it again.
+  if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+  if (busyTimer !== null) clearTimeout(busyTimer);
+  busyTimer = window.setTimeout(function() {
+    busyTimer = null;
+    if (!document.getElementById('ui-busy')) return;
+    hideBusy();
+    if (opts.onTimeout) opts.onTimeout();
+  }, opts.maxMs || 120000);
+}
+
+function hideBusy(): void {
+  if (busyTimer !== null) { clearTimeout(busyTimer); busyTimer = null; }
+  const bg = document.getElementById('ui-busy');
+  if (!bg) return;
+  bg.remove();
+  document.removeEventListener('keydown', busySwallowKey, true);
+}
+
 // ── Project-level undo ─────────────────────────────────────
 
 interface ProjectSnapshot {
@@ -175,5 +228,7 @@ Object.assign(window, {
   noteSaveResult,
   choiceDialog,
   confirmDialog,
+  showBusy,
+  hideBusy,
   runUndoableProjectChange,
 });
