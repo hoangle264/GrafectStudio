@@ -6,8 +6,6 @@ namespace GrafcetStudio.App.Services;
 
 public interface IFileService
 {
-    Task SaveProjectAsync(string projectJson);
-    Task<string?> OpenProjectAsync();
     Task ExportCodeAsync(IReadOnlyList<CodegenFile> files, string platform);
     Task<string?> BrowseDeviceLibraryPathAsync();
     Task<string?> BrowseTemplateRootPathAsync();

@@ -50,18 +50,6 @@ public class WebMessageRouterTests
     }
 
     [Fact]
-    public void SaveFile_SendsTheProjectJson_AndNeedsIt()
-    {
-        Assert.Equal("{}", Capture<SaveFileRequestedEvent, string>("SAVE_FILE", new { projectJson = "{}" }));
-        var router = new WebMessageRouter(_events);
-        Assert.Throws<KeyNotFoundException>(() => router.Route("{\"type\":\"SAVE_FILE\",\"payload\":{}}"));
-    }
-
-    [Fact]
-    public void OpenFile_Publishes()
-        => Assert.NotNull(Capture<OpenFileRequestedEvent, object>("OPEN_FILE", new { }));
-
-    [Fact]
     public void ExportCode_ReadsFilesAndPlatform()
     {
         var m = Capture<ExportCodeRequestedEvent, ExportCodePayload>("EXPORT_CODE",
@@ -154,7 +142,7 @@ public class WebMessageRouterTests
     public void MessagesWithoutAKnownType_AreIgnored(string json)
     {
         var any = 0;
-        _events.GetEvent<OpenFileRequestedEvent>().Subscribe(_ => any++, keepSubscriberReferenceAlive: true);
+        _events.GetEvent<ExportCodeRequestedEvent>().Subscribe(_ => any++, keepSubscriberReferenceAlive: true);
         new WebMessageRouter(_events).Route(json);
         Assert.Equal(0, any);
     }
@@ -164,7 +152,7 @@ public class WebMessageRouterTests
     {
         var expected = new[]
         {
-            "GENERATE_CODE", "AI_PERMISSIONS", "MCP_SETTINGS", "MCP_TOOL_RESULT", "SAVE_FILE", "OPEN_FILE", "EXPORT_CODE",
+            "GENERATE_CODE", "AI_PERMISSIONS", "MCP_SETTINGS", "MCP_TOOL_RESULT", "EXPORT_CODE",
             "BROWSE_CODEGEN_PATH", "READ_TEMPLATE_FILE", "LIST_TEMPLATE_VARIABLES", "PREVIEW_TEMPLATE", "SET_TEMPLATE_ROOT",
             "LIST_TEMPLATE_FILES", "VALIDATE_TEMPLATE", "WRITE_TEMPLATE_FILE", "PUSH_SIEMENS_LAD", "READ_VARIABLE_WORKBOOK",
             "READ_FLOW_RELATIONS", "CHECK_FLOW_RELATIONS", "SAVE_FLOW_RELATIONS", "LOAD_DEVICE_LIBRARY", "VALIDATE_DEVICE_LIBRARY",

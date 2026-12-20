@@ -14,7 +14,6 @@ public interface IWebViewBridgeService
     /// <summary>The MCP call with this id was abandoned (timeout); the page closes its permission prompt.</summary>
     Task SendMcpToolCancelAsync(string id);
     Task SendErrorAsync(string source, string message);
-    Task LoadProjectDataAsync(string json);
     Task UpdateDiagramStateAsync(string actionsJson);
     Task SendCodegenPathAsync(string target, string path);
     Task SendSavedPathsAsync(string deviceLibraryPath, string templatePath, string outputPath);

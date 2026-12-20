@@ -32,8 +32,6 @@ public class FileIOOrchestrator
 
     public void Init()
     {
-        _events.GetEvent<SaveFileRequestedEvent>().Subscribe(OnSaveRequested);
-        _events.GetEvent<OpenFileRequestedEvent>().Subscribe(OnOpenRequested);
         _events.GetEvent<ExportCodeRequestedEvent>().Subscribe(OnExportRequested);
         _events.GetEvent<BrowseCodegenPathRequestedEvent>().Subscribe(OnBrowseCodegenPathRequested);
         _events.GetEvent<ReadTemplateFileRequestedEvent>().Subscribe(OnReadTemplateFileRequested);
@@ -244,31 +242,6 @@ public class FileIOOrchestrator
                 // WebView not ready (app closing); nothing to tell.
             }
         });
-    }
-
-    private async void OnSaveRequested(string projectJson)
-    {
-        try
-        {
-            await _files.SaveProjectAsync(projectJson);
-        }
-        catch (Exception ex)
-        {
-            await _bridge.SendErrorAsync("fileIO", ex.Message);
-        }
-    }
-
-    private async void OnOpenRequested(object _)
-    {
-        try
-        {
-            var json = await _files.OpenProjectAsync();
-            if (json is not null) await _bridge.LoadProjectDataAsync(json);
-        }
-        catch (Exception ex)
-        {
-            await _bridge.SendErrorAsync("fileIO", ex.Message);
-        }
     }
 
     private async void OnExportRequested(ExportCodePayload payload)
