@@ -33,7 +33,6 @@ public static class KeyenceMnemonicInstructionEmitter
         ArgumentNullException.ThrowIfNull(instruction);
         return instruction switch
         {
-            KeyenceUnsupportedOutputInstruction unsupported => FormatUnsupported(unsupported),
             KeyenceOutputInstruction output => FormatOutput(output, padTarget),
             KeyenceCustomInstruction custom => FormatCustom(custom),
             _ => throw new NotSupportedException($"Unsupported Keyence instruction model '{instruction.GetType().Name}'.")
@@ -60,9 +59,6 @@ public static class KeyenceMnemonicInstructionEmitter
             ? line
             : $"{line}; {instruction.Comment}";
     }
-
-    private static string FormatUnsupported(KeyenceUnsupportedOutputInstruction instruction)
-        => $"; [{instruction.Qualifier}] {instruction.TargetRef} - not implemented";
 
     private static string FormatCustom(KeyenceCustomInstruction instruction)
     {

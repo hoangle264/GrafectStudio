@@ -1,4 +1,3 @@
-using GrafcetStudio.Domain.Enums;
 using System;
 using System.Collections.Generic;
 
@@ -135,13 +134,6 @@ public sealed record KeyenceFunctionBlockInstruction : KeyenceOutputInstruction
 
     /// <summary>Optional serialized body/metadata placeholder for future richer FB emission.</summary>
     public string? Body { get; init; }
-}
-
-public sealed record KeyenceUnsupportedOutputInstruction : KeyenceOutputInstruction
-{
-    public override KeyenceInstructionType InstructionType => KeyenceInstructionType.Custom;
-
-    public ActionQualifier Qualifier { get; init; }
 }
 
 public sealed record KeyenceCustomInstruction : KeyenceInstruction
