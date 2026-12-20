@@ -1,21 +1,14 @@
 using System;
-using System.Text;
 
 namespace GrafcetStudio.App.Generators.Keyence;
 
 /// <summary>
 /// Formats Keyence instruction abstractions into mnemonic lines.
 /// Expression emission is intentionally separate; this class only knows how to
-/// append the final output/custom instruction once a condition has been emitted.
+/// format the final output/custom instruction that follows an emitted condition.
 /// </summary>
 public static class KeyenceMnemonicInstructionEmitter
 {
-    public static string GetMnemonic(KeyenceInstruction instruction)
-    {
-        ArgumentNullException.ThrowIfNull(instruction);
-        return GetMnemonic(instruction.InstructionType);
-    }
-
     public static string GetMnemonic(KeyenceInstructionType instructionType)
         => instructionType switch
         {
@@ -37,12 +30,6 @@ public static class KeyenceMnemonicInstructionEmitter
             KeyenceCustomInstruction custom => FormatCustom(custom),
             _ => throw new NotSupportedException($"Unsupported Keyence instruction model '{instruction.GetType().Name}'.")
         };
-    }
-
-    public static void AppendLine(StringBuilder sb, KeyenceInstruction instruction, bool padTarget = false)
-    {
-        ArgumentNullException.ThrowIfNull(sb);
-        sb.AppendLine(Format(instruction, padTarget));
     }
 
     private static string FormatOutput(KeyenceOutputInstruction instruction, bool padTarget)
