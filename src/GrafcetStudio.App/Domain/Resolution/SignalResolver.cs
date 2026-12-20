@@ -31,29 +31,4 @@ public static class SignalResolver
             ? null
             : new SignalInfo { PhysAddr = variable.AddressOrLabel, DevLabel = variable.Label, DevTypeName = variable.Format };
     }
-
-    public static SignalInfo? FindDeviceByAddress(string physAddr, IList<DeviceVariable> vars)
-    {
-        foreach (var variable in vars)
-        {
-            if (string.Equals(variable.Address, physAddr, StringComparison.OrdinalIgnoreCase))
-            {
-                return new SignalInfo { PhysAddr = physAddr, DevLabel = variable.Label, DevTypeName = variable.Format };
-            }
-
-            var signal = variable.SignalAddresses.FirstOrDefault(p => string.Equals(p.Value, physAddr, StringComparison.OrdinalIgnoreCase));
-            if (!string.IsNullOrWhiteSpace(signal.Key))
-            {
-                return new SignalInfo { PhysAddr = physAddr, DevLabel = variable.Label, SigName = signal.Key, DevTypeName = variable.Format };
-            }
-        }
-
-        return null;
-    }
-
-    public static string? FindModeBit(IList<DeviceVariable> vars)
-        => vars.FirstOrDefault(v => v.Label.Contains("mode", StringComparison.OrdinalIgnoreCase))?.Address;
-
-    public static string? FindErrorBit(IList<DeviceVariable> vars)
-        => vars.FirstOrDefault(v => v.Label.Contains("error", StringComparison.OrdinalIgnoreCase))?.Address;
 }
