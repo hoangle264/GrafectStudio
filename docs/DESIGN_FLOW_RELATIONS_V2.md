@@ -114,7 +114,7 @@ Màu: **xanh dương chỉ dùng cho "đang chọn"**. Badge "design only" để
 
 Canvas phải cuộn được khi nhiều điều kiện. Bố cục tính theo số node, không dùng toạ độ cố định như demo.
 
-Code liên quan: `src/web/ts/editor/flow-relations-ui.ts` (`frInputsHtml`, `frGroupsHtml`, `frBlockHtml`, `frFlowHtml`, `frDrawWires`, form sửa `frRelationFormHtml`), CSS `.fr-*` trong `grafcet-studio.css`. Không sửa tay file trong `src/web/js`. Hàm gọi từ HTML phải còn trên `window`.
+Code liên quan: `src/web/ts/editor/flow-relations-ui.ts` (`frSideHtml` danh sách flow bên trái, `frFlowHtml` / `frBlockHtml` khối flow, `frNodeHtml` một điều kiện, `frWaitBandsHtml` các điểm chờ, `frDetailHtml` khung bên phải, `frDrawWires`, form sửa `frRelationFormHtml`), CSS `.fr-*` trong `grafcet-studio.css`. Không sửa tay file trong `src/web/js`. Hàm gọi từ HTML phải còn trên `window`.
 
 Lưu ý nhánh `claude/project-thread-408fv5`: có các sửa UI ngày 06/12 (findings lên đầu, nút thêm trong thẻ…) **chưa merge**. Bản v2 thay phần lớn bố cục đó, nên làm v2 **từ `main`** và chỉ lấy lại phần nào còn dùng được (ví dụ dọn CSS trùng, bỏ chữ 10px cứng).
 

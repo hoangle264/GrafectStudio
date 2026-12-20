@@ -12,7 +12,7 @@ namespace GrafcetStudio.App.Services;
 /// <summary>
 /// Turns a message the page posts (<c>chrome.webview.postMessage({ type, payload })</c>) into the Prism event its
 /// orchestrator listens to. A message without a type, or of a type no route knows, is ignored. A required field
-/// that is missing (SAVE_FILE projectJson, EXPORT_CODE platform) throws, as it always did.
+/// that is missing (EXPORT_CODE platform) throws, as it always did.
 /// </summary>
 public sealed class WebMessageRouter
 {
@@ -28,8 +28,6 @@ public sealed class WebMessageRouter
             ["AI_PERMISSIONS"] = p => Publish<AiPermissionsRequestedEvent, AiPermissionsPayload>(AiPermissions(p)),
             ["MCP_SETTINGS"] = p => Publish<McpSettingsRequestedEvent, McpSettingsPayload>(new McpSettingsPayload { Action = Str(p, "action") }),
             ["MCP_TOOL_RESULT"] = p => Publish<McpToolResultEvent, McpToolResultPayload>(McpToolResult(p)),
-            ["SAVE_FILE"] = p => Publish<SaveFileRequestedEvent, string>(p.GetProperty("projectJson").GetString() ?? string.Empty),
-            ["OPEN_FILE"] = _ => Publish<OpenFileRequestedEvent, object>(new object()),
             ["EXPORT_CODE"] = p => Publish<ExportCodeRequestedEvent, ExportCodePayload>(ExportCode(p)),
             ["BROWSE_CODEGEN_PATH"] = p => Publish<BrowseCodegenPathRequestedEvent, BrowseCodegenPathPayload>(new BrowseCodegenPathPayload { Target = Str(p, "target") }),
             ["READ_TEMPLATE_FILE"] = p => Publish<ReadTemplateFileRequestedEvent, ReadTemplateFilePayload>(ReadTemplateFile(p)),

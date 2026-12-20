@@ -18,14 +18,6 @@ public class McpToolResultEvent : PubSubEvent<McpToolResultPayload>
 {
 }
 
-public class SaveFileRequestedEvent : PubSubEvent<string>
-{
-}
-
-public class OpenFileRequestedEvent : PubSubEvent<object>
-{
-}
-
 public class ExportCodeRequestedEvent : PubSubEvent<ExportCodePayload>
 {
 }

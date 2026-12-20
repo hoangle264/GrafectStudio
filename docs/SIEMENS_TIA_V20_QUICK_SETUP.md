@@ -2,7 +2,7 @@
 
 Checklist ngan gon de day XML tu GrafcetStudio vao TIA Portal V20. V19 va V20 chay song song: moi version mot bridge exe rieng, chon version trong modal sinh code.
 
-> Trang thai: bridge V20 da co code nhung **chua build va chua test tren may co TIA V20** (xem S0/S3 trong `docs/Plan_TIA_V20_Mitsubishi.md`). Namespace SimaticML cho V20 tam dung giong V19 (`FlgNet/v5`, `Interface/v5`, `StructuredText/v4`), chi doi `Engineering version="V20"`. Can doi chieu voi XML export tu V20 that.
+> Trang thai: bridge V20 da co code nhung **chua build va chua test tren may co TIA V20**. Namespace SimaticML cho V20 tam dung giong V19 (`FlgNet/v5`, `Interface/v5`, `StructuredText/v4`), chi doi `Engineering version="V20"`. Can doi chieu voi XML export tu V20 that.
 
 ## 1. Kiem tra TIA Portal V20 va PublicAPI
 
@@ -67,4 +67,3 @@ Chay `docs/SIEMENS_TIA_LAD_MANUAL_TEST_CHECKLIST.md` cho ca V19 va V20. Lam manu
 
 - `docs/SIEMENS_TIA_V19_QUICK_SETUP.md`
 - `docs/SIEMENS_TIA_LAD_MANUAL_TEST_CHECKLIST.md`
-- `docs/Plan_TIA_V20_Mitsubishi.md`

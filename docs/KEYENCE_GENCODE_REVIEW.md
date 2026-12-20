@@ -38,7 +38,7 @@ Các step không đi tới được bị nối vào cuối danh sách theo số 
 | Chuỗi thẳng | Đúng |
 | Rẽ nhánh OR (S2 → T2a→S3, T2b→S5) | Chỉ có nhánh T2a; T2b bị mất hoàn toàn |
 | Song song AND (parallel bar) | Vòng lặp dừng ở bar (`byId` không có id của bar), các nhánh bị xếp tuần tự |
-| Nhảy ngược về step đầu | `NextStep` của step cuối là step **giả** (địa chỉ +1, [GeneratorContextBuilder.cs:203](../src/GrafcetStudio.App/Generators/Common/GeneratorContextBuilder.cs#L203)), không trỏ về step đầu |
+| Nhảy ngược về step đầu | `NextStep` của step cuối là step **giả** (địa chỉ +1, [GeneratorContextBuilder.cs:154](../src/GrafcetStudio.App/Generators/Common/GeneratorContextBuilder.cs#L154)), không trỏ về step đầu |
 
 - `ResolvedStep` chỉ có một `NextStep` và một `OutTransition`, nên template không biểu diễn được nhiều lối ra.
 - `BranchType` (`ParallelSplit` / `ParallelJoin`) được tính trong [SequenceResolver.cs:65-72](../src/GrafcetStudio.App/Domain/Resolution/SequenceResolver.cs#L65-L72) nhưng không template nào dùng.
@@ -69,12 +69,12 @@ Cần thêm model parallel bar phía C# để biết bar nối những step nào
 
 ## 2. Code đi qua hai lớp text  [đã kiểm tra]
 
-**Cơ chế:** Handlebars render ra dạng pseudo `MR300 & R1001 & R1003 -> SET MR301`, sau đó [MnemonicEmitter.cs:51](../src/GrafcetStudio.App/Generators/Keyence/MnemonicEmitter.cs#L51) tách lại từng dòng tại `->` và parse điều kiện để sinh mnemonic.
+**Cơ chế:** Handlebars render ra dạng pseudo `MR300 & R1001 & R1003 -> SET MR301`, sau đó [MnemonicEmitter.cs:99](../src/GrafcetStudio.App/Generators/Keyence/MnemonicEmitter.cs#L99) tách lại từng dòng tại `->` và parse điều kiện để sinh mnemonic.
 
 Chương trình tạo text rồi parse ngược lại text đó, trong khi dữ liệu ban đầu đã có cấu trúc. Các vấn đề sau đều bắt nguồn từ đây.
 
 ### 2a. Escape HTML
-Handlebars mặc định escape giá trị `{{...}}`: `&` → `&amp;`, `>` → `&gt;`. Code phải `HtmlDecode` ([MnemonicEmitter.cs:75](../src/GrafcetStudio.App/Generators/Keyence/MnemonicEmitter.cs#L75)). Đây là vá chỗ hỏng, không phải thiết kế đúng. Có thể làm sai nếu một tên biến thật chứa ký tự cần escape.
+Handlebars mặc định escape giá trị `{{...}}`: `&` → `&amp;`, `>` → `&gt;`. Code phải `HtmlDecode` ([MnemonicEmitter.cs:97](../src/GrafcetStudio.App/Generators/Keyence/MnemonicEmitter.cs#L97)). Đây là vá chỗ hỏng, không phải thiết kế đúng. Có thể làm sai nếu một tên biến thật chứa ký tự cần escape.
 
 ### 2b. Dòng hỏng được xử lý không nhất quán  [đã kiểm tra]
 - Dòng **sai hình dạng** (thiếu `->`, thiếu lệnh, lệnh không phải OUT/SET/RST/RES): `TryConvertPseudoExpressionLine` trả `false` và dòng được **giữ nguyên** trong `.mnm`. Lỗi chỉ lộ ra khi import vào KV Studio.
@@ -85,10 +85,10 @@ Cả hai trường hợp đều khó truy nguyên.
 ### 2c. Hai kiểu template trộn lẫn  [đã kiểm tra]
 - [templates/unitAuto.hbs](../templates/unitAuto.hbs) và [unitOrigin.hbs](../templates/unitOrigin.hbs): pseudo `-> OUT/SET`.
 - [templates/devices/motor.hbs](../templates/devices/motor.hbs), [simple/Error.hbs](../templates/simple/Error.hbs): mnemonic thật `LD / ANB / OUT`.
-- Generator chỉ chạy bước 2 nếu **toàn bộ output** có `->` ([KeyenceGenerator.cs:79](../src/GrafcetStudio.App/Generators/KeyenceGenerator.cs#L79)). Quy ước này ngầm, người viết template có thể vô tình phá vỡ.
+- Generator chỉ chạy bước 2 nếu **toàn bộ output** có `->` ([KeyenceGenerator.cs:66](../src/GrafcetStudio.App/Generators/KeyenceGenerator.cs#L66)). Quy ước này ngầm, người viết template có thể vô tình phá vỡ.
 
 ### 2d. Fallback xuất JSON vào `.mnm`  [đã kiểm tra]
-Nếu không section nào render ra được ([KeyenceGenerator.cs:68](../src/GrafcetStudio.App/Generators/KeyenceGenerator.cs#L68)), file `.mnm` chứa JSON của context. File trông như đã sinh xong nhưng vô dụng, và không có lỗi nào được báo.
+Nếu không section nào render ra được ([KeyenceGenerator.cs:62](../src/GrafcetStudio.App/Generators/KeyenceGenerator.cs#L62)), file `.mnm` chứa JSON của context. File trông như đã sinh xong nhưng vô dụng, và không có lỗi nào được báo.
 
 **Hướng xử lý:** sinh đối tượng có cấu trúc (`Rung { Điều kiện, Lệnh, Comment }`) rồi mới in mnemonic. Bỏ hoàn toàn bước parse text. Xem mục 4.
 

@@ -35,21 +35,33 @@ src/GrafcetStudio.Mcp.Contracts       giao thức pipe dùng chung App ↔ exe M
 Template Handlebars nằm ở `templates/`, nạp bởi `TemplateLoader` theo tên chuẩn: `unit.hbs` (cả module của một unit: header, Error, Manual, Origin, Auto, Output), `step-body.hbs`, `devices/*.hbs`, `simple/*.hbs`, `files/project/*.hbs` (file xuất tự thêm)... Đầu ra Keyence dạng `điều kiện -> INST đích` được `MnemonicEmitter` đổi thành mnemonic.
 
 ## Giao thức bridge
-**Web → C#** (`chrome.webview.postMessage({ type, payload })`):
+**Web → C#** (`chrome.webview.postMessage({ type, payload })`). `MainWindow` chuyển mọi message cho `WebMessageRouter` (`Services/WebMessageRouter.cs`): mỗi `type` thành một Prism event, orchestrator tương ứng xử lý. `type` lạ hoặc thiếu thì bỏ qua. Test `WebMessageRouterTests.RoutesEveryMessageThePageSends` giữ danh sách dưới đây.
 
 | type | Việc |
 |---|---|
 | `GENERATE_CODE` | sinh code theo payload |
+| `EXPORT_CODE` | xuất file hoặc ZIP |
+| `PUSH_SIEMENS_LAD` | sinh XML và đẩy vào TIA |
+| `BROWSE_CODEGEN_PATH` | chọn đường dẫn device library / template / output |
 | `AI_PERMISSIONS` | đọc / cấp / thu hồi quyền chia sẻ dữ liệu với AI theo project |
 | `MCP_SETTINGS` | đọc trạng thái / bật / tắt MCP server |
 | `MCP_TOOL_RESULT` | trả lời một tool call MCP mà host đã gửi xuống bằng `mcpHandleToolRequest` |
-| `SAVE_FILE` / `OPEN_FILE` | lưu/mở project |
-| `EXPORT_CODE` | xuất file hoặc ZIP |
-| `BROWSE_CODEGEN_PATH` | chọn đường dẫn device library / template / output |
-| `READ_TEMPLATE_FILE` | đọc template cho Template Editor |
-| `PUSH_SIEMENS_LAD` | sinh XML và đẩy vào TIA |
+| `READ_TEMPLATE_FILE` / `WRITE_TEMPLATE_FILE` | đọc / ghi một file template cho Template Editor |
+| `LIST_TEMPLATE_FILES` | liệt kê file trong thư mục template |
+| `SET_TEMPLATE_ROOT` | đổi thư mục template |
+| `VALIDATE_TEMPLATE` | kiểm cú pháp Handlebars |
+| `PREVIEW_TEMPLATE` | render thử template với project hiện tại |
+| `LIST_TEMPLATE_VARIABLES` | danh sách biến template dùng được |
+| `READ_VARIABLE_WORKBOOK` | đọc file Excel biến (Struct / Variables / IO) |
+| `EXPORT_VARIABLE_WORKBOOK` | ghi project ra file Excel biến |
+| `VARIABLE_WORKBOOK_FILE` | thao tác trên file Excel đã link (`check`, `open`, `watch`, `backup`, thêm sheet / dòng) |
+| `READ_FLOW_RELATIONS` | đọc quan hệ flow từ file Excel |
+| `CHECK_FLOW_RELATIONS` / `SAVE_FLOW_RELATIONS` | kiểm / ghi các dòng quan hệ flow sửa trong app |
+| `LOAD_DEVICE_LIBRARY` / `VALIDATE_DEVICE_LIBRARY` / `SAVE_DEVICE_LIBRARY` | Device Library editor: đọc / kiểm / ghi `Devices.json` |
 
-**C# → Web** (`ExecuteScriptAsync`): `receiveGeneratedCode`, `receiveError`, `receiveAiGrants`, `receiveMcpStatus`, `loadProjectData`, `updateDiagramState`, `receiveCodegenPath`, `receiveSavedPaths`, `receiveTemplateFile`, `receiveSiemensTiaPushResult`.
+Lưu và mở project là Export / Import JSON ở phía web (`editor/export.ts`), không qua C#.
+
+**C# → Web** (`ExecuteScriptAsync`, trong `WebViewBridgeService`): `receiveGeneratedCode`, `receiveError`, `receiveAiGrants`, `receiveMcpStatus`, `mcpHandleToolRequest`, `mcpCancelToolRequest`, `receiveCodegenPath`, `receiveSavedPaths`, `receiveTemplateFile`, `receiveSiemensTiaPushResult`, `receiveVariableWorkbook`, `receiveVariableWorkbookExport`, `receiveVariableWorkbookFile`, `receiveFlowRelations`, `receiveDeviceLibrary`, `receiveDeviceLibraryIssues`, `receiveDeviceLibrarySaved`.
 
 Đổi tên callback hoặc `type` phải sửa cả hai phía.
 
