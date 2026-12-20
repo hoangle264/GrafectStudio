@@ -5,7 +5,6 @@ using Sprache;
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Text;
 
 namespace GrafcetStudio.App.Generators.Keyence;
 
@@ -108,59 +107,6 @@ public static class KeyenceMnemonicExpressionEmitter
         }
 
         return lines;
-    }
-
-    public static void AppendCondition(
-        StringBuilder sb,
-        string expression,
-        IReadOnlyList<DeviceVariable> variables,
-        KeyenceExpressionEmitOptions? options = null)
-    {
-        ArgumentNullException.ThrowIfNull(sb);
-        foreach (var line in EmitCondition(expression, variables, options))
-        {
-            sb.AppendLine(line);
-        }
-    }
-
-    public static void AppendCondition(
-        StringBuilder sb,
-        LogicExpression expression,
-        IReadOnlyList<DeviceVariable> variables,
-        KeyenceExpressionEmitOptions? options = null)
-    {
-        ArgumentNullException.ThrowIfNull(sb);
-        foreach (var line in EmitCondition(expression, variables, options))
-        {
-            sb.AppendLine(line);
-        }
-    }
-
-    public static string EmitExpressionAndInstruction(
-        string expression,
-        IReadOnlyList<DeviceVariable> variables,
-        KeyenceInstruction instruction,
-        bool padInstructionTarget = false,
-        KeyenceExpressionEmitOptions? options = null)
-    {
-        var sb = new StringBuilder();
-        AppendExpressionAndInstruction(sb, expression, variables, instruction, padInstructionTarget, options);
-        return sb.ToString();
-    }
-
-    public static void AppendExpressionAndInstruction(
-        StringBuilder sb,
-        string expression,
-        IReadOnlyList<DeviceVariable> variables,
-        KeyenceInstruction instruction,
-        bool padInstructionTarget = false,
-        KeyenceExpressionEmitOptions? options = null)
-    {
-        ArgumentNullException.ThrowIfNull(sb);
-        ArgumentNullException.ThrowIfNull(instruction);
-
-        AppendCondition(sb, expression, variables, options);
-        KeyenceMnemonicInstructionEmitter.AppendLine(sb, instruction, padInstructionTarget);
     }
 
     private enum EmitPosition

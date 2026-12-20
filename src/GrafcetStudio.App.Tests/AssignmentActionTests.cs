@@ -150,14 +150,15 @@ public class AssignmentActionTests
     {
         var payload = BuildPayload("siemens-lad");
         payload.Flows[0].Steps[1].Actions.Add(new StepAction { Variable = "Total", Qualifier = ActionQualifier.P, Value = "A + B" });
+        // One DB member and one time literal: single operands, not flagged.
+        payload.Flows[0].Steps[1].Actions.Add(new StepAction { Variable = "State", Qualifier = ActionQualifier.P, Value = "\"DB_Seq\".State" });
+        payload.Flows[0].Steps[1].Actions.Add(new StepAction { Variable = "Delay", Qualifier = ActionQualifier.P, Value = "T#5s" });
 
         var warning = Assert.Single(AssignmentActionChecker.Check(payload));
 
+        Assert.StartsWith("1 assignment(s) have an expression value", warning);
         Assert.Contains("Siemens LAD MOVE takes only a literal or one tag", warning);
         Assert.Contains("'Total := A + B'", warning);
-        Assert.True(AssignmentActionChecker.IsSingleOperand("\"DB_Seq\".State"));
-        Assert.True(AssignmentActionChecker.IsSingleOperand("T#5s"));
-        Assert.False(AssignmentActionChecker.IsSingleOperand("A + B"));
     }
 
     [Fact]

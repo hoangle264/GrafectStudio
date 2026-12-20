@@ -80,44 +80,6 @@ public class KeyenceMnemonicExpressionEmitterTests
     }
 
     [Fact]
-    public void AppendExpressionAndInstruction_AppendsFinalOutputInstruction()
-    {
-        var sb = new System.Text.StringBuilder();
-        var instruction = KeyenceOutputInstruction.Create(KeyenceInstructionType.Set, "MR100");
-
-        KeyenceMnemonicExpressionEmitter.AppendExpressionAndInstruction(
-            sb,
-            "A&B",
-            Array.Empty<DeviceVariable>(),
-            instruction);
-
-        Assert.Equal("LD   A" + Environment.NewLine
-                     + "AND  B" + Environment.NewLine
-                     + "SET  MR100" + Environment.NewLine,
-            sb.ToString());
-    }
-
-    [Theory]
-    [InlineData("A|B", KeyenceInstructionType.Rst, "RST  MR200")]
-    [InlineData("(A|B)&C", KeyenceInstructionType.Out, "OUT  MR200")]
-    [InlineData("A&(B|C)", KeyenceInstructionType.Fb, "FB   MR200")]
-    public void EmitExpressionAndInstruction_SupportsOutputInstructionTypes(
-        string expression,
-        KeyenceInstructionType instructionType,
-        string expectedInstructionLine)
-    {
-        var instruction = KeyenceOutputInstruction.Create(instructionType, "MR200");
-
-        var text = KeyenceMnemonicExpressionEmitter.EmitExpressionAndInstruction(
-            expression,
-            Array.Empty<DeviceVariable>(),
-            instruction);
-
-        Assert.Contains(expectedInstructionLine, text);
-        Assert.StartsWith("LD   ", text);
-    }
-
-    [Fact]
     public void CollectRefs_ReturnsExpressionOperands()
     {
         var expression = KeyenceMnemonicExpressionEmitter.Parse("(A|B)&Motor.Run");
