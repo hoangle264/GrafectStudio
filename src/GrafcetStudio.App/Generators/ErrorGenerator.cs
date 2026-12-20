@@ -128,24 +128,24 @@ public sealed class ErrorGenerator : IErrorGenerator
             return unitVar?.SignalAddresses ?? new Dictionary<string, string>();
         }
 
+        // Devices được sử dụng trong unit: lọc bỏ primitive và Unit Station (giống nhau cho "unit" và mọi phần tử "units")
+        var unitDevices = (payload.Variables ?? Enumerable.Empty<DeviceVariable>())
+            .Where(v => !PrimitiveFormats.Contains(v.Format)
+                     && !string.Equals(v.Format, "Unit Station", StringComparison.OrdinalIgnoreCase))
+            .Select(v => new
+            {
+                name            = v.Label,
+                label           = v.Label,
+                format          = v.Format,
+                address         = v.Address,
+                signalAddresses = v.SignalAddresses
+            })
+            .ToList();
+
         // 1. Tạo field "unit" đơn lẻ nếu payload.Unit != null (tương thích ngược)
         if (payload.Unit is not null)
         {
             var signalAddresses = ResolveUnitSignalAddresses(payload.Unit);
-
-            // Devices được sử dụng trong unit: lọc bỏ primitive và Unit Station
-            var unitDevices = (payload.Variables ?? Enumerable.Empty<DeviceVariable>())
-                .Where(v => !PrimitiveFormats.Contains(v.Format)
-                         && !string.Equals(v.Format, "Unit Station", StringComparison.OrdinalIgnoreCase))
-                .Select(v => new
-                {
-                    name            = v.Label,
-                    label           = v.Label,
-                    format          = v.Format,
-                    address         = v.Address,
-                    signalAddresses = v.SignalAddresses
-                })
-                .ToList();
 
             result["unit"] = JsonSerializer.SerializeToNode(new
             {
@@ -171,18 +171,7 @@ public sealed class ErrorGenerator : IErrorGenerator
                 name            = u.Name,
                 label           = u.Label ?? u.Name,
                 signalAddresses = ResolveUnitSignalAddresses(u),
-                devices         = (payload.Variables ?? Enumerable.Empty<DeviceVariable>())
-                    .Where(v => !PrimitiveFormats.Contains(v.Format)
-                             && !string.Equals(v.Format, "Unit Station", StringComparison.OrdinalIgnoreCase))
-                    .Select(v => new
-                    {
-                        name            = v.Label,
-                        label           = v.Label,
-                        format          = v.Format,
-                        address         = v.Address,
-                        signalAddresses = v.SignalAddresses
-                    })
-                    .ToList()
+                devices         = unitDevices
             }).ToList();
 
             result["units"] = JsonSerializer.SerializeToNode(unitsList, JsonOptions);
