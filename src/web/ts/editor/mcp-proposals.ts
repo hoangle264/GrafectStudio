@@ -102,29 +102,6 @@ function mcpProposalStatus(args: Record<string, unknown>): unknown {
   return result;
 }
 
-/** One READ_FLOW_RELATIONS or CHECK_FLOW_RELATIONS round trip, answered through mcpOnFlowRelations. */
-function mcpFlowRelationsCall(type: string, payload: Record<string, unknown>): Promise<GrafcetStudioFlowRelations.Message> {
-  const host = wsHost();
-  if (!host) return Promise.reject(new Error('Flow Relations are read by the desktop app; the editor is not running inside it.'));
-  const requestId = 'mcp-fr-' + Date.now() + '-' + Math.random().toString(36).slice(2, 7);
-  return new Promise(function(resolve, reject) {
-    const timer = window.setTimeout(function() {
-      delete MCP_TOOL_STATE.flowRelations[requestId];
-      reject(new Error('Reading the Flow Relations took too long. Try again.'));
-    }, MCP_FLOW_RELATIONS_WAIT_MS);
-    MCP_TOOL_STATE.flowRelations[requestId] = function(message) {
-      window.clearTimeout(timer);
-      resolve(message);
-    };
-    host.postMessage({ type, payload: Object.assign({ requestId }, payload) });
-  });
-}
-
-function mcpFlowRelationsIssues(message: GrafcetStudioFlowRelations.Message): GrafcetStudioFlowRelations.Issue[] {
-  const issues = message.issues || [];
-  return message.model ? issues.concat(GrafcetStudioFlowRelations.api.stepFindings(message.model, frCollectSteps(message.model))) : issues;
-}
-
 /** Reads the rows, applies the operations, and has the host check the result as the view does for an edit. */
 async function mcpPrepareFlowRelations(proposal: AiChatProposal): Promise<McpFlowRelationsPrep | { errors: string[]; warnings: string[] }> {
   const link = typeof wbLink === 'function' ? wbLink() : null;

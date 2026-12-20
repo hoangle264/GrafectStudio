@@ -87,19 +87,10 @@ public static class RuntimePlanBuilder
     private static Step WithNumericExecRef(Step step, string stepVar)
     {
         if (!string.IsNullOrWhiteSpace(step.ExecAddress)) return step;
-        return new Step
+        return new Step(step)
         {
-            Id = step.Id,
-            Number = step.Number,
-            StepValue = step.StepValue,
-            Label = step.Label,
-            Kind = step.Kind,
-            MacroFlowId = step.MacroFlowId,
-            IsInitial = step.IsInitial,
             ExecAddress = $"{stepVar}={step.StepValue}",
-            DoneAddress = string.Empty,
-            Skip = step.Skip,
-            Actions = step.Actions
+            DoneAddress = string.Empty
         };
     }
 }
