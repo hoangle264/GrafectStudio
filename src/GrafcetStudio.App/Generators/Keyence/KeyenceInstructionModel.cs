@@ -1,6 +1,4 @@
 using GrafcetStudio.Domain.Enums;
-using GrafcetStudio.Domain.Models;
-using GrafcetStudio.Domain.Resolution;
 using System;
 using System.Collections.Generic;
 
@@ -99,31 +97,6 @@ public abstract record KeyenceOutputInstruction : KeyenceInstruction
             KeyenceInstructionType.Custom => throw new ArgumentOutOfRangeException(nameof(instructionType), instructionType, "Use KeyenceCustomInstruction for custom mnemonics."),
             _ => throw new ArgumentOutOfRangeException(nameof(instructionType), instructionType, null)
         };
-
-    public static KeyenceOutputInstruction FromAction(StepAction action, IReadOnlyList<DeviceVariable> vars, string? comment = null)
-    {
-        ArgumentNullException.ThrowIfNull(action);
-        ArgumentNullException.ThrowIfNull(vars);
-
-        var targetRef = !string.IsNullOrWhiteSpace(action.Address)
-            ? action.Address!
-            : AddressResolver.Resolve(action.Variable, vars, PlcAddressFormats.Keyence);
-
-        return action.Qualifier switch
-        {
-            ActionQualifier.N => Create(KeyenceInstructionType.Out, targetRef, action.Variable, comment),
-            ActionQualifier.S => Create(KeyenceInstructionType.Set, targetRef, action.Variable, comment),
-            ActionQualifier.R => Create(KeyenceInstructionType.Rst, targetRef, action.Variable, comment),
-            _ => new KeyenceUnsupportedOutputInstruction
-            {
-                TargetRef = targetRef,
-                SourceRef = action.Variable,
-                Comment = comment,
-                Qualifier = action.Qualifier,
-                Parameters = EmptyParameters.Instance
-            }
-        };
-    }
 }
 
 public sealed record KeyenceCoilInstruction : KeyenceOutputInstruction
