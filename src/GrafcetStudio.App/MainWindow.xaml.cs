@@ -5,7 +5,6 @@ using Prism.Ioc;
 using System;
 using System.Diagnostics;
 using System.IO;
-using System.Text.Json;
 using System.Windows;
 using System.Windows.Input;
 namespace GrafcetStudio.App;
@@ -86,10 +85,6 @@ public partial class MainWindow : Window
                     tiaVersion = config.SiemensTia.TiaVersion
                 }
             });
-            if (!string.IsNullOrWhiteSpace(config.DeviceLibraryPath) && File.Exists(config.DeviceLibraryPath))
-            {
-                var projectJson = await File.ReadAllTextAsync(config.DeviceLibraryPath);
-            }
         };
         webView.CoreWebView2.Navigate("https://grafcet.local/index.html");
     }
@@ -118,11 +113,6 @@ public partial class MainWindow : Window
     {
         Close();
     }
-
-    private static readonly JsonSerializerOptions JsonOptions = new()
-    {
-        WriteIndented = true
-    };
 
     private void CoreWebView2_WebMessageReceived(object? sender, CoreWebView2WebMessageReceivedEventArgs e)
         => _messageRouter.Route(e.WebMessageAsJson);
