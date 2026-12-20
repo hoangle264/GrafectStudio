@@ -96,6 +96,31 @@ public static class ErrorAlarmBuilder
         var variables = payload.Variables ?? new List<DeviceVariable>();
         var deviceTypes = payload.DeviceTypes ?? new List<DeviceType>();
 
+        CheckAlarmTypes(deviceTypes, result.Errors);
+        if (result.Errors.Count > 0) return result;
+
+        var rows = new AlarmRows(result, variables, deviceTypes, library);
+        foreach (var alarm in AlarmVariables(payload)) rows.Add(alarm);
+
+        if (library is null && rows.NeedsLibrary)
+        {
+            result.Errors.Add(loadError ?? "Device library is not loaded; it is needed to resolve the Alarm devices in Error.mnm.");
+            return result;
+        }
+
+        result.Errors.AddRange(rows.TypeErrors.Distinct());
+        if (rows.Unaddressed.Count > 0)
+        {
+            result.Warnings.Add($"Error.mnm: {Listed(rows.Unaddressed.Distinct().ToList())} have no address; the variable name is used instead.");
+        }
+
+        if (library is not null) AddUncoveredDeviceWarning(result, variables, library);
+        return result;
+    }
+
+    /// <summary>Each Struct Data used for alarms needs Device, Error and Compare App only, and Active a PLC member.</summary>
+    private static void CheckAlarmTypes(IEnumerable<DeviceType> deviceTypes, List<string> errors)
+    {
         foreach (var type in AlarmTypes(deviceTypes))
         {
             var notAppOnly = new[] { DeviceField, ErrorField, CompareField }
@@ -103,31 +128,51 @@ public static class ErrorAlarmBuilder
                 .ToList();
             if (notAppOnly.Count > 0)
             {
-                result.Errors.Add($"Struct Data \"{type.Name}\": {string.Join(" and ", notAppOnly)} must be App only (VarType App in the StructData sheet, then Sync from Excel).");
+                errors.Add($"Struct Data \"{type.Name}\": {string.Join(" and ", notAppOnly)} must be App only (VarType App in the StructData sheet, then Sync from Excel).");
             }
             var active = FindSignal(type, ActiveField);
             if (active is null)
             {
-                result.Errors.Add($"Struct Data \"{type.Name}\": add the member {ActiveField} (Bool) that Error.mnm drives.");
+                errors.Add($"Struct Data \"{type.Name}\": add the member {ActiveField} (Bool) that Error.mnm drives.");
             }
             else if (active.AppOnly)
             {
-                result.Errors.Add($"Struct Data \"{type.Name}\": {ActiveField} is a PLC member; its VarType cannot be App.");
+                errors.Add($"Struct Data \"{type.Name}\": {ActiveField} is a PLC member; its VarType cannot be App.");
             }
         }
-        if (result.Errors.Count > 0) return result;
+    }
 
-        var variablesByLabel = variables
-            .Where(variable => !string.IsNullOrWhiteSpace(variable.Label))
-            .GroupBy(variable => variable.Label.Trim(), StringComparer.OrdinalIgnoreCase)
-            .ToDictionary(group => group.Key, group => group.First(), StringComparer.OrdinalIgnoreCase);
-        var watched = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        var unaddressed = new List<string>();
-        var typeErrors = new List<string>();
-        // Only ErrorID alarms and the device-error-signal kind of bit alarm need Devices.json.
-        var needsLibrary = false;
+    /// <summary>
+    /// One pass over the Alarm rows. Row errors go straight to the result; what is already watched is kept to
+    /// catch two rows on the same error, and type errors and members without an address are reported once at
+    /// the end, by <see cref="Build(CodegenPayload, DeviceLibraryRoot?, string?)"/>.
+    /// </summary>
+    private sealed class AlarmRows
+    {
+        private readonly AlarmBuildResult _result;
+        private readonly IList<DeviceType> _deviceTypes;
+        private readonly DeviceLibraryRoot? _library;
+        private readonly Dictionary<string, DeviceVariable> _variablesByLabel;
+        private readonly Dictionary<string, string> _watched = new(StringComparer.OrdinalIgnoreCase);
 
-        foreach (var alarm in AlarmVariables(payload))
+        public AlarmRows(AlarmBuildResult result, IEnumerable<DeviceVariable> variables, IList<DeviceType> deviceTypes, DeviceLibraryRoot? library)
+        {
+            _result = result;
+            _deviceTypes = deviceTypes;
+            _library = library;
+            _variablesByLabel = variables
+                .Where(variable => !string.IsNullOrWhiteSpace(variable.Label))
+                .GroupBy(variable => variable.Label.Trim(), StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(group => group.Key, group => group.First(), StringComparer.OrdinalIgnoreCase);
+        }
+
+        public List<string> TypeErrors { get; } = new();
+        public List<string> Unaddressed { get; } = new();
+
+        /// <summary>Only ErrorID alarms and the device-error-signal kind of bit alarm need Devices.json.</summary>
+        public bool NeedsLibrary { get; private set; }
+
+        public void Add(DeviceVariable alarm)
         {
             var deviceLabel = Value(alarm, DeviceField);
             var errorName = Value(alarm, ErrorField);
@@ -137,105 +182,120 @@ public static class ErrorAlarmBuilder
 
             if (!compareOk)
             {
-                result.Errors.Add($"Alarm \"{alarm.Label}\": {CompareField} \"{compareText}\" is not one of {string.Join(" ", CompareOperators)}.");
+                _result.Errors.Add($"Alarm \"{alarm.Label}\": {CompareField} \"{compareText}\" is not one of {string.Join(" ", CompareOperators)}.");
             }
             if (deviceLabel.Length == 0)
             {
-                if (errorName.Length > 0 || compareText.Length > 0)
-                {
-                    result.Errors.Add($"Alarm \"{alarm.Label}\": {DeviceField} is empty but {(errorName.Length > 0 ? $"{ErrorField} is \"{errorName}\"" : $"{CompareField} is \"{compareText}\"")}. "
-                        + $"Put the device in {DeviceField}, or leave {ErrorField} and {CompareField} empty too for an alarm of its own (its {ActiveField} is the bit, e.g. a variable).");
-                    continue;
-                }
-                // Standalone alarm: tied to no device; Active is the bit itself (e.g. a variable) or set by the user's own logic.
-                result.Alarms.Add(new AlarmBinding(
-                    alarm.Label,
-                    string.Empty,
-                    string.Empty,
-                    string.Empty,
-                    0,
-                    "=",
-                    string.Empty,
-                    string.Empty,
-                    string.Empty,
-                    ActiveAddress(alarm),
-                    new Dictionary<string, string>(alarm.SignalAddresses, StringComparer.OrdinalIgnoreCase),
-                    Standalone: true));
-                continue;
+                AddStandalone(alarm, errorName, compareText);
+                return;
             }
-            if (!variablesByLabel.TryGetValue(deviceLabel, out var device))
+            if (!_variablesByLabel.TryGetValue(deviceLabel, out var device))
             {
-                result.Errors.Add($"Alarm \"{alarm.Label}\": {DeviceField} \"{deviceLabel}\" does not exist.");
-                continue;
+                _result.Errors.Add($"Alarm \"{alarm.Label}\": {DeviceField} \"{deviceLabel}\" does not exist.");
+                return;
             }
 
-            var deviceType = FindType(deviceTypes, device.Format);
-            var libraryError = library?.FindByTypeName(device.Format)?.Error;
+            var deviceType = FindType(_deviceTypes, device.Format);
+            var libraryError = _library?.FindByTypeName(device.Format)?.Error;
             var namesCode = errorName.Length > 0 && libraryError is not null
                 && libraryError.Codes.Any(item => string.Equals(item.Id?.Trim(), errorName, StringComparison.OrdinalIgnoreCase));
             if (!namesCode)
             {
-                var bit = ResolveBit(alarm, device, deviceType, deviceTypes, errorName, library is not null, libraryError, result.Errors, typeErrors, unaddressed);
-                if (bit.NeedsLibrary) needsLibrary = true;
+                var bit = ResolveBit(alarm, device, deviceType, _deviceTypes, errorName, _library is not null, libraryError, _result.Errors, TypeErrors, Unaddressed);
+                if (bit.NeedsLibrary) NeedsLibrary = true;
                 if (bit.IsBit)
                 {
-                    if (bit.Address is not null) AddBitAlarm(result, watched, alarm, device, errorName, compareText, compareOk, bit);
-                    continue;
+                    if (bit.Address is not null) AddBitAlarm(_result, _watched, alarm, device, errorName, compareText, compareOk, bit);
+                    return;
                 }
             }
+            AddErrorIdAlarm(alarm, device, deviceType, libraryError, errorName, compare, compareOk);
+        }
 
-            // ErrorID alarm.
-            needsLibrary = true;
+        /// <summary>Device empty: tied to no device; Active is the bit itself (e.g. a variable) or set by the user's own logic.</summary>
+        private void AddStandalone(DeviceVariable alarm, string errorName, string compareText)
+        {
+            if (errorName.Length > 0 || compareText.Length > 0)
+            {
+                _result.Errors.Add($"Alarm \"{alarm.Label}\": {DeviceField} is empty but {(errorName.Length > 0 ? $"{ErrorField} is \"{errorName}\"" : $"{CompareField} is \"{compareText}\"")}. "
+                    + $"Put the device in {DeviceField}, or leave {ErrorField} and {CompareField} empty too for an alarm of its own (its {ActiveField} is the bit, e.g. a variable).");
+                return;
+            }
+            _result.Alarms.Add(new AlarmBinding(
+                alarm.Label,
+                string.Empty,
+                string.Empty,
+                string.Empty,
+                0,
+                "=",
+                string.Empty,
+                string.Empty,
+                string.Empty,
+                ActiveAddress(alarm),
+                new Dictionary<string, string>(alarm.SignalAddresses, StringComparer.OrdinalIgnoreCase),
+                Standalone: true));
+        }
+
+        /// <summary>Error names one of the device type's error codes: Error signal on and ErrorID compared with the code.</summary>
+        private void AddErrorIdAlarm(
+            DeviceVariable alarm,
+            DeviceVariable device,
+            DeviceType? deviceType,
+            DeviceErrorSignals? error,
+            string errorName,
+            string compare,
+            bool compareOk)
+        {
+            NeedsLibrary = true;
             if (errorName.Length > 0 && compareOk)
             {
                 var key = $"{device.Label}.{errorName} {compare}";
-                if (watched.TryGetValue(key, out var otherAlarm))
+                if (_watched.TryGetValue(key, out var otherAlarm))
                 {
-                    result.Errors.Add($"Alarm \"{alarm.Label}\": {device.Label} {errorName} ({compare}) is already watched by \"{otherAlarm}\".");
-                    continue;
+                    _result.Errors.Add($"Alarm \"{alarm.Label}\": {device.Label} {errorName} ({compare}) is already watched by \"{otherAlarm}\".");
+                    return;
                 }
-                watched[key] = alarm.Label;
+                _watched[key] = alarm.Label;
             }
-            if (library is null) continue;
+            if (_library is null) return;
 
-            var error = libraryError;
             if (error is null)
             {
-                result.Errors.Add($"Alarm \"{alarm.Label}\": {ErrorField} \"{errorName}\" is not a Bool member of \"{device.Format}\", and \"{device.Format}\" has no \"error\" section in Devices.json to name ErrorID errors.");
-                continue;
+                _result.Errors.Add($"Alarm \"{alarm.Label}\": {ErrorField} \"{errorName}\" is not a Bool member of \"{device.Format}\", and \"{device.Format}\" has no \"error\" section in Devices.json to name ErrorID errors.");
+                return;
             }
             if (!error.IsComplete)
             {
-                typeErrors.Add($"Device type \"{device.Format}\" (used by {DeviceField} \"{device.Label}\") has no complete \"error\" section (errorSignal, errorIdSignal) in Devices.json.");
-                continue;
+                TypeErrors.Add($"Device type \"{device.Format}\" (used by {DeviceField} \"{device.Label}\") has no complete \"error\" section (errorSignal, errorIdSignal) in Devices.json.");
+                return;
             }
             var codeProblems = CodeProblems(device.Format, error);
             if (codeProblems.Count > 0)
             {
-                typeErrors.AddRange(codeProblems);
-                continue;
+                TypeErrors.AddRange(codeProblems);
+                return;
             }
 
-            var errorAddress = ResolveSignal(device, deviceType, deviceTypes, error.ErrorSignal, "errorSignal", typeErrors, unaddressed);
-            var errorIdAddress = ResolveSignal(device, deviceType, deviceTypes, error.ErrorIdSignal, "errorIdSignal", typeErrors, unaddressed);
-            if (errorAddress is null || errorIdAddress is null || errorName.Length == 0 || !compareOk) continue;
+            var errorAddress = ResolveSignal(device, deviceType, _deviceTypes, error.ErrorSignal, "errorSignal", TypeErrors, Unaddressed);
+            var errorIdAddress = ResolveSignal(device, deviceType, _deviceTypes, error.ErrorIdSignal, "errorIdSignal", TypeErrors, Unaddressed);
+            if (errorAddress is null || errorIdAddress is null || errorName.Length == 0 || !compareOk) return;
 
             var code = error.Codes.FirstOrDefault(item => string.Equals(item.Id.Trim(), errorName, StringComparison.OrdinalIgnoreCase));
             if (code is null)
             {
-                result.Errors.Add($"Alarm \"{alarm.Label}\": {ErrorField} \"{errorName}\" is neither an error of \"{device.Format}\" in Devices.json ({string.Join(", ", error.Codes.Select(item => item.Id))}) nor a Bool member of it.");
-                continue;
+                _result.Errors.Add($"Alarm \"{alarm.Label}\": {ErrorField} \"{errorName}\" is neither an error of \"{device.Format}\" in Devices.json ({string.Join(", ", error.Codes.Select(item => item.Id))}) nor a Bool member of it.");
+                return;
             }
 
             var active = ActiveAddress(alarm);
             if (string.Equals(active, errorAddress, StringComparison.OrdinalIgnoreCase)
                 || string.Equals(active, errorIdAddress, StringComparison.OrdinalIgnoreCase))
             {
-                result.Errors.Add($"Alarm \"{alarm.Label}\": {ActiveField} \"{active}\" is the device's own error signal; Error.mnm drives {ActiveField}, so give it the Alarm's own address or leave it empty.");
-                continue;
+                _result.Errors.Add($"Alarm \"{alarm.Label}\": {ActiveField} \"{active}\" is the device's own error signal; Error.mnm drives {ActiveField}, so give it the Alarm's own address or leave it empty.");
+                return;
             }
 
-            result.Alarms.Add(new AlarmBinding(
+            _result.Alarms.Add(new AlarmBinding(
                 alarm.Label,
                 device.Label,
                 device.Format,
@@ -248,21 +308,6 @@ public static class ErrorAlarmBuilder
                 active,
                 new Dictionary<string, string>(alarm.SignalAddresses, StringComparer.OrdinalIgnoreCase)));
         }
-
-        if (library is null && needsLibrary)
-        {
-            result.Errors.Add(loadError ?? "Device library is not loaded; it is needed to resolve the Alarm devices in Error.mnm.");
-            return result;
-        }
-
-        result.Errors.AddRange(typeErrors.Distinct());
-        if (unaddressed.Count > 0)
-        {
-            result.Warnings.Add($"Error.mnm: {Listed(unaddressed.Distinct().ToList())} have no address; the variable name is used instead.");
-        }
-
-        if (library is not null) AddUncoveredDeviceWarning(result, variables, library);
-        return result;
     }
 
     /// <summary>What a bit alarm watches.</summary>
