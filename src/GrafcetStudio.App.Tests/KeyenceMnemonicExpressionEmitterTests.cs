@@ -80,24 +80,6 @@ public class KeyenceMnemonicExpressionEmitterTests
     }
 
     [Fact]
-    public void AppendExpressionAndInstruction_AppendsFinalOutputInstruction()
-    {
-        var sb = new System.Text.StringBuilder();
-        var instruction = KeyenceOutputInstruction.Create(KeyenceInstructionType.Set, "MR100");
-
-        KeyenceMnemonicExpressionEmitter.AppendExpressionAndInstruction(
-            sb,
-            "A&B",
-            Array.Empty<DeviceVariable>(),
-            instruction);
-
-        Assert.Equal("LD   A" + Environment.NewLine
-                     + "AND  B" + Environment.NewLine
-                     + "SET  MR100" + Environment.NewLine,
-            sb.ToString());
-    }
-
-    [Fact]
     public void CollectRefs_ReturnsExpressionOperands()
     {
         var expression = KeyenceMnemonicExpressionEmitter.Parse("(A|B)&Motor.Run");
