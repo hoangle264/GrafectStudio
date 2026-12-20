@@ -291,20 +291,7 @@ public static class GeneratorContextBuilder
         if ((string.IsNullOrWhiteSpace(step.ExecAddress) && step.StepValue <= 0) || step.Actions.Count == 0) return step;
 
         var enrichedActions = step.Actions.Select(action => EnrichStepAction(action, step.ExecAddress ?? string.Empty, variables, library)).ToList();
-        return new Step
-        {
-            Id = step.Id,
-            Number = step.Number,
-            StepValue = step.StepValue,
-            Label = step.Label,
-            Kind = step.Kind,
-            MacroFlowId = step.MacroFlowId,
-            IsInitial = step.IsInitial,
-            ExecAddress = step.ExecAddress,
-            DoneAddress = step.DoneAddress,
-            Skip = step.Skip,
-            Actions = enrichedActions
-        };
+        return new Step(step) { Actions = enrichedActions };
     }
 
     private static StepAction EnrichStepAction(

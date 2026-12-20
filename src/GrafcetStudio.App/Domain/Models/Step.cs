@@ -6,6 +6,31 @@ namespace GrafcetStudio.Domain.Models;
 /// <summary>Represents a Grafcet step with metadata and assigned actions.</summary>
 public class Step
 {
+    /// <summary>Used by JSON deserialization (the parameterless constructor wins over the copy constructor).</summary>
+    public Step()
+    {
+    }
+
+    /// <summary>
+    /// A copy of <paramref name="other"/> to change a few fields with an object initializer
+    /// (<c>new Step(step) { ExecAddress = ... }</c>). The action list is shared, not copied.
+    /// A new field must be copied here too.
+    /// </summary>
+    public Step(Step other)
+    {
+        Id = other.Id;
+        Number = other.Number;
+        Label = other.Label;
+        Kind = other.Kind;
+        MacroFlowId = other.MacroFlowId;
+        IsInitial = other.IsInitial;
+        ExecAddress = other.ExecAddress;
+        DoneAddress = other.DoneAddress;
+        StepValue = other.StepValue;
+        Skip = other.Skip;
+        Actions = other.Actions;
+    }
+
     [JsonPropertyName("id")]
     public string Id { get; init; } = string.Empty;
 
