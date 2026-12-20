@@ -106,12 +106,10 @@ function mcpDiagram(meta: GrafcetStudioProject.DiagramMeta): unknown {
   };
 }
 
-/** Reads the linked workbook's Flows / Relations / Cases sheets through the host, as the Flow Relations view does. */
-function mcpFlowRelations(args: Record<string, unknown>): Promise<unknown> {
+/** One READ_FLOW_RELATIONS or CHECK_FLOW_RELATIONS round trip, answered through mcpOnFlowRelations. */
+function mcpFlowRelationsCall(type: string, payload: Record<string, unknown>): Promise<GrafcetStudioFlowRelations.Message> {
   const host = wsHost();
-  const link = typeof wbLink === 'function' ? wbLink() : null;
   if (!host) return Promise.reject(new Error('Flow Relations are read by the desktop app; the editor is not running inside it.'));
-  if (!link || !link.path) return Promise.reject(new Error('The project is not linked to an Excel workbook, so it has no Flow Relations.'));
   const requestId = 'mcp-fr-' + Date.now() + '-' + Math.random().toString(36).slice(2, 7);
   return new Promise(function(resolve, reject) {
     const timer = window.setTimeout(function() {
@@ -120,23 +118,32 @@ function mcpFlowRelations(args: Record<string, unknown>): Promise<unknown> {
     }, MCP_FLOW_RELATIONS_WAIT_MS);
     MCP_TOOL_STATE.flowRelations[requestId] = function(message) {
       window.clearTimeout(timer);
-      try {
-        if (!message.ok || !message.model) {
-          const firstError = (message.issues || []).find(function(i) { return i.severity === 'error'; });
-          const reason = message.error || (firstError ? firstError.message : '');
-          reject(new Error(message.hasSheets === false && !reason
-            ? 'The linked workbook has no Flows / Relations sheets.'
-            : 'The Flow Relations of the linked workbook could not be read' + (reason ? ': ' + reason : '.')));
-          return;
-        }
-        const issues = (message.issues || []).concat(GrafcetStudioFlowRelations.api.stepFindings(message.model, frCollectSteps(message.model)));
-        resolve(GrafcetStudioMcpRead.api.flowRelations(message.model, issues, args));
-      } catch (error) {
-        reject(error);
-      }
+      resolve(message);
     };
-    host.postMessage({ type: 'READ_FLOW_RELATIONS', payload: { requestId, path: link.path } });
+    host.postMessage({ type, payload: Object.assign({ requestId }, payload) });
   });
+}
+
+/** The checks' issues plus the step findings, as the Flow Relations view shows them. */
+function mcpFlowRelationsIssues(message: GrafcetStudioFlowRelations.Message): GrafcetStudioFlowRelations.Issue[] {
+  const issues = message.issues || [];
+  return message.model ? issues.concat(GrafcetStudioFlowRelations.api.stepFindings(message.model, frCollectSteps(message.model))) : issues;
+}
+
+/** Reads the linked workbook's Flows / Relations / Cases sheets through the host, as the Flow Relations view does. */
+async function mcpFlowRelations(args: Record<string, unknown>): Promise<unknown> {
+  const link = typeof wbLink === 'function' ? wbLink() : null;
+  if (!wsHost()) throw new Error('Flow Relations are read by the desktop app; the editor is not running inside it.');
+  if (!link || !link.path) throw new Error('The project is not linked to an Excel workbook, so it has no Flow Relations.');
+  const message = await mcpFlowRelationsCall('READ_FLOW_RELATIONS', { path: link.path });
+  if (!message.ok || !message.model) {
+    const firstError = (message.issues || []).find(function(i) { return i.severity === 'error'; });
+    const reason = message.error || (firstError ? firstError.message : '');
+    throw new Error(message.hasSheets === false && !reason
+      ? 'The linked workbook has no Flows / Relations sheets.'
+      : 'The Flow Relations of the linked workbook could not be read' + (reason ? ': ' + reason : '.'));
+  }
+  return GrafcetStudioMcpRead.api.flowRelations(message.model, mcpFlowRelationsIssues(message), args);
 }
 
 /** Called by receiveFlowRelations first; true when the answer was for an MCP call. */
