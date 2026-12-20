@@ -97,26 +97,6 @@ public class KeyenceMnemonicExpressionEmitterTests
             sb.ToString());
     }
 
-    [Theory]
-    [InlineData("A|B", KeyenceInstructionType.Rst, "RST  MR200")]
-    [InlineData("(A|B)&C", KeyenceInstructionType.Out, "OUT  MR200")]
-    [InlineData("A&(B|C)", KeyenceInstructionType.Fb, "FB   MR200")]
-    public void EmitExpressionAndInstruction_SupportsOutputInstructionTypes(
-        string expression,
-        KeyenceInstructionType instructionType,
-        string expectedInstructionLine)
-    {
-        var instruction = KeyenceOutputInstruction.Create(instructionType, "MR200");
-
-        var text = KeyenceMnemonicExpressionEmitter.EmitExpressionAndInstruction(
-            expression,
-            Array.Empty<DeviceVariable>(),
-            instruction);
-
-        Assert.Contains(expectedInstructionLine, text);
-        Assert.StartsWith("LD   ", text);
-    }
-
     [Fact]
     public void CollectRefs_ReturnsExpressionOperands()
     {

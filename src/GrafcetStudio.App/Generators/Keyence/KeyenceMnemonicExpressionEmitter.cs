@@ -136,18 +136,6 @@ public static class KeyenceMnemonicExpressionEmitter
         }
     }
 
-    public static string EmitExpressionAndInstruction(
-        string expression,
-        IReadOnlyList<DeviceVariable> variables,
-        KeyenceInstruction instruction,
-        bool padInstructionTarget = false,
-        KeyenceExpressionEmitOptions? options = null)
-    {
-        var sb = new StringBuilder();
-        AppendExpressionAndInstruction(sb, expression, variables, instruction, padInstructionTarget, options);
-        return sb.ToString();
-    }
-
     public static void AppendExpressionAndInstruction(
         StringBuilder sb,
         string expression,
