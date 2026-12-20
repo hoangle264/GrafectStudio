@@ -39,6 +39,7 @@ var kvladder = (() => {
     countsText: () => countsText,
     decodeMnemonic: () => decodeMnemonic,
     deviceOf: () => deviceOf,
+    devicesUsed: () => devicesUsed,
     diffDeviceComments: () => diffDeviceComments,
     diffPrograms: () => diffPrograms,
     diffRungs: () => diffRungs,
@@ -79,6 +80,7 @@ var kvladder = (() => {
     rungWidth: () => rungWidth,
     series: () => series,
     shapes: () => shapes,
+    sideHighlights: () => sideHighlights,
     similarity: () => similarity,
     tokenize: () => tokenize
   });
@@ -1342,6 +1344,8 @@ table.kvl-diff{border-collapse:collapse}
 table.kvl-diff td{vertical-align:top;padding:2px 8px 2px 0;border-bottom:1px solid var(--kvl-line,#eee)}
 .kvl-tag{font:11px Consolas,monospace;color:var(--kvl-muted,#777)}
 .kvl-equal svg{opacity:.5}
+.kvl-rungrow.kvl-hl-added,.kvl-rungrow.kvl-hl-removed,.kvl-rungrow.kvl-hl-changed{border-left:3px solid var(--kvl-hl);padding-left:6px}
+.kvl-hl-added{--kvl-hl:#3fa34d}.kvl-hl-removed{--kvl-hl:#d9534f}.kvl-hl-changed{--kvl-hl:#d4a017}
 .kvl-trailing{color:var(--kvl-comment,#2a7a3b);font:12px "Segoe UI",sans-serif;margin:8px 0 0 12px;white-space:pre-wrap}
 .kvl-diag{color:var(--kvl-warning,#a15c00);font:12px Consolas,monospace;margin:2px 0}
 @media (prefers-color-scheme: dark){
@@ -1349,6 +1353,21 @@ table.kvl-diff td{vertical-align:top;padding:2px 8px 2px 0;border-bottom:1px sol
         --kvl-added:#2e4b2e;--kvl-removed:#5a2a2a;--kvl-changed:#5a4a20}
 }
 `;
+  function sideHighlights(changes, side) {
+    const out = /* @__PURE__ */ new Map();
+    for (const c of changes) {
+      if (c.kind === "removed" && side === "a") out.set(c.a.index, { change: "removed", tag: "rung bị xoá ở bản kia" });
+      else if (c.kind === "added" && side === "b") out.set(c.b.index, { change: "added", tag: "rung mới" });
+      else if (c.kind === "modified") {
+        const rung = side === "a" ? c.a : c.b;
+        const tag = `sửa · giống ${Math.round(c.similarity * 100)}%${c.commentChanged ? " · comment đổi" : ""}`;
+        out.set(rung.index, { change: "changed", marks: side === "a" ? c.marksA : c.marksB, tag });
+      } else if (c.kind === "equal" && c.commentChanged) {
+        out.set((side === "a" ? c.a : c.b).index, { change: "changed", tag: "comment đổi" });
+      }
+    }
+    return out;
+  }
   function page(title, body) {
     return `<!DOCTYPE html>
 <html lang="vi"><head><meta charset="utf-8"><title>${esc(title)}</title>
@@ -1376,16 +1395,21 @@ ${body}
     const prefix = options.idPrefix ?? "m0";
     const width = rungWidth([module]);
     const rows = module.rungs.map((r) => {
+      const hl = options.highlights?.get(r.index);
       const svg = renderRungSvg(r, {
         width,
         deviceComments: module.deviceComments,
         title: rungTitle(r),
         embedStyle: false,
-        tooltip: options.tooltip
+        tooltip: options.tooltip,
+        ...hl?.change === "added" || hl?.change === "removed" ? { whole: hl.change } : {},
+        ...hl?.marks ? { marks: hl.marks } : {}
       });
       const diags = r.diagnostics.filter((d) => d.severity !== "info").map((d) => `<div class="kvl-diag">L${d.line} ${esc(d.severity)}: ${esc(d.message)}</div>`).join("");
       const search = esc(rungSearchText(r, module.deviceComments));
-      return `<div class="kvl-rungrow" id="${prefix}-r${r.index}" data-line="${r.firstLine}" data-search="${search}">${svg}${diags}</div>`;
+      const cls = hl ? ` kvl-hl-${hl.change}` : "";
+      const tag = hl ? `<div class="kvl-tag">${esc(hl.tag)}</div>` : "";
+      return `<div class="kvl-rungrow${cls}" id="${prefix}-r${r.index}" data-line="${r.firstLine}" data-search="${search}">${svg}${tag}${diags}</div>`;
     });
     return `${rows.join("\n")}
 ${trailing(module)}`;
@@ -1451,10 +1475,24 @@ ${diffSection(a, b, changes, options)}`);
   function readMnemonic(bytes) {
     return parseProgram(decodeMnemonic(bytes).text);
   }
+  function devicesUsed(m) {
+    const used = /* @__PURE__ */ new Set();
+    for (const r of m.rungs) {
+      for (const i of r.instructions) {
+        for (const op of i.operands) used.add(op);
+        const device = deviceOf(i);
+        if (device) used.add(device);
+      }
+    }
+    return used;
+  }
   function diffDeviceComments(a, b) {
+    const usedA = devicesUsed(a);
+    const usedB = devicesUsed(b);
     const devices = /* @__PURE__ */ new Set([...Object.keys(a.deviceComments), ...Object.keys(b.deviceComments)]);
     const out = [];
     for (const device of [...devices].sort()) {
+      if (!usedA.has(device) || !usedB.has(device)) continue;
       const old = a.deviceComments[device];
       const now = b.deviceComments[device];
       if (old !== now) out.push({ device, old, new: now });
