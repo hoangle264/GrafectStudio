@@ -147,9 +147,6 @@ public class TemplateManager
         return true;
     }
 
-    public IList<string> RenderLines(string name, object context)
-        => Render(name, context).Split(new[] { "\r\n", "\n" }, StringSplitOptions.None).ToList();
-
     public TemplateHealth ValidateHealth(string? unitId)
         => CheckHealth();
 
@@ -219,16 +216,6 @@ public class TemplateManager
         if (!string.IsNullOrWhiteSpace(entry.CacheKey)) return entry.CacheKey!;
         if (!string.IsNullOrWhiteSpace(entry.Id)) return entry.Id;
         return entry.Name;
-    }
-
-    public void ApplyCustomTemplatesToCache()
-    {
-    }
-
-    public void InjectBundledTemplates(IDictionary<string, string> templateBundle, IDictionary<string, string> partialBundle)
-    {
-        foreach (var partial in partialBundle) RegisterPartial(partial.Key, partial.Value);
-        foreach (var template in templateBundle) LoadTemplate(template.Key, template.Value);
     }
 
     public TemplateHealth CheckHealth()
