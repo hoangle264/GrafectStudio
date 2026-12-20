@@ -580,7 +580,6 @@ namespace GrafcetStudioCodegenPayload {
 
 
     const assets = context.getAssets();
-    const unitId = unit && unit.id ? unit.id : '';
     const units = unit
       ? [{
           id: unit.id || '',

@@ -43,7 +43,6 @@ var GrafcetStudioFlowReview;
         const parallelIds = new Set((input.parallels || []).map(function (p) { return p.id; }));
         const stepIds = new Set(steps.map(function (s) { return s.id; }));
         const transitionIds = new Set(transitions.map(function (t) { return t.id; }));
-        const stepById = new Map(steps.map(function (s) { return [s.id, s]; }));
         if (!steps.length) {
             findings.push({ severity: 'info', code: 'empty', message: 'The diagram has no steps.' });
             return findings;
