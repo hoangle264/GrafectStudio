@@ -48,11 +48,6 @@ public class WebViewBridgeService : IWebViewBridgeService
         await ExecuteAsync($"receiveError({payload});");
     }
 
-    public async Task UpdateDiagramStateAsync(string actionsJson)
-    {
-        await ExecuteAsync($"updateDiagramState({JsonSerializer.Serialize(actionsJson)});");
-    }
-
     public async Task SendCodegenPathAsync(string target, string path)
     {
         var payload = JsonSerializer.Serialize(new { target, path });
