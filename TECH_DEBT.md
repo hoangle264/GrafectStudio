@@ -5,25 +5,6 @@ Mỗi mục ghi rõ **vấn đề**, **rủi ro**, **phương án đề xuất**
 
 ---
 
-## [TD-002] `GenerateFallbackJson` không đọc Actions/Transitions thực từ Grafcet
-
-| Trường | Nội dung |
-|---|---|
-| **Ngày ghi nhận** | 2026-08-04 |
-| **Mức độ** | 🟡 Thấp — chỉ ảnh hưởng khi AI fail; cơ chế Fallback vẫn sinh code chạy được |
-| **Module liên quan** | [`AbbRapidGenerator.cs:L101-L188`](file:///c:/Users/NITRO%205/source/vscode/GrafectStudio/src/GrafcetStudio.App/Generators/Robot/AbbRapidGenerator.cs#L101-L188) |
-
-### Vấn đề
-
-Khi AI fail hoặc không được cấu hình, `GenerateFallbackJson` rơi vào kịch bản **hardcode Pick & Place 4 bước** (`stepIdx == 1..4`) thay vì đọc `Actions` và `Transitions` thực từ sơ đồ Grafcet. Đồng thời tự thêm 4 biến vị trí mẫu (`pHome`, `pWait`, `pPickup`, `pPlace`) bất kể người dùng có khai báo chúng hay không.
-
-### Điều kiện để ưu tiên xử lý
-
-- Sau khi fix xong Lỗi #2 (DI) và Lỗi #3/#4 (Prompt) để AI hoạt động đúng
-- Khi muốn Fallback cũng phản ánh đúng flow Grafcet thay vì kịch bản mẫu
-
----
-
 ## [TD-004] Migrate project cũ khi mở (`migrateFlowAddressConfigs` / `migrateFlowControlState`)
 
 | Trường | Nội dung |
