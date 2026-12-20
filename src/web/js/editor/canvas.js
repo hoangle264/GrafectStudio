@@ -66,22 +66,10 @@ function buildConnEl(c) {
   const isP2Bottom = (c.toPort || 'top').startsWith('bottom');
 
   let d;
-  if (!isP1Top && !isP2Bottom) {
-    // bottom to top
-    if (fp.y <= tp.y + 4) {
-      if (Math.abs(dx) < 2) d = `M${fp.x},${fp.y} L${tp.x},${tp.y}`;
-      else {
-        const my = (fp.y + tp.y) / 2;
-        d = `M${fp.x},${fp.y} L${fp.x},${my} L${tp.x},${my} L${tp.x},${tp.y}`;
-      }
-    } else {
-      const LOOP_OFFSET = 70;
-      const ox = fp.x >= tp.x ? Math.max(fp.x, tp.x) + LOOP_OFFSET : Math.min(fp.x, tp.x) - LOOP_OFFSET;
-      d = `M${fp.x},${fp.y} L${ox},${fp.y} L${ox},${tp.y} L${tp.x},${tp.y}`;
-    }
-  } else if (isP1Top && isP2Bottom) {
-    // top to bottom
-    if (fp.y >= tp.y - 4) {
+  if (isP1Top === isP2Bottom) {
+    // bottom to top, or top to bottom: straight or stepped when the target lies ahead, a loop around the side when behind
+    const ahead = isP1Top ? fp.y >= tp.y - 4 : fp.y <= tp.y + 4;
+    if (ahead) {
       if (Math.abs(dx) < 2) d = `M${fp.x},${fp.y} L${tp.x},${tp.y}`;
       else {
         const my = (fp.y + tp.y) / 2;
