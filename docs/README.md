@@ -21,7 +21,7 @@ WPF Window (WebView2)
       └─ SimaticML (XML Siemens) + TiaBridge.V19 (.NET 4.8)
 ```
 - Hai bên giao tiếp bằng `chrome.webview.postMessage` (web → C#) và `ExecuteScriptAsync` (C# → web).
-- Chi tiết xem [ARCHITECTURE.md](ARCHITECTURE.md).
+- Chi tiết xem [ARCHITECTURE.md](../ARCHITECTURE.md).
 
 ## Cấu trúc thư mục
 ```text
@@ -57,10 +57,9 @@ App không cần API key. AI ngoài (Claude Desktop, Claude Code, Cursor...) s�
 ## Tài liệu
 | Tài liệu | Nội dung |
 |---|---|
-| [ARCHITECTURE.md](ARCHITECTURE.md) | Kiến trúc, bridge, AI |
+| [ARCHITECTURE.md](../ARCHITECTURE.md) | Kiến trúc, bridge, AI |
 | [DESIGN_MCP.md](DESIGN_MCP.md) | Kế hoạch AI qua MCP (thay Gemini) |
 | [MCP_SETUP.md](MCP_SETUP.md) | Bật MCP và cấu hình Claude Desktop / Claude Code |
-| [TECH_DEBT.md](TECH_DEBT.md) | Nợ kỹ thuật |
-| [plan.md](plan.md) | Kế hoạch chuyển JS sang TypeScript |
-| [docs/README.md](docs/README.md) | Thư viện tài liệu kỹ thuật |
+| [TECH_DEBT.md](../TECH_DEBT.md) | Nợ kỹ thuật |
+| [plan.md](../plan.md) | Kế hoạch chuyển JS sang TypeScript |
 | [instruction.md](../instruction.md) | Hướng dẫn phát triển phần web |
