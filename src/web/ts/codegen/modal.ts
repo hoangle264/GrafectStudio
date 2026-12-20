@@ -585,7 +585,6 @@ function cgCopyText(text: string): void {
 }
 
 function cgOnTargetChanged(): void {
-  const target = (document.getElementById('cg-target') as HTMLSelectElement | null)?.value || 'Keyence';
   cgUpdatePreview();
   cgUpdateSiemensLadPanel();
 }

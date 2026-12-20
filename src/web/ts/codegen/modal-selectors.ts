@@ -115,10 +115,6 @@ function cgSelectAll(val: boolean): void {
 
 //  Live preview
 function cgUpdatePreview(): void {
-  const target = (document.getElementById('cg-target') as HTMLSelectElement | null)?.value || 'Keyence';
-  const unitId = cgGetDefaultUnitId();
-  const selectedDiagramIds = cgGetSelectedDiagramIds();
-
   // All codegen targets use a single selected Unit Config payload.
   const baseMRWrap  = document.getElementById('cg-base-mr-wrap');
   const unitWrap    = document.getElementById('cg-unit-wrap');

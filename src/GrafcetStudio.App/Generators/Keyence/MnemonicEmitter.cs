@@ -9,31 +9,6 @@ namespace GrafcetStudio.App.Generators.Keyence;
 
 public static class MnemonicEmitter
 {
-    public static string EmitRung(string condition, string instruction, string target, IList<DeviceVariable> vars)
-        => JoinMnemonicLines(EmitRungLines(condition, instruction, target, vars));
-
-    public static IList<string> EmitRungLines(string condition, string instruction, string target, IList<DeviceVariable> vars)
-    {
-        if (string.IsNullOrWhiteSpace(instruction) || string.IsNullOrWhiteSpace(target)) return new List<string>();
-
-        var keyenceInstruction = ToInstruction(instruction, target, vars);
-        if (keyenceInstruction is null) return new List<string>();
-
-        if (string.IsNullOrWhiteSpace(condition))
-        {
-            return SplitMnemonicLines(KeyenceMnemonicInstructionEmitter.Format(keyenceInstruction));
-        }
-
-        return SplitMnemonicLines(KeyenceMnemonicExpressionEmitter.EmitExpressionAndInstruction(condition, vars.ToList(), keyenceInstruction));
-    }
-
-    public static IList<string> EmitConditionLines(string condition, IList<DeviceVariable> vars)
-    {
-        if (string.IsNullOrWhiteSpace(condition)) return new List<string>();
-
-        return KeyenceMnemonicExpressionEmitter.EmitCondition(condition, vars.ToList()).ToList();
-    }
-
     public static KeyenceInstruction? ToInstruction(string instruction, string target, IList<DeviceVariable> vars)
     {
         if (string.IsNullOrWhiteSpace(instruction)) return null;
@@ -215,12 +190,6 @@ public static class MnemonicEmitter
         mnemonicLines = lines;
         return true;
     }
-
-    public static string JoinMnemonicLines(IEnumerable<string> lines)
-        => string.Join(Environment.NewLine, lines.Where(line => !string.IsNullOrWhiteSpace(line)));
-
-    public static string JoinMnemonicBlocks(IEnumerable<string> blocks)
-        => string.Join(Environment.NewLine, blocks.Where(block => !string.IsNullOrWhiteSpace(block)));
 
     public static IList<string> SplitMnemonicLines(string text)
         => string.IsNullOrWhiteSpace(text)

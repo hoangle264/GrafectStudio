@@ -599,10 +599,6 @@ function frRowsIssue(rows: number[]): FrIssue | null {
   return hits.find(i => i.severity === 'error') || hits[0] || null;
 }
 
-function frRowsIssueMark(issue: FrIssue | null): string {
-  return issue ? `<span class="fr-cond-mark" title="${frAttr(issue.message)}">${issue.severity === 'error' ? '⛔' : '⚠'}</span>` : '';
-}
-
 // ---- One flow: node view (docs/DESIGN_FLOW_RELATIONS_V2.md, section 4) ------------------------------------
 // Left to right: what the flow needs (a band per Var, one low node per condition, an OR gate per OR group),
 // the flow block (Var pins in, used signals out), the flows that need it. LOGIC / IN WORDS pinned at the bottom,

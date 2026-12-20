@@ -482,7 +482,6 @@ function dpLiveUpdate(): void {
   const unitName = unitSel.selectedIndex>0 ? unitSel.options[unitSel.selectedIndex].text : ((document.getElementById('dp-desc') as HTMLInputElement).value||'Unit');
   const type = dpGetCurrentType();
   const name = (document.getElementById('dp-name') as HTMLInputElement).value||'GRAFCET';
-  const desc = (document.getElementById('dp-desc') as HTMLInputElement).value;
   const address = dpReadAddressConfig();
   const fake: TdCodePreviewSource = {machine, unit:unitName, mode, controlState: dpGetCurrentControlState(), diagramType:type, name, ...address};
   dpUpdateCodePreview(fake);

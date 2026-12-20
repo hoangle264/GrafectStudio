@@ -18,14 +18,11 @@ Sinh scaffold C# 12/.NET 10/WPF theo Prism 9 + DryIoc, kiến trúc tổng quát
 - Method signature đầy đủ; thêm generic constraint nếu cần.
 
 ## Ràng buộc bắt buộc
-1. Khác biệt PLC chỉ nằm ở `PlcProfile.InstructionMap`/`TimerInstruction`.
-2. Hành vi thiết bị nằm ở `DeviceTypeConfig.Commands`.
-3. `RuntimeResolver.FindCommand()` tra cứu theo **driveSignal name**.
-4. `OutputBindingPlanner` chỉ gom LD/OR logic, không biết `PlcProfile`.
-5. `IlGenerator` và `StGenerator` nhận `IProjectRepository`, `ISequenceResolver` qua constructor.
-6. `TemplateManager` nhận `IHandlebars` qua constructor.
-7. `DeviceLibraryLoader` là static class thuần, không state/DI.
-8. Builtin helpers đăng ký trong `TemplateManager.RegisterBuiltinHelpers()`: `pad`, `eq`, `padStart2`.
+1. Hành vi thiết bị nằm ở `DeviceTypeConfig.Commands`.
+2. `RuntimeResolver.FindCommand()` tra cứu theo **driveSignal name**.
+3. `TemplateManager` nhận `IHandlebars` qua constructor.
+4. `DeviceLibraryLoader` là static class thuần, không state/DI.
+5. Builtin helpers đăng ký trong `TemplateManager.RegisterBuiltinHelpers()`: `pad`, `eq`, `padStart2`.
 
 ## Domain/CodeGen/Test contract
 - Giữ đúng contract model/enum/interface/method signature theo đặc tả dự án hiện tại.

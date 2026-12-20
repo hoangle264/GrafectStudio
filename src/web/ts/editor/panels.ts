@@ -98,11 +98,6 @@ function setPanelOpen(which: 'sidebar' | 'rpanel', open: boolean, persist = true
 function toggleSidebar(): void { setPanelOpen('sidebar', !panelView.sidebar); }
 function toggleRPanel(): void { setPanelOpen('rpanel', !panelView.rpanel); }
 
-function toggleSubPanel(id: string): void {
-  panelState[id] = !panelState[id];
-  savePanelState(); applyPanelState();
-}
-
 // Called on selection change: reveal Properties when something gets selected
 function revealPropsForSelection(hasSelection: boolean): void {
   if (!hasSelection || panelView.rpanel) return;

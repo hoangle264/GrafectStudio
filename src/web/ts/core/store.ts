@@ -523,10 +523,6 @@ function syncStructDataFromProjectData(): boolean {
   return GrafcetStudioStoreHelpers.syncStructData(getStoreContext());
 }
 
-function syncStructData(): boolean {
-  return syncStructDataFromProjectData();
-}
-
 
 function ensureProjectVariables(): StoreProjectVariables {
   return GrafcetStudioStoreHelpers.ensureProjectVariables(getStoreContext());
