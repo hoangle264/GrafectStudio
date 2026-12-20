@@ -58,7 +58,7 @@ Thiết kế gencode orchestrator thật (từ `OrchestratorConfig.Elements`), t
 |---|---|
 | **Ngày ghi nhận** | 2026-12-01 |
 | **Mức độ** | 🟠 Trung bình — flow orchestrator âm thầm mất vai trò orchestrator sau một lần lưu thuộc tính, không có cảnh báo |
-| **Module liên quan** | [`tree-diagrams-ui.ts:425`](src/web/ts/editor/tree-diagrams-ui.ts#L425) — `dpIsOrchestrator`, [`tree-diagrams-ui.ts:527`](src/web/ts/editor/tree-diagrams-ui.ts#L527) — `saveDiagPropsPanel`, [`index.html`](src/web/index.html) — panel thuộc tính flow (`dp-panel`) |
+| **Module liên quan** | [`tree-diagrams-ui.ts:439`](src/web/ts/editor/tree-diagrams-ui.ts#L439) — `dpIsOrchestrator`, [`tree-diagrams-ui.ts:524`](src/web/ts/editor/tree-diagrams-ui.ts#L524) — `saveDiagPropsPanel`, [`index.html`](src/web/index.html) — panel thuộc tính flow (`dp-panel`) |
 
 ### Vấn đề
 
@@ -91,7 +91,7 @@ Thêm một test: lưu thuộc tính một flow orchestrator thì `category` và
 |---|---|
 | **Ngày ghi nhận** | 2026-12-04 |
 | **Mức độ** | 🟢 Thấp — chạy đúng, chỉ là hai nơi lưu địa chỉ Unit Station cùng tồn tại |
-| **Module liên quan** | [`payload.ts:377`](src/web/ts/codegen/payload.ts#L377), [`payload.ts:624`](src/web/ts/codegen/payload.ts#L624), [`CodegenPayload.cs:51`](src/GrafcetStudio.App/Domain/Models/CodegenPayload.cs#L51), [`ErrorGenerator.cs:74`](src/GrafcetStudio.App/Generators/ErrorGenerator.cs#L74), [`MapIOGenerator.cs:78`](src/GrafcetStudio.App/Generators/MapIOGenerator.cs#L78), [`MultiFileGenerator.cs:133`](src/GrafcetStudio.App/Generators/MultiFileGenerator.cs#L133), `vars.ts` / `vars-ui.ts` / `io-mapping.ts` (`gvtGetUnitAddr`), [`workbook-sync.ts`](src/web/ts/editor/workbook-sync.ts) |
+| **Module liên quan** | [`payload.ts:400`](src/web/ts/codegen/payload.ts#L400), [`payload.ts:608`](src/web/ts/codegen/payload.ts#L608), [`CodegenPayload.cs:48`](src/GrafcetStudio.App/Domain/Models/CodegenPayload.cs#L48), [`ErrorGenerator.cs:193`](src/GrafcetStudio.App/Generators/ErrorGenerator.cs#L193), [`MapIOGenerator.cs:78`](src/GrafcetStudio.App/Generators/MapIOGenerator.cs#L78), [`MultiFileGenerator.cs:151`](src/GrafcetStudio.App/Generators/MultiFileGenerator.cs#L151), `vars.ts` / `vars-ui.ts` / `io-mapping.ts` (`gvtGetUnitAddr`), [`workbook-sync.ts`](src/web/ts/editor/workbook-sync.ts) |
 
 ### Vấn đề
 
@@ -117,7 +117,7 @@ Hiện tại: Sync from Excel coi mỗi dòng `unitConfig` là biến `Unit Stat
 |---|---|
 | **Ngày ghi nhận** | 2026-12-11 |
 | **Mức độ** | 🟡 Trung bình — chỉ ảnh hưởng project chạy KV-8000/7000/5000; KV-X chạy đúng |
-| **Module liên quan** | [`ResolvedStep.cs:121`](src/GrafcetStudio.App/Domain/Models/ResolvedStep.cs#L121) (`DelayTime`), [`IecTime.cs:57`](src/GrafcetStudio.App/Domain/Resolution/IecTime.cs#L57) (`Format`), `templates/unitAuto.hbs` (dòng `MOV {{DelayTime}}`, gitignore), [`tree-devices-ui.ts:376`](src/web/ts/editor/tree-devices-ui.ts#L376) (danh sách PLC) |
+| **Module liên quan** | [`ResolvedStep.cs:121`](src/GrafcetStudio.App/Domain/Models/ResolvedStep.cs#L121) (`DelayTime`), [`IecTime.cs:57`](src/GrafcetStudio.App/Domain/Resolution/IecTime.cs#L57) (`Format`), `templates/unit.hbs` (phần Auto) (dòng `MOV {{DelayTime}}`, gitignore), [`tree-devices-ui.ts:376`](src/web/ts/editor/tree-devices-ui.ts#L376) (danh sách PLC) |
 
 ### Vấn đề
 
@@ -143,38 +143,4 @@ Danh sách PLC trong hộp cấu hình chưa có KV-X (có KV-8000 với DEVICE:
 
 ## Đã Xử Lý
 
-### ✅ [TD-001] Bảo mật API Key nhập từ UI
-
-| Trường | Nội dung |
-|---|---|
-| **Ngày ghi nhận** | 2026-08-04 |
-| **Ngày hoàn thành** | 2026-10-23 |
-| **Mức độ** | ~~🟠 Trung bình~~ → ✅ Đã xử lý |
-| **Module liên quan** | [`AiKeyStore.cs`](src/GrafcetStudio.App/Services/Ai/AiKeyStore.cs), [`DynamicAiCompletionService.cs`](src/GrafcetStudio.App/Services/Ai/DynamicAiCompletionService.cs), [`AiSettingsOrchestrator.cs`](src/GrafcetStudio.App/Services/AiSettingsOrchestrator.cs), `ai-chat-ui.ts` |
-
-**Đã sửa:**
-- Người dùng nhập/xóa Gemini API key và model ngay trong panel AI (nút ⚙), không cần set biến môi trường.
-- Key mã hóa bằng Windows DPAPI (`DataProtectionScope.CurrentUser`), lưu ở `%AppData%/GrafcetStudio/ai_key.bin`; model lưu riêng ở `ai_settings.json`. Không ghi key vào `config.json`.
-- WebView chỉ nhận trạng thái (đã cấu hình, nguồn, model), không bao giờ nhận lại key.
-- Thứ tự ưu tiên: key lưu từ UI → `GEMINI_API_KEY` → `GRAFCETSTUDIO_GEMINI_API_KEY`. `GRAFCETSTUDIO_AI_MODE=mock` ép dùng mock.
-- `DynamicAiCompletionService` chọn Gemini/mock theo từng request nên key mới có hiệu lực ngay, không cần khởi động lại.
-
-**Đã sửa thêm:**
-- Chọn model qua dropdown lấy từ Gemini API (`GeminiModelLister`, nút "Load models"); lần gọi này cũng kiểm tra key đúng/sai nên thay cho nút Test connection.
-
-- Mọi request tới Gemini (sinh nội dung, streaming, danh sách model) gửi key qua header `x-goog-api-key`, không còn nằm trong URL.
-
-### ✅ [TD-003] ABB RAPID Prompt — Rule 3 thiếu logic phân biệt `WaitDI`/`WaitDO` vs `WaitUntil`
-
-| Trường | Nội dung |
-|---|---|
-| **Ngày ghi nhận** | 2026-08-09 |
-| **Ngày hoàn thành** | 2026-08-09 |
-| **Mức độ** | ~~🔴 Cao~~ → ✅ Đã xử lý |
-| **Module liên quan** | [`RobotSnippetPromptBuilder.cs`](file:///c:/Users/NITRO%205/source/vscode/GrafectStudio/src/GrafcetStudio.App/Generators/Robot/RobotSnippetPromptBuilder.cs) — Rule 1, Rule 3, Rule 6, Rule 7 |
-
-**Đã sửa trong cùng phiên (2026-08-09):**
-- **Rule 1**: Thêm exemption list RAPID built-in identifiers (`v500`, `fine`, `z10`, `tool0`, `syncident`) — miễn trừ khỏi ràng buộc Variable Table.
-- **Rule 3**: Thay danh sách Wait examples bằng **bảng dispatch theo cột `Address`**: có DI/DO prefix → `WaitDI`/`WaitDO`; Address rỗng → `WaitUntil <var> = TRUE;`; số giây → `WaitTime`.
-- **Rule 6**: Thêm **scope clause** — chỉ xét các nhánh trong block IF/TEST đang đóng, không xét cross-block.
-- **Rule 7**: Thêm **counting rule** + ví dụ — chỉ mở `IF`/`TEST` mới tính +1 depth; `ELSIF`/`ELSE`/`CASE` cùng cấp không tính thêm.
+- **TD-001** (bảo mật Gemini API key, xong 2026-10-23) và **TD-003** (prompt ABB RAPID, xong 2026-08-09): cả hai tính năng đã bỏ ngày 2026-12-12 khi app chuyển sang MCP; chi tiết xem lịch sử git của file này.
