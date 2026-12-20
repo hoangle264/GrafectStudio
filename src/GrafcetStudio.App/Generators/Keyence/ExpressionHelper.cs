@@ -1,6 +1,4 @@
 using System;
-using System.Collections.Generic;
-using System.Linq;
 
 namespace GrafcetStudio.App.Generators.Keyence;
 
@@ -17,27 +15,6 @@ public static class ExpressionHelper
         }
 
         return IsSimpleOperand(value) ? $"!{value}" : $"!({value})";
-    }
-
-    public static string JoinAnd(IEnumerable<string?> terms)
-        => string.Join(" & ", terms
-            .Where(term => !string.IsNullOrWhiteSpace(term) && !string.Equals(term.Trim(), "1", StringComparison.OrdinalIgnoreCase))
-            .Select(term => term!.Trim())
-            .Distinct(StringComparer.OrdinalIgnoreCase));
-
-    public static string WrapCompoundExpression(string expression)
-    {
-        var value = expression.Trim();
-        if (value.StartsWith("(", StringComparison.Ordinal) && value.EndsWith(")", StringComparison.Ordinal)) return value;
-        return value.Contains(" & ", StringComparison.Ordinal) || value.Contains(" | ", StringComparison.Ordinal)
-            ? $"({value})"
-            : value;
-    }
-
-    public static void AddConditionTerm(IList<string> terms, string? value)
-    {
-        if (string.IsNullOrWhiteSpace(value) || string.Equals(value.Trim(), "1", StringComparison.OrdinalIgnoreCase)) return;
-        terms.Add(value.Trim());
     }
 
     public static bool IsFalseState(string value)
