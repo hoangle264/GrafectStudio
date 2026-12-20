@@ -68,7 +68,8 @@ public static class OutputBindingPlanner
 
                 AddDistinct(aggregate.SourceSteps, sourceStepRef);
 
-                var source = new OutputBindingSource
+                // The action fields (command, interlock, value, feedback) come from the binding.
+                var source = new OutputBindingSource(binding)
                 {
                     StepId = stepPlan.StepId,
                     StepNumber = stepPlan.StepNumber,
@@ -78,24 +79,7 @@ public static class OutputBindingPlanner
                     StepLabel = stepPlan.StepLabel,
                     SourceStep = sourceStepRef,
                     SourceExecuteBitRef = sourceExecuteBitRef,
-                    SourceDoneBitRef = stepPlan.DoneBitRef,
-                    ActionSymbol = binding.ActionSymbol,
-                    Qualifier = binding.Qualifier,
-                    DeviceLabel = binding.DeviceLabel,
-                    DeviceFormat = binding.DeviceFormat,
-                    CommandId = binding.CommandId,
-                    ActionLabel = binding.ActionLabel,
-                    DriveSignal = binding.DriveSignal,
-                    InterlockSignal = binding.InterlockSignal,
-                    InterlockAddress = binding.InterlockAddress,
-                    InterlockLabel = binding.InterlockLabel,
-                    InterlockRequiredState = binding.InterlockRequiredState,
-                    Value = binding.Value,
-                    ValueSignal = binding.ValueSignal,
-                    ValueAddress = binding.ValueAddress,
-                    DataType = binding.DataType,
-                    AssignEvent = binding.AssignEvent,
-                    FeedbackSignals = binding.FeedbackSignals.ToList()
+                    SourceDoneBitRef = stepPlan.DoneBitRef
                 };
 
                 if (!aggregate.Sources.Any(existing => IsSameSource(existing, source)))
