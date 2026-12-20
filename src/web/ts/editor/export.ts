@@ -103,164 +103,180 @@ function handleImport(e: Event): void {
   reader.onload = async ev => {
     try {
       const raw = JSON.parse(String((ev.target as FileReader).result)) as ImportRawDiagramV1 & ImportRawProjectPayload;
-
-      // v1: single diagram
       if (raw.state && raw.state.steps !== undefined) {
-        const id = 'diag-' + Date.now();
-        const name = 'Imported: ' + file.name.replace(/\.(grafcet|json)$/, '');
-        project.diagrams.push({
-          id, name, unitId: undefined,
-          mode: 'Auto', diagramType: 'Macro',
-          machine: project.machineName || '', unit: '', description: '',
-          addressMode: 'bool', boolAddressMode: 'linear',
-          baseMr: typeof findNextAvailableBaseMr === 'function' ? findNextAvailableBaseMr(undefined, id) : 'MR100'
-        });
-        if (!raw.state.parallels) raw.state.parallels = [];
-        if (!raw.state.vars) raw.state.vars = [];
-        if (raw.state.connections) raw.state.connections = raw.state.connections.map(c => ({
-          ...c, fromPort: (c as unknown as { fromPort?: string }).fromPort || 'bottom', toPort: (c as unknown as { toPort?: string }).toPort || 'top'
-        } as ExportConnection));
-        saveDiagramData(id, raw.state, raw.nextId || 1, Math.max(1, raw.nextStepNum || 1), 60, 40, 1);
-        saveProject(); renderTree(); openTab(id);
-        toast('Imported v1 diagram');
+        importV1Diagram(raw, file.name);
         return;
       }
-
-      // v2/v3: full project
       if (raw.project && raw.diagrams) {
-        const ver = raw.version || '2.0';
-        const choice = await choiceDialog<'replace' | 'merge' | null>({
-          title: 'Import project',
-          message: `Import project "${raw.project.name}" (v${ver}).\n\n` +
-            `Replace: clear the current project and load this one.\n` +
-            `Merge: add its units and diagrams to the current project.`,
-          choices: [
-            { label: 'Merge', value: 'merge', style: 'primary' },
-            { label: 'Replace', value: 'replace', style: 'danger' }
-          ],
-          cancelValue: null
-        });
-        if (!choice) return;
-        const mode = choice === 'replace';
-        const beforeImport = captureProjectSnapshot();
-
-        if (mode) {
-          historyReset();
-          // REPLACE: clear everything
-          project.diagrams.forEach(d => deleteDiagramData(d.id));
-          project = {
-            id: raw.project.id || ('proj-' + Date.now()),
-            name: raw.project.name || 'Imported',
-            machineName: raw.project.machineName || raw.project.name || 'Machine',
-            units: (raw.units || []).map(u => ({ ...u })) as GrafcetStudioProject.Unit[],
-            devices: (raw.devices || []).map(d => ({
-              ...d,
-              signals: (d.signals || []).map(s => ({ ...(s as object) }))
-            })) as GrafcetStudioProject.DeviceType[],
-            variables: raw.variables ? JSON.parse(JSON.stringify(raw.variables)) : { imported: [], user: [] },
-            ioMapping: JSON.parse(JSON.stringify(raw.ioMapping || { physicalIOs: [], entries: [] })),
-            excelVars: (raw.excelVars || []).map(v => ({ ...(v as object) })) as GrafcetStudioProject.ProjectVariable[],
-            unitConfig: JSON.parse(JSON.stringify(raw.unitConfig || {})),
-            plcConfig: JSON.parse(JSON.stringify(raw.plcConfig || {})),
-            plcName: raw.plcName || raw.plcConfig?.name || '',
-            loadedBaseline: raw.loadedBaseline ? JSON.parse(JSON.stringify(raw.loadedBaseline)) : undefined,
-            codegenExport: raw.codegenExport ? JSON.parse(JSON.stringify(raw.codegenExport)) : undefined,
-            diagrams: []
-          };
-          if (raw.devCategories) (project as unknown as { devCategories?: unknown[] }).devCategories = raw.devCategories.map(c => ({ ...c }));
-          openTabs = []; activeDiagramId = null;
-        } else {
-          // MERGE: add units from import (avoid duplicate IDs)
-          if (!project.units) project.units = [];
-          const projectWithCategories = project as unknown as { devCategories?: Array<{ id: string; [key: string]: unknown }> };
-          if (!projectWithCategories.devCategories) projectWithCategories.devCategories = [];
-          if (!project.devices) project.devices = [];
-          (raw.units || []).forEach(u => {
-            if (!project.units.find(x => x.id === u.id)) {
-              project.units.push({ ...u } as GrafcetStudioProject.Unit);
-            }
-          });
-          (raw.devCategories || []).forEach(cat => {
-            if (!projectWithCategories.devCategories!.find(x => x.id === cat.id)) {
-              projectWithCategories.devCategories!.push({ ...cat });
-            }
-          });
-          (raw.devices || []).forEach(dev => {
-            const exists = project.devices.find(x => x.id === dev.id || x.name === dev.name);
-            if (!exists) {
-              project.devices.push({
-                ...dev,
-                signals: (dev.signals || []).map(s => ({ ...(s as object) }))
-              } as GrafcetStudioProject.DeviceType);
-            }
-          });
-        }
-
-        if (!mode && raw.variables) {
-          if (typeof ensureProjectVariables === 'function') ensureProjectVariables();
-          (raw.variables.imported || []).forEach(v => typeof upsertProjectVariable === 'function' ? upsertProjectVariable('imported', v as GrafcetStudioProject.ProjectVariable) : project.variables.imported.push(v as GrafcetStudioProject.ProjectVariable));
-          (raw.variables.user || []).forEach(v => typeof upsertProjectVariable === 'function' ? upsertProjectVariable('user', v as GrafcetStudioProject.ProjectVariable) : project.variables.user.push(v as GrafcetStudioProject.ProjectVariable));
-        }
-        if (!mode && raw.ioMapping) {
-          if (typeof ensureProjectIOMapping === 'function') ensureProjectIOMapping();
-          project.ioMapping = JSON.parse(JSON.stringify(raw.ioMapping || { physicalIOs: [], entries: [] }));
-        }
-
-        // Add diagrams
-        raw.diagrams.forEach(d => {
-          const newId = mode ? d.id! : ('diag-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6));
-
-          // Normalize imported diagram data before saving it into localStorage.
-          const data = d.data || {};
-          if (!data.state) data.state = { steps: [], transitions: [], parallels: [], connections: [], vars: [] };
-          if (data.state.connections) data.state.connections = data.state.connections.map(c => ({
-            ...c, fromPort: (c as unknown as { fromPort?: string }).fromPort || 'bottom', toPort: (c as unknown as { toPort?: string }).toPort || 'top'
-          } as ExportConnection));
-
-          // Restore full descriptor
-          project.diagrams.push({
-            id: newId,
-            name: d.name || 'Diagram',
-            unitId: d.unitId || undefined,
-            mode: d.mode || 'Auto',
-            diagramType: d.diagramType || 'Macro',
-            machine: d.machine || raw.project?.machineName || '',
-            unit: d.unit || '',
-            description: d.description || '',
-            addressMode: d.addressMode,
-            boolAddressMode: d.boolAddressMode,
-            baseMr: d.baseMr,
-            activeWord: d.activeWord,
-            completeWord: d.completeWord,
-            activeWordTag: d.activeWordTag,
-            completeWordTag: d.completeWordTag
-          });
-          if (typeof ensureFlowAddressConfig === 'function') {
-            ensureFlowAddressConfig(project.diagrams[project.diagrams.length - 1], true);
-          }
-
-          saveDiagramData(
-            newId,
-            data.state,
-            data.nextId || 1,
-            Math.max(1, data.nextStepNum || 1),
-            data.viewX ?? 60, data.viewY ?? 40, data.viewScale ?? 1
-          );
-        });
-
-        saveProject(); renderTree(); renderTabs();
-        const firstDiag = project.diagrams[0];
-        if (firstDiag) openTab(firstDiag.id);
-        toast(`${mode ? 'Replaced' : 'Merged'}: ${raw.diagrams.length} diagrams, ${(raw.units || []).length} units`, {
-          action: { label: 'Undo', run: () => { restoreProjectSnapshot(beforeImport); toast('Import undone'); } }
-        });
+        await importProjectFile(raw as ImportProjectFile);
         return;
       }
-
       notifyError('Unknown file format');
     } catch (err) { notifyError('Import error: ' + (err as Error).message); console.error(err); }
   };
   reader.readAsText(file); input.value = '';
+}
+
+type ImportProjectFile = ImportRawProjectPayload & Required<Pick<ImportRawProjectPayload, 'project' | 'diagrams'>>;
+
+// Files saved before connections had ports come in without fromPort/toPort.
+function withDefaultPorts(connections: ExportConnection[]): ExportConnection[] {
+  return connections.map(c => ({
+    ...c, fromPort: (c as unknown as { fromPort?: string }).fromPort || 'bottom', toPort: (c as unknown as { toPort?: string }).toPort || 'top'
+  } as ExportConnection));
+}
+
+// v1 file: one diagram, added to the current project.
+function importV1Diagram(raw: ImportRawDiagramV1, fileName: string): void {
+  const state = raw.state!;
+  const id = 'diag-' + Date.now();
+  const name = 'Imported: ' + fileName.replace(/\.(grafcet|json)$/, '');
+  project.diagrams.push({
+    id, name, unitId: undefined,
+    mode: 'Auto', diagramType: 'Macro',
+    machine: project.machineName || '', unit: '', description: '',
+    addressMode: 'bool', boolAddressMode: 'linear',
+    baseMr: typeof findNextAvailableBaseMr === 'function' ? findNextAvailableBaseMr(undefined, id) : 'MR100'
+  });
+  if (!state.parallels) state.parallels = [];
+  if (!state.vars) state.vars = [];
+  if (state.connections) state.connections = withDefaultPorts(state.connections);
+  saveDiagramData(id, state, raw.nextId || 1, Math.max(1, raw.nextStepNum || 1), 60, 40, 1);
+  saveProject(); renderTree(); openTab(id);
+  toast('Imported v1 diagram');
+}
+
+// v2/v3 file: a whole project, replacing the current one or merged into it. Undo restores the snapshot.
+async function importProjectFile(raw: ImportProjectFile): Promise<void> {
+  const ver = raw.version || '2.0';
+  const choice = await choiceDialog<'replace' | 'merge' | null>({
+    title: 'Import project',
+    message: `Import project "${raw.project.name}" (v${ver}).\n\n` +
+      `Replace: clear the current project and load this one.\n` +
+      `Merge: add its units and diagrams to the current project.`,
+    choices: [
+      { label: 'Merge', value: 'merge', style: 'primary' },
+      { label: 'Replace', value: 'replace', style: 'danger' }
+    ],
+    cancelValue: null
+  });
+  if (!choice) return;
+  const replace = choice === 'replace';
+  const beforeImport = captureProjectSnapshot();
+
+  if (replace) replaceProjectWithImport(raw);
+  else mergeImportIntoProject(raw);
+  raw.diagrams.forEach(d => addImportedDiagram(d, replace, raw.project.machineName));
+
+  saveProject(); renderTree(); renderTabs();
+  const firstDiag = project.diagrams[0];
+  if (firstDiag) openTab(firstDiag.id);
+  toast(`${replace ? 'Replaced' : 'Merged'}: ${raw.diagrams.length} diagrams, ${(raw.units || []).length} units`, {
+    action: { label: 'Undo', run: () => { restoreProjectSnapshot(beforeImport); toast('Import undone'); } }
+  });
+}
+
+// Clears the current project, diagrams and open tabs, then takes everything from the file except its diagrams.
+function replaceProjectWithImport(raw: ImportProjectFile): void {
+  historyReset();
+  project.diagrams.forEach(d => deleteDiagramData(d.id));
+  project = {
+    id: raw.project.id || ('proj-' + Date.now()),
+    name: raw.project.name || 'Imported',
+    machineName: raw.project.machineName || raw.project.name || 'Machine',
+    units: (raw.units || []).map(u => ({ ...u })) as GrafcetStudioProject.Unit[],
+    devices: (raw.devices || []).map(d => ({
+      ...d,
+      signals: (d.signals || []).map(s => ({ ...(s as object) }))
+    })) as GrafcetStudioProject.DeviceType[],
+    variables: raw.variables ? JSON.parse(JSON.stringify(raw.variables)) : { imported: [], user: [] },
+    ioMapping: JSON.parse(JSON.stringify(raw.ioMapping || { physicalIOs: [], entries: [] })),
+    excelVars: (raw.excelVars || []).map(v => ({ ...(v as object) })) as GrafcetStudioProject.ProjectVariable[],
+    unitConfig: JSON.parse(JSON.stringify(raw.unitConfig || {})),
+    plcConfig: JSON.parse(JSON.stringify(raw.plcConfig || {})),
+    plcName: raw.plcName || raw.plcConfig?.name || '',
+    loadedBaseline: raw.loadedBaseline ? JSON.parse(JSON.stringify(raw.loadedBaseline)) : undefined,
+    codegenExport: raw.codegenExport ? JSON.parse(JSON.stringify(raw.codegenExport)) : undefined,
+    diagrams: []
+  };
+  if (raw.devCategories) (project as unknown as { devCategories?: unknown[] }).devCategories = raw.devCategories.map(c => ({ ...c }));
+  openTabs = []; activeDiagramId = null;
+}
+
+// Adds the file's units, device categories and devices that are not already here (by id; devices also by name),
+// upserts its variables and takes its IO mapping.
+function mergeImportIntoProject(raw: ImportProjectFile): void {
+  if (!project.units) project.units = [];
+  const projectWithCategories = project as unknown as { devCategories?: Array<{ id: string; [key: string]: unknown }> };
+  if (!projectWithCategories.devCategories) projectWithCategories.devCategories = [];
+  if (!project.devices) project.devices = [];
+  (raw.units || []).forEach(u => {
+    if (!project.units.find(x => x.id === u.id)) {
+      project.units.push({ ...u } as GrafcetStudioProject.Unit);
+    }
+  });
+  (raw.devCategories || []).forEach(cat => {
+    if (!projectWithCategories.devCategories!.find(x => x.id === cat.id)) {
+      projectWithCategories.devCategories!.push({ ...cat });
+    }
+  });
+  (raw.devices || []).forEach(dev => {
+    const exists = project.devices.find(x => x.id === dev.id || x.name === dev.name);
+    if (!exists) {
+      project.devices.push({
+        ...dev,
+        signals: (dev.signals || []).map(s => ({ ...(s as object) }))
+      } as GrafcetStudioProject.DeviceType);
+    }
+  });
+
+  if (raw.variables) {
+    if (typeof ensureProjectVariables === 'function') ensureProjectVariables();
+    (raw.variables.imported || []).forEach(v => typeof upsertProjectVariable === 'function' ? upsertProjectVariable('imported', v as GrafcetStudioProject.ProjectVariable) : project.variables.imported.push(v as GrafcetStudioProject.ProjectVariable));
+    (raw.variables.user || []).forEach(v => typeof upsertProjectVariable === 'function' ? upsertProjectVariable('user', v as GrafcetStudioProject.ProjectVariable) : project.variables.user.push(v as GrafcetStudioProject.ProjectVariable));
+  }
+  if (raw.ioMapping) {
+    if (typeof ensureProjectIOMapping === 'function') ensureProjectIOMapping();
+    project.ioMapping = JSON.parse(JSON.stringify(raw.ioMapping || { physicalIOs: [], entries: [] }));
+  }
+}
+
+// Replace keeps the diagram's id; merge gives it a new one so it cannot clash with the current project.
+function addImportedDiagram(d: ImportRawDiagramEntry, keepId: boolean, machineName: string | undefined): void {
+  const newId = keepId ? d.id! : ('diag-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6));
+
+  const data = d.data || {};
+  if (!data.state) data.state = { steps: [], transitions: [], parallels: [], connections: [], vars: [] };
+  if (data.state.connections) data.state.connections = withDefaultPorts(data.state.connections);
+
+  project.diagrams.push({
+    id: newId,
+    name: d.name || 'Diagram',
+    unitId: d.unitId || undefined,
+    mode: d.mode || 'Auto',
+    diagramType: d.diagramType || 'Macro',
+    machine: d.machine || machineName || '',
+    unit: d.unit || '',
+    description: d.description || '',
+    addressMode: d.addressMode,
+    boolAddressMode: d.boolAddressMode,
+    baseMr: d.baseMr,
+    activeWord: d.activeWord,
+    completeWord: d.completeWord,
+    activeWordTag: d.activeWordTag,
+    completeWordTag: d.completeWordTag
+  });
+  if (typeof ensureFlowAddressConfig === 'function') {
+    ensureFlowAddressConfig(project.diagrams[project.diagrams.length - 1], true);
+  }
+
+  saveDiagramData(
+    newId,
+    data.state,
+    data.nextId || 1,
+    Math.max(1, data.nextStepNum || 1),
+    data.viewX ?? 60, data.viewY ?? 40, data.viewScale ?? 1
+  );
 }
 
 function exportProject(): void {
