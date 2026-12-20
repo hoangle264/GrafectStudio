@@ -400,9 +400,6 @@ public partial class MainWindow : Window
         return string.Empty;
     }
 
-    private static bool GetOptionalBool(JsonElement element, string propertyName)
-        => element.TryGetProperty(propertyName, out var property) && property.ValueKind == JsonValueKind.True;
-
     private static int GetOptionalArrayLength(JsonElement element, string propertyName)
         => element.TryGetProperty(propertyName, out var property) && property.ValueKind == JsonValueKind.Array ? property.GetArrayLength() : 0;
 }
