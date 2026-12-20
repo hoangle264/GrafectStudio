@@ -63,4 +63,4 @@ App không cần API key. AI ngoài (Claude Desktop, Claude Code, Cursor...) s�
 | [TECH_DEBT.md](TECH_DEBT.md) | Nợ kỹ thuật |
 | [plan.md](plan.md) | Kế hoạch chuyển JS sang TypeScript |
 | [docs/README.md](docs/README.md) | Thư viện tài liệu kỹ thuật |
-| [src/web/instruction.md](src/web/instruction.md) | Hướng dẫn phát triển phần web |
+| [instruction.md](../instruction.md) | Hướng dẫn phát triển phần web |
