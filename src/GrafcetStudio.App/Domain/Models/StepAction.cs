@@ -1,4 +1,3 @@
-using System.Collections.Generic;
 using System.Text.Json.Serialization;
 using GrafcetStudio.Domain.Enums;
 using GrafcetStudio.Domain.Resolution;
@@ -114,11 +113,6 @@ public class StepAction
     /// <summary>Lowercase alias for <see cref="InterlockAddress"/>. Used by Handlebars templates via <c>{{interlockAddress}}</c>.</summary>
     [JsonIgnore]
     public string? interlockAddress => InterlockAddress;
-
-    public string ToPhysicalAddress(IList<DeviceVariable> vars, PlcAddressFormat format)
-        => !string.IsNullOrWhiteSpace(Address)
-            ? Address!
-            : SignalResolver.ResolveAddress(Variable, vars, format) ?? Variable;
 }
 
 public class StepActionCompletion
