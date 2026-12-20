@@ -35,13 +35,4 @@ public class DeviceVariable
 
     /// <summary>Returns the variable's PLC address, or its label when no address is assigned.</summary>
     public string AddressOrLabel => string.IsNullOrWhiteSpace(Address) ? Label : Address!;
-
-    public string? GetSignalAddressByName(string signalName, DeviceType deviceType)
-    {
-        var signal = deviceType.Signals.FirstOrDefault(s =>
-            string.Equals(s.Name, signalName, StringComparison.OrdinalIgnoreCase)
-            || string.Equals(s.Id, signalName, StringComparison.OrdinalIgnoreCase));
-
-        return signal is null ? null : GetSignalAddress(signal.Id) ?? GetSignalAddress(signal.Name);
-    }
 }
