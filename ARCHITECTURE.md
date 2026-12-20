@@ -32,7 +32,6 @@ src/GrafcetStudio.Mcp.Contracts       giao thức pipe dùng chung App ↔ exe M
 | `Keyence` | `MultiFileGenerator` (+ `KeyenceGenerator`, Error, System, Orchestrator, DeviceManager, MapIO) | `.mnm`, trình bày như file KV STUDIO xuất (`KeyenceMnemonicFormat`: một dấu cách giữa toán hạng, comment cuối dòng từ cột 26, bỏ dòng trống, CRLF; dòng `;DEVICE:` trong template thành `DEVICE:` vì KV STUDIO từ chối file có `;`, và file có `;MODULE:` được thêm `END`/`ENDH` nếu thiếu — template block editor chỉ nhận dòng `;` là comment nên phần này làm trong code), ghi UTF-16 LE có BOM. `KeyenceRungExtractor` bỏ qua các dòng khung file này |
 | `siemens-lad` | `SiemensLadDslGenerator` | XML FC (template `.hbs` dạng text → SimaticML) |
 | `siemens-db` | `SiemensDbUdtGenerator` | XML UDT/DB |
-| `runtime-plan` | `RuntimePlanGenerator` | JSON debug |
 
 Template Handlebars nằm ở `templates/`, nạp bởi `TemplateLoader` theo tên chuẩn: `unit.hbs` (cả module của một unit: header, Error, Manual, Origin, Auto, Output), `step-body.hbs`, `devices/*.hbs`, `simple/*.hbs`, `files/project/*.hbs` (file xuất tự thêm)... Đầu ra Keyence dạng `điều kiện -> INST đích` được `MnemonicEmitter` đổi thành mnemonic.
 
