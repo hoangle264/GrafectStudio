@@ -45,10 +45,6 @@ public static class AssignmentActionChecker
         return warnings;
     }
 
-    /// <summary>True when the value is a single literal or tag (what a LAD MOVE can take).</summary>
-    public static bool IsSingleOperand(string? value)
-        => !string.IsNullOrWhiteSpace(value) && SingleOperandPattern.IsMatch(value.Trim());
-
     private static bool ReadsTarget(StepAction action)
     {
         var target = action.AssignTarget;
