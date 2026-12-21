@@ -122,6 +122,8 @@ src/web/js/codegen/template-blocks.js
 src/web/js/codegen/template-blocks-ui.js
 src/web/js/editor/shortcut-help.js
 src/web/js/ai/flow-review.js
+src/web/js/editor/plc-monitor.js
+src/web/js/editor/plc-monitor-ui.js
 # Generated icons
 assets/icons/
 

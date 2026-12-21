@@ -27,6 +27,7 @@ public sealed class WebMessageRouter
             ["GENERATE_CODE"] = p => Publish<GenerateCodeRequestedEvent, GenerateCodePayload>(GenerateCode(p)),
             ["AI_PERMISSIONS"] = p => Publish<AiPermissionsRequestedEvent, AiPermissionsPayload>(AiPermissions(p)),
             ["MCP_SETTINGS"] = p => Publish<McpSettingsRequestedEvent, McpSettingsPayload>(new McpSettingsPayload { Action = Str(p, "action") }),
+            ["PLC_MONITOR"] = p => Publish<PlcMonitorRequestedEvent, PlcMonitorPayload>(PlcMonitor(p)),
             ["MCP_TOOL_RESULT"] = p => Publish<McpToolResultEvent, McpToolResultPayload>(McpToolResult(p)),
             ["EXPORT_CODE"] = p => Publish<ExportCodeRequestedEvent, ExportCodePayload>(ExportCode(p)),
             ["BROWSE_CODEGEN_PATH"] = p => Publish<BrowseCodegenPathRequestedEvent, BrowseCodegenPathPayload>(new BrowseCodegenPathPayload { Target = Str(p, "target") }),
@@ -89,6 +90,19 @@ public sealed class WebMessageRouter
         Ok = p.ValueKind == JsonValueKind.Object && p.TryGetProperty("ok", out var ok) && ok.ValueKind == JsonValueKind.True,
         ResultJson = p.ValueKind == JsonValueKind.Object && p.TryGetProperty("result", out var result) ? result.GetRawText() : string.Empty,
         Error = Str(p, "error")
+    };
+
+    private static PlcMonitorPayload PlcMonitor(JsonElement p) => new()
+    {
+        Action = Str(p, "action"),
+        Url = Str(p, "url"),
+        Security = Str(p, "security"),
+        User = Str(p, "user"),
+        Password = Str(p, "password"),
+        Tags = p.ValueKind == JsonValueKind.Object && p.TryGetProperty("tags", out var tags) && tags.ValueKind == JsonValueKind.Array
+            ? tags.EnumerateArray().Where(e => e.ValueKind == JsonValueKind.String).Select(e => e.GetString() ?? string.Empty).Where(s => s.Length > 0).ToList()
+            : new List<string>(),
+        Thumbprint = Str(p, "thumbprint")
     };
 
     private static ExportCodePayload ExportCode(JsonElement p) => new()

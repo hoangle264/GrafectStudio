@@ -3,14 +3,17 @@ using GrafcetStudio.App.Generators;
 using GrafcetStudio.App.Generators.Siemens;
 using GrafcetStudio.App.Services.Ai;
 using GrafcetStudio.App.Services.Mcp;
+using GrafcetStudio.App.Services.PlcMonitor;
 using GrafcetStudio.App.Services.Siemens;
 using GrafcetStudio.App.Services;
 using GrafcetStudio.CodeGen.Template;
 using GrafcetStudio.Domain.Resolution;
 using HandlebarsDotNet;
 using Prism.DryIoc;
+using Prism.Events;
 using Prism.Ioc;
 using System;
+using System.IO;
 using System.Windows;
 
 namespace GrafcetStudio.App;
@@ -20,6 +23,7 @@ public partial class App : PrismApplication
     protected override void OnExit(ExitEventArgs e)
     {
         Container.Resolve<McpOrchestrator>().StopAsync().Wait(TimeSpan.FromSeconds(2));
+        Container.Resolve<PlcMonitorService>().StopAsync().Wait(TimeSpan.FromSeconds(2));
         base.OnExit(e);
     }
 
@@ -54,15 +58,33 @@ public partial class App : PrismApplication
         containerRegistry.RegisterSingleton<AiPermissionStore>();
         containerRegistry.RegisterSingleton<AiPermissionOrchestrator>();
         containerRegistry.RegisterSingleton<McpOrchestrator>();
+        RegisterPlcMonitor(containerRegistry);
 
         Container.Resolve<CodeGenerationOrchestrator>().Init();
         Container.Resolve<FileIOOrchestrator>().Init();
         Container.Resolve<DeviceLibraryOrchestrator>().Init();
         Container.Resolve<SiemensTiaPushOrchestrator>().Init();
         Container.Resolve<AiPermissionOrchestrator>().Init();
+        Container.Resolve<PlcMonitorService>().Init();
         var mcp = Container.Resolve<McpOrchestrator>();
         mcp.Init();
         _ = mcp.StartFromConfigAsync();
+    }
+
+    /// <summary>PLC Monitor (docs/DESIGN_PLC_MONITOR.md): the app's OPC UA certificate and the PLCs the user trusted live in %APPDATA%\GrafcetStudio\pki.</summary>
+    private void RegisterPlcMonitor(IContainerRegistry containerRegistry)
+    {
+        var pki = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "GrafcetStudio", "pki");
+        var trust = new PlcTrustStore(Path.Combine(pki, "trusted-plcs.txt"));
+        var bridge = Container.Resolve<IWebViewBridgeService>();
+        // Values arrive on OPC UA threads; the page is only talked to from the UI thread.
+        containerRegistry.RegisterInstance(new PlcMonitorService(
+            Container.Resolve<IEventAggregator>(),
+            json => bridge.SendPlcMonitorAsync(json),
+            () => new OpcUaTagReader(pki, trust),
+            trust,
+            PlcMonitorService.PostTo(new System.Windows.Threading.DispatcherSynchronizationContext(Dispatcher)),
+            PlcMonitorService.DefaultFlushInterval));
     }
 
     private static void RegisterSiemensTiaServices(IContainerRegistry containerRegistry)

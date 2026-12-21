@@ -121,6 +121,8 @@ namespace GrafcetStudioOutputDiff {
     const kept = (previous && Array.isArray(previous.files) ? previous.files : []).filter(file => !paths.has(file.path));
     return {
       markedAt: now,
+      // PLC Monitor's step signatures are updated by the caller; the ones of other diagrams stay.
+      stepSignatures: previous && previous.stepSignatures ? Object.assign({}, previous.stepSignatures) : undefined,
       files: kept.concat(marked.map(file => ({
         path: file.path,
         markedAt: now,

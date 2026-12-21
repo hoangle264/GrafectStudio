@@ -141,6 +141,11 @@ public class WebViewBridgeService : IWebViewBridgeService
         await ExecuteAsync($"{GrafcetStudio.App.DeviceLibrary.DeviceLibraryBridge.SavedCallback}({json});");
     }
 
+    public async Task SendPlcMonitorAsync(string json)
+    {
+        await ExecuteAsync($"receivePlcMonitor({json});");
+    }
+
     private async Task ExecuteAsync(string script)
     {
         if (_webView?.CoreWebView2 is null)

@@ -326,6 +326,8 @@ namespace GrafcetStudioProject {
     /** ISO time of the last "Đánh dấu đã nạp". */
     markedAt: string;
     files: LoadedBaselineFile[];
+    /** PLC Monitor: step signature of each diagram when its output was marked (docs/DESIGN_PLC_MONITOR.md). */
+    stepSignatures?: Record<string, string>;
   }
 
   export interface LoadedBaselineFile {

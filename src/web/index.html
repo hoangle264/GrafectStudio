@@ -52,6 +52,8 @@
                     <button onclick="showExportTablesModal()">Tables</button> 
                     <button onclick="openTemplateEditor()">Template Editor</button>
                     <div class="menu-sep"></div>
+                    <button onclick="showPlcMonitor()" title="Read-only: connect to the PLC over OPC UA and highlight the running steps">PLC Monitor</button>
+                    <div class="menu-sep"></div>
                     <button onclick="toggleAiChatPanel(true)">AI Preview</button> 
                 </div>
             </div>
@@ -108,6 +110,7 @@
                         <path id="ghost-path" d="" stroke="#f5a623" stroke-width="1.5" stroke-dasharray="6,3" fill="none" display="none" pointer-events="none" />
                     </g>
                 </svg>
+                <div class="pm-banner is-hidden" id="pm-banner" role="status"></div>
                 <div class="conn-hint" id="conn-hint">Click on Step/Transition/ParallelBar to connect  ESC to cancel</div>
                 <div class="float-toolbar" id="float-toolbar" role="toolbar" aria-label="Canvas tools">
                 <button type="button" class="ft-btn active" data-tool="select" onclick="setTool('select')" title="Select / Move (V)" aria-label="Select / Move (V)"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4 2.5v11l3-2.6 2 4.1 1.6-.8-2-4h4z"/></svg></button>
@@ -450,6 +453,7 @@
         <span>Trans: <b id="s-trans">0</b></span> 
         <span>Bars: <b id="s-bars">0</b></span> 
         <span>Conns: <b id="s-conns">0</b></span> 
+        <span class="s-plc" id="s-plc" onclick="showPlcMonitor()" title="PLC Monitor">PLC: Chưa kết nối</span>
         <span class="status-spacer s-save" id="s-save" title="All changes are saved automatically">✓ Saved</span>
         <span>Zoom: <b id="s-zoom">100%</b></span>
         <span>X:<b id="s-cx">0</b> Y:<b id="s-cy">0</b></span>
@@ -508,6 +512,32 @@
                 <button class="btn a" onclick="confirmLinearFlow()">✓ Create</button>
             </div>
         </div>
+    </div>
+    <div class="modal-bg" id="modal-plc-monitor">
+        <section class="modal pm-modal" aria-labelledby="pm-title">
+            <h2 id="pm-title">PLC Monitor <span class="pm-muted pm-readonly">chỉ đọc · OPC UA</span></h2>
+            <div class="pm-form">
+                <label class="pm-field pm-field-url">Địa chỉ<input type="text" id="pm-url" class="dlg-input" placeholder="opc.tcp://192.168.0.10:4840" spellcheck="false"></label>
+                <label class="pm-field" title="Tự chọn: None nếu PLC cho phép (app chỉ đọc), không thì mức PLC đưa ra">Bảo mật<select id="pm-security" class="dlg-input">
+                    <option value="auto">Tự chọn</option>
+                    <option value="none">None</option>
+                    <option value="secure">Có mã hoá</option>
+                </select></label>
+                <label class="pm-field">User<input type="text" id="pm-user" class="dlg-input" placeholder="Anonymous" autocomplete="off" spellcheck="false"></label>
+                <label class="pm-field">Mật khẩu<input type="password" id="pm-password" class="dlg-input" placeholder="không lưu" autocomplete="off"></label>
+            </div>
+            <div class="pm-bar">
+                <div class="pm-status" id="pm-status"></div>
+                <div class="pm-summary" id="pm-warn"></div>
+            </div>
+            <div class="pm-cert is-hidden" id="pm-cert"></div>
+            <div class="pm-table" id="pm-table"></div>
+            <div class="modal-btns">
+                <button class="btn" id="pm-disconnect" onclick="pmDisconnect()">Ngắt</button>
+                <button class="btn a" id="pm-connect" onclick="pmConnect()">Kết nối</button>
+                <button class="btn" onclick="closeModal('modal-plc-monitor')">Đóng</button>
+            </div>
+        </section>
     </div>
     <div class="modal-bg" id="modal-rename">
         <div class="modal">
@@ -587,6 +617,8 @@
     <script src="js/editor/shortcut-help.js"></script>
     <script src="js/editor/mcp-tools.js"></script>
     <script src="js/editor/mcp-proposals.js"></script>
+    <script src="js/editor/plc-monitor.js"></script>
+    <script src="js/editor/plc-monitor-ui.js"></script>
 </body>
 
 </html>

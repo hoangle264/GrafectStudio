@@ -95,6 +95,7 @@ function renderTabs(): void {
   addBtn.className = 'tab-new'; addBtn.textContent = '+'; addBtn.title = 'New Diagram';
   addBtn.onclick = ()=>addDiagram();
   bar.appendChild(addBtn);
+  if (typeof plcMonitorApplyListMarks === 'function') plcMonitorApplyListMarks();
 }
 
 function treeIcon(name: string, cls=''): string {
@@ -231,6 +232,7 @@ function renderTree(): void {
   const projectNameEl = document.getElementById('project-name-display');
   if (projectNameEl) projectNameEl.textContent = project.name;
   updateAlignBtns();
+  if (typeof plcMonitorApplyListMarks === 'function') plcMonitorApplyListMarks();
 }
 
 function makeFolderItem(u: GrafcetStudioProject.Unit, f: GrafcetStudioProject.UnitFolder, diags: TreeUiDiagramMeta[]): HTMLElement {

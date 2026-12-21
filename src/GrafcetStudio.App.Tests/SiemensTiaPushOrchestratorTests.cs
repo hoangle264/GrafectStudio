@@ -239,6 +239,7 @@ public class SiemensTiaPushOrchestratorTests
         public Task SendDeviceLibraryIssuesAsync(string json) => Task.CompletedTask;
 
         public Task SendDeviceLibrarySavedAsync(string json) => Task.CompletedTask;
+        public Task SendPlcMonitorAsync(string json) => Task.CompletedTask;
         public Task SendFlowRelationsAsync(string json) => Task.CompletedTask;
     }
 }

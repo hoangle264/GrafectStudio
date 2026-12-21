@@ -20,6 +20,22 @@ public class AiPermissionsPayload
     public string Scopes { get; set; } = string.Empty;
 }
 
+/// <summary>PLC Monitor request from the page (PLC_MONITOR, docs/DESIGN_PLC_MONITOR.md). Read-only: there is no write action.</summary>
+public class PlcMonitorPayload
+{
+    /// <summary>"connect", "watch", "disconnect" or "trust".</summary>
+    public string Action { get; set; } = string.Empty;
+    public string Url { get; set; } = string.Empty;
+    /// <summary>"auto", "none" or "secure".</summary>
+    public string Security { get; set; } = string.Empty;
+    public string User { get; set; } = string.Empty;
+    /// <summary>Kept in memory for the session only, never stored.</summary>
+    public string Password { get; set; } = string.Empty;
+    public List<string> Tags { get; set; } = new();
+    /// <summary>For "trust": the PLC certificate the user confirmed.</summary>
+    public string Thumbprint { get; set; } = string.Empty;
+}
+
 public class McpSettingsPayload
 {
     /// <summary>"get", "enable" or "disable".</summary>

@@ -135,6 +135,19 @@ public class WebMessageRouterTests
         Assert.Equal("h", Capture<SaveDeviceLibraryRequestedEvent, DeviceLibraryRequestPayload>("SAVE_DEVICE_LIBRARY", new { hash = "h" }).Hash);
     }
 
+    [Fact]
+    public void PlcMonitorMessage_CarriesTheConnectionAndTheWatchList()
+    {
+        var connect = Capture<PlcMonitorRequestedEvent, PlcMonitorPayload>("PLC_MONITOR",
+            new { action = "connect", url = "opc.tcp://10.0.0.5:4840", security = "none", user = "op", password = "pw" });
+        Assert.Equal(("connect", "opc.tcp://10.0.0.5:4840", "none", "op", "pw"), (connect.Action, connect.Url, connect.Security, connect.User, connect.Password));
+
+        var watch = Capture<PlcMonitorRequestedEvent, PlcMonitorPayload>("PLC_MONITOR", new { action = "watch", tags = new object?[] { "F.StepNo", 3, "", null, "G.ActiveWord" } });
+        Assert.Equal(new[] { "F.StepNo", "G.ActiveWord" }, watch.Tags);
+
+        Assert.Equal("AB12", Capture<PlcMonitorRequestedEvent, PlcMonitorPayload>("PLC_MONITOR", new { action = "trust", thumbprint = "AB12" }).Thumbprint);
+    }
+
     [Theory]
     [InlineData("{\"payload\":{}}")]
     [InlineData("{\"type\":\"NO_SUCH_MESSAGE\",\"payload\":{}}")]
@@ -156,7 +169,7 @@ public class WebMessageRouterTests
             "BROWSE_CODEGEN_PATH", "READ_TEMPLATE_FILE", "LIST_TEMPLATE_VARIABLES", "PREVIEW_TEMPLATE", "SET_TEMPLATE_ROOT",
             "LIST_TEMPLATE_FILES", "VALIDATE_TEMPLATE", "WRITE_TEMPLATE_FILE", "PUSH_SIEMENS_LAD", "READ_VARIABLE_WORKBOOK",
             "READ_FLOW_RELATIONS", "CHECK_FLOW_RELATIONS", "SAVE_FLOW_RELATIONS", "LOAD_DEVICE_LIBRARY", "VALIDATE_DEVICE_LIBRARY",
-            "SAVE_DEVICE_LIBRARY", "EXPORT_VARIABLE_WORKBOOK", "VARIABLE_WORKBOOK_FILE"
+            "SAVE_DEVICE_LIBRARY", "EXPORT_VARIABLE_WORKBOOK", "VARIABLE_WORKBOOK_FILE", "PLC_MONITOR"
         };
         Assert.Equal(expected.OrderBy(t => t), new WebMessageRouter(_events).MessageTypes.OrderBy(t => t));
     }

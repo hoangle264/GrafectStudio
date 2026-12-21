@@ -534,6 +534,7 @@ async function cgMarkLoaded(): Promise<void> {
     'Đánh dấu');
   if (!ok) return;
   project.loadedBaseline = GrafcetStudioOutputDiff.api.markLoaded(project.loadedBaseline, marked, new Date().toISOString());
+  if (typeof plcMonitorRememberLoaded === 'function') plcMonitorRememberLoaded(marked);
   saveProject();
   toast('Đã đánh dấu đã nạp');
   cgRenderGeneratedFiles(files);
