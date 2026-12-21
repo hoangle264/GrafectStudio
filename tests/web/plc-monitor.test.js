@@ -1,0 +1,128 @@
+// PLC Monitor (docs/DESIGN_PLC_MONITOR.md): which tag says a step runs (from the same step-address logic codegen
+// uses) and which steps run for a set of tag values.
+const fs = require('fs'), vm = require('vm'), path = require('path');
+const repo = path.resolve(__dirname, '..', '..');
+const sandbox = { console, GrafcetStudioInterop: { registerBridge() {} }, GrafcetStudioStructNesting: { flattenSignals: () => [] } };
+vm.createContext(sandbox);
+vm.runInContext(fs.readFileSync(path.join(repo, 'src/web/js/core/utils.js'), 'utf8'), sandbox);
+vm.runInContext(fs.readFileSync(path.join(repo, 'src/web/js/codegen/payload.js'), 'utf8') + '\nthis.P = GrafcetStudioCodegenPayload;', sandbox);
+vm.runInContext(fs.readFileSync(path.join(repo, 'src/web/js/codegen/output-diff.js'), 'utf8') + '\nthis.D = GrafcetStudioOutputDiff;', sandbox);
+vm.runInContext(fs.readFileSync(path.join(repo, 'src/web/js/editor/plc-monitor.js'), 'utf8') + '\nthis.M = GrafcetStudioPlcMonitor;', sandbox);
+const P = sandbox.P.api, M = sandbox.M.api, D = sandbox.D.api;
+
+const step = (id, number, extra) => Object.assign({ id, number, label: 'S' + number, actions: [] }, extra || {});
+function project(diagrams, members) {
+  return {
+    id: 'p', name: 'P', units: [{ id: 'u1', name: 'Unit1' }], devices: [], diagrams,
+    variables: { imported: [
+      { id: 'v1', label: 'TransferShaft', format: 'Flow', dataType: 'Flow', kind: 'struct', signalAddresses: members || {} },
+      { id: 'v2', label: 'Cell', format: 'Flow', dataType: 'Flow', kind: 'struct', signalAddresses: {} }
+    ], user: [] },
+    flowLinks: [{ code: 'TransferShaft', diagram: 'transfer shaft' }, { code: 'Cell', diagram: 'cell' }]
+  };
+}
+const diagram = (id, name, addressMode, extra) => Object.assign({ id, name, unitId: 'u1', mode: 'Auto', diagramType: 'Macro', addressMode, baseMr: 'MR100' }, extra || {});
+const plan = (proj, stepsById) => M.buildWatchPlan(proj, P, id => stepsById[id] || []);
+const good = value => ({ value, good: true });
+const describe = w => w.reason ? 'REASON ' + w.reason : w.steps.map(s => s.number + ':' + s.kind + ':' + s.tag + (s.kind === 'bit' ? '.' + s.bit : s.kind === 'value' ? '=' + s.value : '')).join(' ');
+
+const run = (name, fn, expect) => {
+  let got;
+  try { got = 'OK ' + fn(); } catch (e) { got = 'ERR ' + e.message; }
+  const pass = expect instanceof RegExp ? expect.test(got) : got === expect;
+  console.log(pass ? 'PASS' : 'FAIL', name, '=>', got);
+  if (!pass) process.exitCode = 1;
+};
+
+const wordSteps = [step('a', 1), step('b', 17), step('c', 32)];
+
+run('word mode: every step is a bit of the flow variable ActiveWord, read as one tag',
+  () => {
+    const p = plan(project([diagram('d1', 'Transfer Shaft', 'word')]), { d1: wordSteps });
+    return describe(p.diagrams[0]) + ' | tags=' + p.tags.join(',');
+  },
+  'OK 1:bit:TransferShaft.ActiveWord.0 17:bit:TransferShaft.ActiveWord.16 32:bit:TransferShaft.ActiveWord.31 | tags=TransferShaft.ActiveWord');
+
+run('word mode: bits of the DWord value say which steps run, bit 31 also from a negative DInt',
+  () => {
+    const w = plan(project([diagram('d1', 'Transfer Shaft', 'word')]), { d1: wordSteps }).diagrams[0];
+    const one = M.readDiagram(w, { 'TransferShaft.ActiveWord': good(0x10001) }).active.join(',');
+    const top = M.readDiagram(w, { 'TransferShaft.ActiveWord': good(-2147483648) }).active.join(',');
+    const unsigned = M.readDiagram(w, { 'TransferShaft.ActiveWord': good(2147483648) }).active.join(',');
+    return [one, top, unsigned].join(' | ');
+  },
+  'OK a,b | c | c');
+
+run('word mode: an ActiveWord mapped on the Flow sheet is the tag read',
+  () => describe(plan(project([diagram('d1', 'Transfer Shaft', 'word')], { ActiveWord: 'stSequence.indata.stepin' }), { d1: [step('a', 1), step('b', 3)] }).diagrams[0]),
+  'OK 1:bit:stSequence.indata.stepin.0 3:bit:stSequence.indata.stepin.2');
+
+run('word mode on a raw DM word: steps 17-32 are bits of the next word, as the generated code writes them',
+  () => describe(plan(project([diagram('d1', 'Transfer Shaft', 'word')], { ActiveWord: 'DM100' }), { d1: wordSteps }).diagrams[0]),
+  'OK 1:bit:DM100.0 17:bit:DM101.0 32:bit:DM101.15');
+
+run('a step with a manual address is read from that address',
+  () => describe(plan(project([diagram('d1', 'Transfer Shaft', 'word')]), { d1: [step('a', 1, { addressManual: true, execAddress: 'Cell.Run', doneAddress: 'Cell.Done' })] }).diagrams[0]),
+  'OK 1:bool:Cell.Run');
+
+run('numeric mode: StepNo equals the step value (10, 20, or the value set on the step)',
+  () => {
+    const w = plan(project([diagram('d2', 'Cell', 'numeric')]), { d2: [step('x', 1), step('y', 2, { stepValue: 25 })] }).diagrams[0];
+    return describe(w) + ' | ' + M.readDiagram(w, { 'Cell.StepNo': good(25) }).active.join(',') + ' | ' + M.readDiagram(w, { 'Cell.StepNo': good(99) }).active.length;
+  },
+  'OK 1:value:Cell.StepNo=10 2:value:Cell.StepNo=25 | y | 0');
+
+run('bool mode: each step has its own bit (MR100, MR102, ...)',
+  () => {
+    const w = plan(project([diagram('d3', 'Old', 'bool')]), { d3: [step('m', 1), step('n', 2)] }).diagrams[0];
+    return describe(w) + ' | ' + M.readDiagram(w, { MR100: good(false), MR102: good(true) }).active.join(',');
+  },
+  'OK 1:bool:MR100 2:bool:MR102 | n');
+
+run('word mode without a flow variable cannot be watched, and says why',
+  () => describe(plan(project([diagram('d9', 'Orphan', 'word')]), { d9: [step('a', 1)] }).diagrams[0]),
+  /^OK REASON Diagram "Orphan" uses Word step mode but has no flow variable/);
+
+run('numeric mode without a flow variable cannot be watched',
+  () => describe(plan(project([diagram('d9', 'Orphan', 'numeric')]), { d9: [step('a', 1)] }).diagrams[0]),
+  /^OK REASON No flow variable/);
+
+run('a diagram excluded from codegen is not in the PLC: not watched, its tags not subscribed',
+  () => {
+    const p = plan(project([diagram('d1', 'Transfer Shaft', 'word', { excludeFromCodegen: true }), diagram('d2', 'Cell', 'numeric')]), { d1: wordSteps, d2: [step('x', 1)] });
+    return describe(p.diagrams[0]) + ' | tags=' + p.tags.join(',');
+  },
+  /^OK REASON Excluded from code generation.* \| tags=Cell\.StepNo$/);
+
+run('a tag not found, with bad quality or not received yet leaves its steps unknown, not off',
+  () => {
+    const w = plan(project([diagram('d3', 'Old', 'bool')]), { d3: [step('m', 1), step('n', 2), step('o', 3)] }).diagrams[0];
+    const r = M.readDiagram(w, { MR100: { value: null, good: false, error: 'not found' }, MR102: good(1) });
+    return 'active=' + r.active.join(',') + ' unknown=' + r.unknown.join(',');
+  },
+  'OK active=n unknown=m,o');
+
+run('step addresses: a trailing number up to 31 is a bit, anything else is the tag itself',
+  () => ['X.5', 'A.B', 'X.32', 'st.flags.31', 'MR100'].map(a => JSON.stringify(M.parseStepAddress(a))).join(' '),
+  'OK {"tag":"X","bit":5} {"tag":"A.B"} {"tag":"X.32"} {"tag":"st.flags","bit":31} {"tag":"MR100"}');
+
+run('signatures: never marked, then marked and unchanged, then a step changed after marking',
+  () => {
+    const proj = project([diagram('d2', 'Cell', 'numeric')]);
+    const before = plan(proj, { d2: [step('x', 1), step('y', 2)] });
+    const unmarked = M.changedSinceMarked(before, null).unmarked.map(d => d.name).join(',');
+    const marked = M.stepSignatures(before);
+    const same = M.changedSinceMarked(before, marked).changed.length;
+    const after = plan(proj, { d2: [step('x', 1), step('y', 2, { stepValue: 30 })] });
+    const changed = M.changedSinceMarked(after, marked).changed.map(d => d.name).join(',');
+    return [unmarked, same, changed].join(' | ');
+  },
+  'OK Cell | 0 | Cell');
+
+run('marking another file keeps the step signatures stored before (Output diff markLoaded)',
+  () => {
+    const previous = { markedAt: 't0', files: [], stepSignatures: { d1: 'sig' } };
+    const next = D.markLoaded(previous, [{ path: 'KV/Unit1.mnm', content: '', rungs: [] }], 't1');
+    return JSON.stringify(next.stepSignatures) + ' ' + (next.stepSignatures !== previous.stepSignatures);
+  },
+  'OK {"d1":"sig"} true');

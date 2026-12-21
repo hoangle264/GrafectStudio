@@ -106,6 +106,8 @@ function renderEl() {
   state.steps.forEach(s=>layer.appendChild(buildStepEl(s)));
   state.transitions.forEach(t=>layer.appendChild(buildTransEl(t)));
   buildRelationMarks(layer);
+  // PLC Monitor (plc-monitor-ui.ts): running steps from the PLC, drawn over the fresh elements.
+  if(typeof plcMonitorApplyMarks==='function') plcMonitorApplyMarks();
 }
 
 // Wait points of Tools › Flow Relations (docs/DESIGN_FLOW_RELATIONS_V2.md, section 5), drawn by the steps; read
