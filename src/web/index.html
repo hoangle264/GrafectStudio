@@ -517,18 +517,20 @@
         <section class="modal pm-modal" aria-labelledby="pm-title">
             <h2 id="pm-title">PLC Monitor <span class="pm-muted pm-readonly">chỉ đọc · OPC UA</span></h2>
             <div class="pm-form">
-                <label>Địa chỉ<input type="text" id="pm-url" class="dlg-input" placeholder="opc.tcp://192.168.0.10:4840" spellcheck="false"></label>
-                <label>Bảo mật<select id="pm-security" class="dlg-input">
-                    <option value="auto">Tự chọn (None nếu PLC cho phép)</option>
+                <label class="pm-field pm-field-url">Địa chỉ<input type="text" id="pm-url" class="dlg-input" placeholder="opc.tcp://192.168.0.10:4840" spellcheck="false"></label>
+                <label class="pm-field" title="Tự chọn: None nếu PLC cho phép (app chỉ đọc), không thì mức PLC đưa ra">Bảo mật<select id="pm-security" class="dlg-input">
+                    <option value="auto">Tự chọn</option>
                     <option value="none">None</option>
-                    <option value="secure">Có mã hoá (Sign / Encrypt)</option>
+                    <option value="secure">Có mã hoá</option>
                 </select></label>
-                <label>User <span class="pm-muted">(trống = Anonymous)</span><input type="text" id="pm-user" class="dlg-input" autocomplete="off" spellcheck="false"></label>
-                <label>Mật khẩu <span class="pm-muted">(không lưu)</span><input type="password" id="pm-password" class="dlg-input" autocomplete="off"></label>
+                <label class="pm-field">User<input type="text" id="pm-user" class="dlg-input" placeholder="Anonymous" autocomplete="off" spellcheck="false"></label>
+                <label class="pm-field">Mật khẩu<input type="password" id="pm-password" class="dlg-input" placeholder="không lưu" autocomplete="off"></label>
             </div>
-            <div class="pm-status" id="pm-status"></div>
+            <div class="pm-bar">
+                <div class="pm-status" id="pm-status"></div>
+                <div class="pm-summary" id="pm-warn"></div>
+            </div>
             <div class="pm-cert is-hidden" id="pm-cert"></div>
-            <div class="pm-warn" id="pm-warn"></div>
             <div class="pm-table" id="pm-table"></div>
             <div class="modal-btns">
                 <button class="btn" id="pm-disconnect" onclick="pmDisconnect()">Ngắt</button>

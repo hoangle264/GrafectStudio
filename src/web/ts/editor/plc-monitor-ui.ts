@@ -149,56 +149,74 @@ function pmRenderDialog(): void {
 
   const busy = status.state === 'connecting' || status.state === 'reconnecting';
   (document.getElementById('pm-connect') as HTMLButtonElement).disabled = busy;
-  (document.getElementById('pm-disconnect') as HTMLButtonElement).disabled = !pm.active && status.state === 'disconnected';
+  (document.getElementById('pm-disconnect') as HTMLButtonElement).disabled = !pm.active;
   document.getElementById('pm-warn')!.innerHTML = pmWarningsHtml();
   document.getElementById('pm-table')!.innerHTML = pmTableHtml();
 }
 
+const PM_MODE_TEXT: Record<string, string> = { word: 'Word', numeric: 'Numeric', bool: 'Bool' };
+const PM_DASH = '<span class="pm-muted">—</span>';
+
+function pmMarks(): ReturnType<typeof GrafcetStudioPlcMonitor.api.changedSinceMarked> | null {
+  if (!pm.plan) return null;
+  const baseline = project.loadedBaseline;
+  return GrafcetStudioPlcMonitor.api.changedSinceMarked(pm.plan, baseline ? baseline.stepSignatures : null);
+}
+
+/** One line: how many diagrams, how many cannot be watched, how many changed / never marked (names in the tooltip). */
 function pmWarningsHtml(): string {
   const plan = pm.plan;
-  if (!plan) return '';
-  const baseline = project.loadedBaseline;
-  const marks = GrafcetStudioPlcMonitor.api.changedSinceMarked(plan, baseline ? baseline.stepSignatures : null);
-  const parts: string[] = [];
+  if (!plan || !plan.diagrams.length) return '';
+  const marks = pmMarks()!;
+  const names = (list: PmDiagramWatch[]) => esc2(list.map(d => d.name).join(', '));
+  const blocked = plan.diagrams.filter(d => d.reason);
+  const parts = [plan.diagrams.length + ' sơ đồ'];
+  if (blocked.length) parts.push('<span title="' + names(blocked) + '">' + blocked.length + ' không theo dõi được</span>');
   if (marks.changed.length) {
-    parts.push('<div class="pm-warn-line">⚠ Sơ đồ đã đổi step sau lần "Đánh dấu đã nạp", có thể khác chương trình trong PLC: <b>'
-      + marks.changed.map(d => esc(d.name)).join(', ') + '</b></div>');
+    parts.push('<span class="pm-warn-text" title="Đã đổi step sau lần Đánh dấu đã nạp, có thể khác chương trình trong PLC: '
+      + names(marks.changed) + '">⚠ ' + marks.changed.length + ' đã đổi sau lần nạp</span>');
   }
   if (marks.unmarked.length) {
-    parts.push('<div class="pm-muted">Chưa "Đánh dấu đã nạp" (không kiểm tra được sơ đồ có khớp PLC không): '
-      + marks.unmarked.map(d => esc(d.name)).join(', ') + '</div>');
+    parts.push('<span title="Chưa Đánh dấu đã nạp, không kiểm tra được sơ đồ có khớp PLC không: ' + names(marks.unmarked) + '">'
+      + marks.unmarked.length + ' chưa đánh dấu đã nạp</span>');
   }
-  return parts.join('');
+  return parts.join('<span class="pm-sep">·</span>');
 }
 
 function pmTableHtml(): string {
   const plan = pm.plan;
-  if (!plan || !plan.diagrams.length) return '<div class="pm-muted">Project chưa có sơ đồ.</div>';
+  if (!plan || !plan.diagrams.length) return '<div class="pm-muted pm-empty">Project chưa có sơ đồ.</div>';
+  const marks = pmMarks()!;
+  const changed = new Set(marks.changed.map(d => d.diagramId));
   const rows = plan.diagrams.map(d => {
-    const tags = Array.from(new Set(d.steps.map(s => s.tag)));
-    const values = tags.map(tag => pmValueHtml(tag)).join('<br>');
-    let result: string;
-    if (d.reason) result = '<span class="pm-muted">' + esc(d.reason) + '</span>';
-    else if (!d.steps.length) result = '<span class="pm-muted">Không có step</span>';
-    else {
-      const reading = GrafcetStudioPlcMonitor.api.readDiagram(d, pm.readings);
-      const numbers = d.steps.filter(s => reading.active.indexOf(s.stepId) >= 0).map(s => s.number);
-      result = numbers.length ? 'Step ' + numbers.join(', ') : (reading.unknown.length === d.steps.length ? '—' : 'Không step nào');
+    const name = esc(d.name) + (changed.has(d.diagramId) ? '<span class="pm-badge" title="Đã đổi step sau lần Đánh dấu đã nạp">đã đổi</span>' : '');
+    const mode = esc(PM_MODE_TEXT[d.mode] || d.mode);
+    const cls = d.diagramId === activeDiagramId ? ' class="pm-current"' : '';
+    if (d.reason || !d.steps.length) {
+      const reason = d.reason || 'Không có step';
+      return '<tr' + cls + '><td>' + name + '</td><td>' + mode + '</td><td colspan="3" class="pm-reason' + (d.reason ? ' pm-bad' : '') + '">' + esc(reason) + '</td></tr>';
     }
-    return '<tr' + (d.diagramId === activeDiagramId ? ' class="pm-current"' : '') + '><td>' + esc(d.name) + '</td><td>' + esc(d.mode) + '</td>'
-      + '<td class="pm-mono">' + tags.map(esc).join('<br>') + '</td><td class="pm-mono">' + values + '</td><td>' + result + '</td></tr>';
+    const tags = Array.from(new Set(d.steps.map(s => s.tag)));
+    const reading = GrafcetStudioPlcMonitor.api.readDiagram(d, pm.readings);
+    const numbers = d.steps.filter(s => reading.active.indexOf(s.stepId) >= 0).map(s => s.number);
+    const running = !pmIsConnected() || reading.unknown.length === d.steps.length ? PM_DASH
+      : numbers.length ? '<span class="pm-running">Step ' + numbers.join(', ') + '</span>' : '<span class="pm-muted">Không</span>';
+    return '<tr' + cls + '><td title="' + esc2(d.name) + '">' + name + '</td><td>' + mode + '</td>'
+      + '<td class="pm-mono" title="' + esc2(tags.join('\n')) + '">' + tags.map(esc).join('<br>') + '</td>'
+      + '<td class="pm-mono">' + tags.map(tag => pmValueHtml(tag)).join('<br>') + '</td><td>' + running + '</td></tr>';
   });
-  return '<table class="pm-grid"><thead><tr><th>Sơ đồ</th><th>Chế độ</th><th>Tag</th><th>Giá trị</th><th>Đang chạy</th></tr></thead><tbody>'
+  return '<table class="pm-grid"><colgroup><col style="width:22%"><col style="width:10%"><col style="width:34%"><col style="width:18%"><col style="width:16%"></colgroup>'
+    + '<thead><tr><th>Sơ đồ</th><th>Chế độ</th><th>Tag</th><th>Giá trị</th><th>Đang chạy</th></tr></thead><tbody>'
     + rows.join('') + '</tbody></table>';
 }
 
 function pmValueHtml(tag: string): string {
   const reading = pm.readings[tag];
-  if (!reading) return '<span class="pm-muted">' + (pmIsConnected() ? 'chờ…' : '—') + '</span>';
+  if (!reading) return pmIsConnected() ? '<span class="pm-muted">chờ…</span>' : PM_DASH;
   if (!reading.good) return '<span class="pm-bad" title="' + esc2(reading.error || '') + '">✕ ' + esc(reading.error || 'bad') + '</span>';
   const value = reading.value;
   if (typeof value === 'number' && Number.isInteger(value) && value >= 0) {
-    return esc(String(value)) + ' <span class="pm-muted">(16#' + value.toString(16).toUpperCase() + ')</span>';
+    return esc(String(value)) + ' <span class="pm-muted">16#' + value.toString(16).toUpperCase() + '</span>';
   }
   return esc(JSON.stringify(value));
 }
