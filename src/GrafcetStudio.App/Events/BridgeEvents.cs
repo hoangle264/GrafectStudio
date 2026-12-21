@@ -10,6 +10,10 @@ public class AiPermissionsRequestedEvent : PubSubEvent<AiPermissionsPayload>
 {
 }
 
+public class PlcMonitorRequestedEvent : PubSubEvent<PlcMonitorPayload>
+{
+}
+
 public class McpSettingsRequestedEvent : PubSubEvent<McpSettingsPayload>
 {
 }

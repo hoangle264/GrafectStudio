@@ -30,5 +30,7 @@ public interface IWebViewBridgeService
     Task SendDeviceLibraryAsync(string json);
     Task SendDeviceLibraryIssuesAsync(string json);
     Task SendDeviceLibrarySavedAsync(string json);
+    /// <summary>PLC Monitor status or values (receivePlcMonitor, docs/DESIGN_PLC_MONITOR.md).</summary>
+    Task SendPlcMonitorAsync(string json);
 }
 
