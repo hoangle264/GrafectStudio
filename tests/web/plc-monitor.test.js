@@ -126,3 +126,16 @@ run('marking another file keeps the step signatures stored before (Output diff m
     return JSON.stringify(next.stepSignatures) + ' ' + (next.stepSignatures !== previous.stepSignatures);
   },
   'OK {"d1":"sig"} true');
+
+run('running steps per diagram for the tab and tree marks: only diagrams with a running step, numbers ascending',
+  () => {
+    const p = plan(project([diagram('d1', 'Transfer Shaft', 'word'), diagram('d2', 'Cell', 'numeric'), diagram('d3', 'Old', 'bool')]),
+      { d1: wordSteps, d2: [step('x', 1), step('y', 2)], d3: [step('m', 1)] });
+    const running = M.runningSteps(p, { 'TransferShaft.ActiveWord': good(0x80010001), 'Cell.StepNo': good(99), MR100: { value: null, good: false } });
+    return JSON.stringify(running);
+  },
+  'OK {"d1":[1,17,32]}');
+
+run('running label stays short on a tab',
+  () => [M.runningLabel([3]), M.runningLabel([3, 5]), M.runningLabel([3, 5, 8, 9])].join(' | '),
+  'OK S3 | S3, S5 | S3, S5 +2');

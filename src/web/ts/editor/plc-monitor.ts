@@ -131,6 +131,26 @@ namespace GrafcetStudioPlcMonitor {
   }
 
   /**
+   * Running step numbers of every watchable diagram that has at least one (for the marks on tabs and the project
+   * tree), keyed by diagram id, numbers ascending. A diagram whose tags are not read yet is left out.
+   */
+  export function runningSteps(plan: WatchPlan, readings: Record<string, TagReading | undefined>): Record<string, number[]> {
+    const result: Record<string, number[]> = {};
+    plan.diagrams.forEach(d => {
+      const active = new Set(readDiagram(d, readings).active);
+      const numbers = d.steps.filter(s => active.has(s.stepId)).map(s => s.number).sort((a, b) => a - b);
+      if (numbers.length) result[d.diagramId] = numbers;
+    });
+    return result;
+  }
+
+  /** "S3", "S3, S5", "S3, S5 +2": short enough for a tab. */
+  export function runningLabel(numbers: number[], max = 2): string {
+    const shown = numbers.slice(0, max).map(n => 'S' + n).join(', ');
+    return numbers.length > max ? shown + ' +' + (numbers.length - max) : shown;
+  }
+
+  /**
    * What the highlights of a diagram depend on: step ids, the tag and bit or value of each. Stored with
    * "Đánh dấu đã nạp"; a diagram whose signature differs from the stored one may not match the PLC.
    */
@@ -179,10 +199,12 @@ namespace GrafcetStudioPlcMonitor {
     parseStepAddress: typeof parseStepAddress;
     buildWatchPlan: typeof buildWatchPlan;
     readDiagram: typeof readDiagram;
+    runningSteps: typeof runningSteps;
+    runningLabel: typeof runningLabel;
     stepSignature: typeof stepSignature;
     stepSignatures: typeof stepSignatures;
     changedSinceMarked: typeof changedSinceMarked;
   }
 
-  export const api: PlcMonitorApi = { parseStepAddress, buildWatchPlan, readDiagram, stepSignature, stepSignatures, changedSinceMarked };
+  export const api: PlcMonitorApi = { parseStepAddress, buildWatchPlan, readDiagram, runningSteps, runningLabel, stepSignature, stepSignatures, changedSinceMarked };
 }

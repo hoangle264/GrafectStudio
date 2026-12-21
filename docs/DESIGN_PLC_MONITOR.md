@@ -148,7 +148,10 @@ Cách đọc từng chế độ:
 - Numeric → `StepNo` = giá trị step.
 - Tag chưa đọc được → step viền đứt; mất kết nối → step đang chạy chuyển xám.
 
-Chỉ sơ đồ đang mở được tô sáng; danh sách tag gửi cho host gồm **cả project** (mỗi flow Word/Numeric chỉ 1 tag).
+Sơ đồ đang mở được tô sáng trên canvas. Các sơ đồ khác: tab và mục trong cây Project của sơ đồ nào có step chạy
+thì có dấu xanh "● S3" (nhiều step: "● S3, S5 +2"), bấm vào để mở; **chỉ hiện khi đã kết nối**, mất kết nối thì dấu biến
+mất (người dùng chốt 2026-12-21: đánh dấu trên tab và cây, không chia canvas, không tự nhảy tab).
+Danh sách tag gửi cho host gồm **cả project** (mỗi flow Word/Numeric chỉ 1 tag).
 Sửa sơ đồ trong lúc theo dõi: tag mới được gửi lại cho host (debounce 400 ms).
 
 ### Kiểm tra sơ đồ khác PLC
@@ -197,7 +200,6 @@ Chỉ đổi action thì không tính, vì không ảnh hưởng step nào sáng
 1. Kết quả GĐ 0 (các mục trong bảng ở trên). Đặc biệt: member của struct trên KV có phải node con không. Nếu PLC
    chỉ trả cả struct dưới dạng một giá trị (ExtensionObject) thì cần thêm bước giải mã struct.
 2. Sơ đồ Orchestrator / MacroStep: tô sáng macro step dựa vào gì (step con đang chạy, hay Busy của flow con)?
-3. Cây Project có nên đánh dấu sơ đồ nào đang có step chạy không? (Hiện chỉ tô sáng sơ đồ đang mở; bảng trong hộp thoại có cả project.)
 
 ## 9. Để sau
 - PLC đời cũ không có OPC UA (KV Nano, KV-5000/5500, KV-7000): `ITagReader` theo Host Link, đọc địa chỉ thiết bị

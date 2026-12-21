@@ -1746,3 +1746,7 @@ button.fr-finding:hover{border-color:var(--text3);}
 .pm-bad{color:var(--red);}
 .pm-modal .btn:disabled{opacity:.4;cursor:default;}
 .pm-empty{padding:10px;}
+/* PLC Monitor: running steps on tabs and project-tree items (plcMonitorApplyListMarks) */
+.pm-run{flex-shrink:0;padding:0 5px;border-radius:var(--radius-sm);font:600 var(--fs-xs) var(--font-mono);line-height:15px;color:var(--green);background:var(--green3);border:1px solid var(--green2);white-space:nowrap;}
+.tab .pm-run{margin-left:-2px;}
+.tree-item .pm-run{margin-right:4px;}

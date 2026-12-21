@@ -28,7 +28,9 @@ const pm = {
   watched: new Set<string>(),
   watchTimer: 0 as number,
   /** True from Connect until Disconnect: highlights are drawn only then. */
-  active: false
+  active: false,
+  /** Watch of the open diagram from its live canvas state (the plan may predate an edit). */
+  openWatch: null as PmDiagramWatch | null
 };
 
 function pmHost(): { postMessage(message: unknown): void } | null {
@@ -251,6 +253,7 @@ function plcMonitorApplyMarks(): void {
   if (!api || !diagram) return;
   const watch = GrafcetStudioPlcMonitor.api.buildWatchPlan(
     { ...(project as GrafcetStudioProject.Project), diagrams: [diagram] } as GrafcetStudioProject.Project, api, pmStepsOf).diagrams[0];
+  pm.openWatch = watch;
   pmEnsureWatched(watch);
   const reading = GrafcetStudioPlcMonitor.api.readDiagram(watch, pm.readings);
   const live = pmIsConnected();
@@ -292,9 +295,41 @@ function pmEnsureWatched(watch: PmDiagramWatch): void {
   }, PM_WATCH_DEBOUNCE_MS);
 }
 
+/**
+ * "● S3" on the tab and the project-tree item of every diagram with a running step, so flows that are not open can
+ * be followed too. Only while connected: stale or missing data shows no mark. renderTabs / renderTree call this
+ * after they rebuild their items.
+ */
+function plcMonitorApplyListMarks(): void {
+  document.querySelectorAll('.pm-run').forEach(el => el.remove());
+  if (!pm.active || !pmIsConnected() || !pm.plan) return;
+  const plan: PmPlan = pm.openWatch
+    ? { diagrams: pm.plan.diagrams.map(d => d.diagramId === pm.openWatch!.diagramId ? pm.openWatch! : d), tags: pm.plan.tags }
+    : pm.plan;
+  const running = GrafcetStudioPlcMonitor.api.runningSteps(plan, pm.readings);
+  const mark = (numbers: number[]): HTMLElement => {
+    const el = document.createElement('span');
+    el.className = 'pm-run';
+    el.textContent = '● ' + GrafcetStudioPlcMonitor.api.runningLabel(numbers);
+    el.title = 'PLC: đang chạy ' + numbers.map(n => 'step ' + n).join(', ');
+    return el;
+  };
+  document.querySelectorAll<HTMLElement>('#tabs-bar .tab[data-id]').forEach(tab => {
+    const numbers = running[tab.dataset.id || ''];
+    const name = tab.querySelector('.tab-name');
+    if (numbers && name) name.after(mark(numbers));
+  });
+  document.querySelectorAll<HTMLElement>('#tree-body .tree-item[data-type="diagram"]').forEach(item => {
+    const numbers = running[item.dataset.id || ''];
+    const name = item.querySelector('.tree-item-name');
+    if (numbers && name) name.after(mark(numbers));
+  });
+}
+
 function pmRefresh(): void {
   pmRenderStatusBar();
   plcMonitorApplyMarks();
+  plcMonitorApplyListMarks();
   pmRenderDialog();
 }
 
