@@ -1,6 +1,6 @@
 # Theo dõi step PLC trực tiếp (PLC Monitor) – OPC UA trước
 
-Ngày: 2026-12-21 · Trạng thái: thiết kế, chưa viết code
+Ngày: 2026-12-21 · Trạng thái: đã làm GĐ 1–3 trên nhánh `feat/plc-monitor`, đã thử với OPC UA server trong test; **chưa thử với PLC thật** (GĐ 0 còn chờ)
 
 ## 1. Mục tiêu
 Kết nối app với PLC thật, **chỉ đọc**, và tô sáng trên sơ đồ GRAFCET step nào đang chạy.
@@ -74,8 +74,8 @@ Cache NodeId trong một phiên, tìm lại sau khi kết nối lại.
 
 ### 3.6 Chương trình trong PLC khác sơ đồ đang mở
 Nếu sơ đồ đã sửa mà chưa nạp, app sẽ tô sai step mà không ai biết.
-Dùng mốc **"đã nạp"** của Output diff (docs/DESIGN_OUTPUT_DIFF.md): khi bật theo dõi, nếu chưa có mốc
-hoặc sơ đồ đã sửa sau thời điểm của mốc → hiện cảnh báo "Sơ đồ có thể khác chương trình trong PLC".
+Dùng mốc **"đã nạp"** của Output diff (docs/DESIGN_OUTPUT_DIFF.md): lúc đánh dấu, app lưu chữ ký step của sơ đồ;
+khi theo dõi, sơ đồ có chữ ký khác → cảnh báo "Sơ đồ có thể khác chương trình trong PLC" (chi tiết ở mục 6).
 
 ## 4. Chứng chỉ và bảo mật
 
@@ -103,73 +103,101 @@ toàn bộ phần chứng chỉ ở bản đầu.
   (trust on first use). Chứng chỉ đổi → hỏi lại, không tự chấp nhận.
 - Phía PLC: lần đầu PLC sẽ từ chối chứng chỉ app; người dùng chấp nhận nó một lần trên PLC / KV STUDIO.
 
-### Mặc định
-Hộp thoại kết nối có mục Bảo mật: **Tự chọn** (mặc định: lấy mức cao nhất PLC cho phép mà app hỗ trợ), None, Sign, SignAndEncrypt.
-Code hỗ trợ A và B ngay từ đầu (với thư viện thì đó chỉ là cấu hình), còn mức thực dùng thì GĐ 0 quyết định.
+### Mặc định (đã làm)
+Hộp thoại kết nối có mục Bảo mật:
+- **Tự chọn** (mặc định): dùng None nếu PLC cho phép. Vì app chỉ đọc nên đặt sự đơn giản lên trước. Nếu PLC không cho None thì dùng mức PLC đưa ra.
+- **None**: PLC không cho None thì báo lỗi, không tự chuyển sang mức khác.
+- **Có mã hoá**: chọn mức an toàn nhất PLC đưa ra; PLC chỉ có None thì báo lỗi.
+
+Mật khẩu **không lưu** (chỉ giữ trong bộ nhớ lúc kết nối); địa chỉ, mức bảo mật và user lưu trong project (`project.plcMonitor`).
+Chứng chỉ của PLC mà người dùng đã tin: `%APPDATA%\GrafcetStudio\pki\trusted-plcs.txt` (mỗi dòng một thumbprint).
 
 ## 5. Thư viện phía app (.NET 8)
 
 | Thư viện | Giấy phép | Ghi chú |
 |---|---|---|
-| OPCFoundation.NetStandard.Opc.Ua.Client | **phải kiểm tra** | Chính thức, cập nhật đều, khá nặng |
+| **OPCFoundation.NetStandard.Opc.Ua.Client 1.5.378.210** (đã chọn) | MIT (đã kiểm tra file LICENSE trong gói) | Chính thức. Bản 2.0.x chỉ hỗ trợ net10/net11/net48, app đang chạy net8, nên dùng bản 1.5.378.210 (cũng MIT, có net8.0) |
 | LibUA (nauful) | Apache 2.0 | Nhẹ, ít bảo trì, gói NuGet bị ẩn |
 | Workstation.UaClient | miễn phí | Không có bản mới từ 02/2024 |
 
-**Giấy phép phải kiểm tra trước khi chọn.** Trước đây UA-.NETStandard dùng giấy phép kép:
-RCL cho thành viên OPC Foundation, **GPL 2.0** cho những người còn lại. Ghi chú ban đầu nói "MIT từ 2.0.3",
-nhưng điều này chưa được xác nhận. Hãy mở file LICENSE trong **đúng gói và đúng version** sẽ dùng.
-Nếu vẫn là GPL thì app đóng mã không dùng được → chọn LibUA.
+Đã kiểm tra 2026-12-21: nuspec của 2.0.3 / 2.0.4 ghi `MIT`; file LICENSE.txt trong gói 1.5.378.210 (Client và Server)
+là "OPC Foundation MIT License 1.00". Khi nâng app lên net10 thì có thể chuyển sang 2.0.x.
 
-## 6. Thành phần
+## 6. Thành phần (đã làm)
 
 ### C# (`src/GrafcetStudio.App/Services/PlcMonitor/`)
-```csharp
-public interface ITagReader : IAsyncDisposable
-{
-    PlcConnectionState State { get; }           // Disconnected, Connecting, Connected, Reconnecting, Error
-    event Action<PlcConnectionState, string?> StateChanged;
-    event Action<IReadOnlyList<TagValue>> ValuesChanged;  // chỉ các tag vừa đổi
-    Task ConnectAsync(PlcEndpoint endpoint, CancellationToken ct);
-    Task WatchAsync(IReadOnlyList<string> tags, CancellationToken ct); // thay toàn bộ danh sách đang theo dõi
-    Task DisconnectAsync();
-}
+| File | Việc |
+|---|---|
+| `ITagReader.cs` | Interface đọc tag: `ConnectAsync`, `WatchAsync` (thay cả danh sách), `DisconnectAsync`, sự kiện `StatusChanged` / `ValuesChanged`. **Không có Write**: chỉ đọc theo cấu trúc, không chỉ theo quy ước |
+| `OpcUaTagReader.cs` | Bản OPC UA: chọn endpoint theo mức bảo mật, tự tạo chứng chỉ app, hỏi tin chứng chỉ PLC lần đầu, một subscription (sampling 100 ms, publishing 200 ms), tự kết nối lại sau 3 s khi mất keep-alive |
+| `TagNodeResolver.cs` | Tìm node theo tên: tầng đầu tìm theo chiều rộng dưới Objects (sâu tối đa 4 tầng, bỏ namespace 0), các tầng sau là node con; `arr[3]` là con `[3]` hoặc `3` của `arr`; tag dạng `ns=…;s=…` dùng nguyên NodeId |
+| `PlcTrustStore.cs` | Danh sách thumbprint đã tin |
+| `PlcMonitorService.cs` | Nhận `PLC_MONITOR` từ trang, giữ một reader, gom giá trị gửi trang tối đa ~10 lần/giây, trạng thái gửi ngay |
 
-public sealed record TagValue(string Tag, object? Value, bool Good, DateTime SourceTime);
-```
-- `OpcUaTagReader`: bản đầu tiên. Không có hàm Write trong interface → chỉ đọc theo cấu trúc, không chỉ theo quy ước.
-- `PlcMonitorService`: giữ một reader, gom các thay đổi và đẩy lên web tối đa ~10 lần/giây qua `WebMessageRouter`.
-  Kết nối và subscription chạy ngoài UI thread.
-- Tag không tìm thấy trên PLC → trả `Good = false` kèm lý do, không làm hỏng cả danh sách.
+Tag không tìm thấy hoặc chất lượng xấu được trả về `good = false` kèm lý do, không làm hỏng các tag khác.
 
-### Web (TS)
-- `StepWatchResolver` (cạnh `codegen/payload.ts`, dùng lại `resolveStepAddress` / `flowVariable` / `flowMemberTag`):
-  với mỗi sơ đồ trả về `{ diagram, mode, tags[], stepsActive(values) → stepId[] }`.
-- Thanh công cụ "PLC": ô địa chỉ, nút Kết nối / Ngắt, đèn trạng thái.
-- Canvas: class tô sáng step đang chạy; class xám khi dữ liệu cũ; nhãn "chưa theo dõi được" cho sơ đồ không đọc được.
+### Web
+| File | Việc |
+|---|---|
+| `ts/editor/plc-monitor.ts` | Logic thuần: `buildWatchPlan` (step → tag, dùng `resolveStepAddress` / `flowVariable` / `flowMemberTag` / `resolveStepValue` của codegen), `readDiagram` (giá trị → step đang chạy), chữ ký step |
+| `ts/editor/plc-monitor-ui.ts` | Hộp thoại Tools › PLC Monitor, mục "PLC:" trên thanh trạng thái, dải thông báo góc dưới canvas, tô sáng step |
+| `js/editor/canvas.js` | Gọi `plcMonitorApplyMarks()` sau mỗi lần vẽ |
+
+Cách đọc từng chế độ:
+- Địa chỉ step dạng `<tag>.<n>` (n ≤ 31) → bit n của tag; dạng khác → tag là bit của step.
+- Numeric → `StepNo` = giá trị step.
+- Tag chưa đọc được → step viền đứt; mất kết nối → step đang chạy chuyển xám.
+
+Chỉ sơ đồ đang mở được tô sáng; danh sách tag gửi cho host gồm **cả project** (mỗi flow Word/Numeric chỉ 1 tag).
+Sửa sơ đồ trong lúc theo dõi: tag mới được gửi lại cho host (debounce 400 ms).
+
+### Kiểm tra sơ đồ khác PLC
+Khi bấm "Đánh dấu đã nạp", app lưu **chữ ký step** (chế độ, step id, tag, bit/giá trị) của các sơ đồ có rung trong
+file đã đánh dấu vào `project.loadedBaseline.stepSignatures`. Hộp thoại PLC Monitor liệt kê sơ đồ đã đổi step sau đó
+(⚠) và sơ đồ chưa đánh dấu; dải thông báo trên canvas cảnh báo khi sơ đồ đang mở đã đổi.
+Chỉ đổi action thì không tính, vì không ảnh hưởng step nào sáng. Siemens chưa có rung nên chưa có mốc.
 
 ### Tin nhắn web ↔ host
 | Hướng | Loại | Nội dung |
 |---|---|---|
-| web → host | `plcMonitor.connect` | `{ endpoint, security, user? }` |
-| web → host | `plcMonitor.watch` | `{ tags: string[] }` |
-| web → host | `plcMonitor.disconnect` | `{}` |
-| host → web | `plcMonitor.status` | `{ state, message? }` |
-| host → web | `plcMonitor.values` | `{ values: [{ tag, value, good }] }` |
+| web → host | `PLC_MONITOR` | `{ action: 'connect', url, security: 'auto'\|'none'\|'secure', user, password }` |
+| web → host | `PLC_MONITOR` | `{ action: 'watch', tags: string[] }` |
+| web → host | `PLC_MONITOR` | `{ action: 'disconnect' }` (trang cũng gửi lệnh này khi tải lại) |
+| web → host | `PLC_MONITOR` | `{ action: 'trust', thumbprint }` → lưu rồi kết nối lại |
+| host → web | `receivePlcMonitor` | `{ kind: 'status', state, message, securityMode, certificate }`; state: disconnected, connecting, connected, reconnecting, untrusted, error |
+| host → web | `receivePlcMonitor` | `{ kind: 'values', values: [{ tag, value, good, error }] }` |
+
+### Test
+- `PlcMonitorTests.cs`: tìm node trên cây giả, service với reader giả, trust store, đọc payload.
+- `PlcMonitorOpcUaTests.cs`: **OPC UA server thật trong test** (gói Server cùng bộ, có cấu trúc giống PLC:
+  Objects → DeviceSet → KV-X520 → GlobalVars): đọc member theo tên, nhận giá trị khi đổi, None bị từ chối khi PLC chỉ
+  cho mã hoá, chứng chỉ lạ chờ người dùng rồi kết nối SignAndEncrypt, mất kết nối rồi tự nối lại.
+- `tests/web/plc-monitor.test.js`: Word / Numeric / Bool, member đã gán, DM100 sang DM101, địa chỉ tay, thiếu biến
+  flow, sơ đồ bỏ khỏi codegen, tag lỗi, chữ ký step.
 
 ## 7. Giai đoạn
 
-| GĐ | Nội dung | Xong khi |
+| GĐ | Nội dung | Trạng thái |
 |---|---|---|
-| 0 | Thử bằng UaExpert trên KV-X520 (không viết code) | Ghi lại: đường dẫn node của biến flow; namespace; chế độ bảo mật / đăng nhập PLC cho phép; cách tin chứng chỉ client trên KV; có thấy thiết bị MR không; đọc `ActiveWord` dạng DWord ra đúng không |
-| 1 | `ITagReader` + `OpcUaTagReader`: kết nối, ngắt, tự kết nối lại, chứng chỉ (mức A và B) | App kết nối được, đèn trạng thái đúng khi rút dây mạng rồi cắm lại |
-| 2 | `StepWatchResolver` + đăng ký tag lấy từ project (không nhập tay), hiện giá trị thô | Thấy giá trị ActiveWord / StepNo đổi theo máy |
-| 3 | Tô sáng step, trạng thái xám khi dữ liệu cũ, cảnh báo khi sơ đồ khác mốc "đã nạp" | Tính năng chính xong |
+| 0 | Thử bằng UaExpert trên KV-X520 (không viết code) | **Chờ người dùng**: ghi lại đường dẫn node của biến flow; namespace; chế độ bảo mật / đăng nhập PLC cho phép; cách tin chứng chỉ client trên KV; có thấy thiết bị MR không; member của struct có phải node con không |
+| 1 | Kết nối, ngắt, tự kết nối lại, chứng chỉ | Đã làm, thử với server trong test |
+| 2 | Danh sách tag lấy từ project, hiện giá trị thô | Đã làm (bảng trong hộp thoại) |
+| 3 | Tô sáng, xám khi dữ liệu cũ, cảnh báo sơ đồ khác mốc "đã nạp" | Đã làm, **chưa thử trong app thật** |
+
+### Thử với PLC thật
+1. Cài đặt phía PLC như mục 2; biến flow (FlowCode) đặt quyền OUT.
+2. App: Tools › PLC Monitor → nhập `opc.tcp://IP_PLC:4840` → Kết nối.
+3. Nếu hiện "Chưa tin chứng chỉ của PLC": so thumbprint với PLC rồi bấm "Tin PLC này". Nếu PLC từ chối chứng chỉ
+   của app: chấp nhận nó phía PLC (file ở `%APPDATA%\GrafcetStudio\pki\own`), hoặc chọn Bảo mật None nếu PLC cho phép.
+4. Cột "Giá trị" trong bảng cho biết từng tag đọc được hay không, và vì sao.
+   Nếu báo "not found under Objects": xem trong UaExpert PLC đặt biến ở đâu. Có thể nhập địa chỉ tay dạng
+   `ns=…;s=…` cho step để thử.
 
 ## 8. Câu hỏi còn mở
-1. Kết quả GĐ 0 (các mục trong bảng ở trên).
-2. Giấy phép thư viện OPC Foundation, ở đúng version sẽ dùng.
-3. Sơ đồ Orchestrator / MacroStep: tô sáng macro step dựa vào gì (step con đang chạy, hay Busy của flow con)?
-4. Nhiều sơ đồ đang mở cùng lúc: chỉ theo dõi sơ đồ đang xem, hay cả project? (Đề xuất: cả project, vì mỗi flow Word / Numeric chỉ tốn 1 mục.)
+1. Kết quả GĐ 0 (các mục trong bảng ở trên). Đặc biệt: member của struct trên KV có phải node con không. Nếu PLC
+   chỉ trả cả struct dưới dạng một giá trị (ExtensionObject) thì cần thêm bước giải mã struct.
+2. Sơ đồ Orchestrator / MacroStep: tô sáng macro step dựa vào gì (step con đang chạy, hay Busy của flow con)?
+3. Cây Project có nên đánh dấu sơ đồ nào đang có step chạy không? (Hiện chỉ tô sáng sơ đồ đang mở; bảng trong hộp thoại có cả project.)
 
 ## 9. Để sau
 - PLC đời cũ không có OPC UA (KV Nano, KV-5000/5500, KV-7000): `ITagReader` theo Host Link, đọc địa chỉ thiết bị

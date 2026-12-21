@@ -10,6 +10,7 @@ WPF Window (.NET 8, WebView2)
       ├─ TemplateManager (Handlebars.Net) + TemplateLoader
       ├─ AI: AiPermissionStore, AiAuditLog, Mcp/* (docs/DESIGN_MCP.md)
       ├─ File I/O, ConfigService
+      ├─ PLC Monitor: đọc PLC qua OPC UA, chỉ đọc (Services/PlcMonitor, docs/DESIGN_PLC_MONITOR.md)
       └─ Siemens TIA push (Bridge / Reflection / Unavailable)
 src/SimaticML                         dựng XML Siemens (FC, FB, DB, UDT)
 src/GrafcetStudio.TiaBridge.Shared    source + MSBuild dùng chung cho mọi bridge TIA
@@ -58,10 +59,11 @@ Template Handlebars nằm ở `templates/`, nạp bởi `TemplateLoader` theo t�
 | `READ_FLOW_RELATIONS` | đọc quan hệ flow từ file Excel |
 | `CHECK_FLOW_RELATIONS` / `SAVE_FLOW_RELATIONS` | kiểm / ghi các dòng quan hệ flow sửa trong app |
 | `LOAD_DEVICE_LIBRARY` / `VALIDATE_DEVICE_LIBRARY` / `SAVE_DEVICE_LIBRARY` | Device Library editor: đọc / kiểm / ghi `Devices.json` |
+| `PLC_MONITOR` | PLC Monitor: `connect` / `watch` / `disconnect` / `trust` (chỉ đọc, không có lệnh ghi) |
 
 Lưu và mở project là Export / Import JSON ở phía web (`editor/export.ts`), không qua C#.
 
-**C# → Web** (`ExecuteScriptAsync`, trong `WebViewBridgeService`): `receiveGeneratedCode`, `receiveError`, `receiveAiGrants`, `receiveMcpStatus`, `mcpHandleToolRequest`, `mcpCancelToolRequest`, `receiveCodegenPath`, `receiveSavedPaths`, `receiveTemplateFile`, `receiveSiemensTiaPushResult`, `receiveVariableWorkbook`, `receiveVariableWorkbookExport`, `receiveVariableWorkbookFile`, `receiveFlowRelations`, `receiveDeviceLibrary`, `receiveDeviceLibraryIssues`, `receiveDeviceLibrarySaved`.
+**C# → Web** (`ExecuteScriptAsync`, trong `WebViewBridgeService`): `receiveGeneratedCode`, `receiveError`, `receiveAiGrants`, `receiveMcpStatus`, `mcpHandleToolRequest`, `mcpCancelToolRequest`, `receiveCodegenPath`, `receiveSavedPaths`, `receiveTemplateFile`, `receiveSiemensTiaPushResult`, `receiveVariableWorkbook`, `receiveVariableWorkbookExport`, `receiveVariableWorkbookFile`, `receiveFlowRelations`, `receiveDeviceLibrary`, `receiveDeviceLibraryIssues`, `receiveDeviceLibrarySaved`, `receivePlcMonitor`.
 
 Đổi tên callback hoặc `type` phải sửa cả hai phía.
 
