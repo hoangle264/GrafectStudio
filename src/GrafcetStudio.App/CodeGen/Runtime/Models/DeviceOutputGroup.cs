@@ -32,7 +32,7 @@ public class DeviceCommandOutput
     /// <summary>True for value commands. Templates: <c>{{#if IsValueCommand}}</c>.</summary>
     public bool IsValueCommand => !string.IsNullOrWhiteSpace(ValueSignal);
 
-    /// <summary>Value command: Keyence move for <see cref="DataType"/> — DMOV for 32-bit types, else MOV.</summary>
+    /// <summary>Value command: Keyence move for <see cref="DataType"/> — MOV.D / MOV.L / MOV.F for 32-bit and real types, else MOV.</summary>
     public string MoveInstruction => DeviceValueFormat.MoveInstruction(DataType);
 
     public string PhysicalOutputRef { get; init; } = string.Empty;
@@ -148,7 +148,7 @@ public class DeviceCommandFlowOutput
     /// <summary>Value command: data type from the device library (INT when not set).</summary>
     public string DataType { get; init; } = string.Empty;
 
-    /// <summary>Value command: Keyence move for <see cref="DataType"/> — DMOV for 32-bit types, else MOV.</summary>
+    /// <summary>Value command: Keyence move for <see cref="DataType"/> — MOV.D / MOV.L / MOV.F for 32-bit and real types, else MOV.</summary>
     public string MoveInstruction => DeviceValueFormat.MoveInstruction(DataType);
 
     /// <summary>Value command: "activation" (P), "deactivation" (P0) or "continuous" (N).</summary>
@@ -200,13 +200,19 @@ public class DeviceCommandFlowGroup
 
 public static class DeviceValueFormat
 {
-    private static readonly HashSet<string> DoubleWordTypes = new(StringComparer.OrdinalIgnoreCase)
+    /// <summary>
+    /// KV-8000 writes the data type as a suffix on MOV (.D unsigned 32-bit, .L signed 32-bit, .F real); it rejects
+    /// "DMOV" (seen pasting into KV STUDIO 11, 2026-12-22). 16-bit types keep plain MOV.
+    /// </summary>
+    private static readonly Dictionary<string, string> MoveBySuffix = new(StringComparer.OrdinalIgnoreCase)
     {
-        "DINT", "UDINT", "DWORD", "REAL", "D", "DW", "32"
+        ["UDINT"] = "MOV.D", ["DWORD"] = "MOV.D", ["D"] = "MOV.D", ["DW"] = "MOV.D", ["32"] = "MOV.D",
+        ["DINT"] = "MOV.L",
+        ["REAL"] = "MOV.F"
     };
 
     public static string MoveInstruction(string? dataType)
-        => DoubleWordTypes.Contains((dataType ?? string.Empty).Trim()) ? "DMOV" : "MOV";
+        => MoveBySuffix.TryGetValue((dataType ?? string.Empty).Trim(), out var move) ? move : "MOV";
 
     /// <summary>5 → #5, -3 → #-3; registers and expressions stay as written.</summary>
     public static string KeyenceOperand(string? value)

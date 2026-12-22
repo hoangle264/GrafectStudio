@@ -289,7 +289,7 @@ public class AssignmentActionTests
             var point = Assert.Single(servo.Commands, command => command.CommandId == "Cmd.Point");
             Assert.True(point.IsValueCommand);
             Assert.Equal("DM100", point.ValueAddress);
-            Assert.Equal("DMOV", point.MoveInstruction);
+            Assert.Equal("MOV.L", point.MoveInstruction);
             Assert.Equal("MR500", point.PhysicalOutputRef);
             Assert.Equal(new[] { ("StepNo", 10, "#1"), ("StepNo", 20, "#5") },
                 point.FlowCommands.Select(command => (command.StepVar, command.StepValue, command.ValueOperand)).OrderBy(item => item.StepValue));
@@ -319,11 +319,24 @@ public class AssignmentActionTests
 
             var output = new KeyenceGenerator(templates, new SequenceResolver()).GenerateUnitContent(BuildServoPayload(path)).Replace("\r\n", "\n");
 
-            Assert.Contains("LD= StepNo #10\nDMOV #1 DM100", output);
-            Assert.Contains("LD= StepNo #20\nDMOV #5 DM100", output);
+            Assert.Contains("LD= StepNo #10\nMOV.L #1 DM100", output);
+            Assert.Contains("LD= StepNo #20\nMOV.L #5 DM100", output);
         }
         finally { File.Delete(path); }
     }
+
+    // KV-8000 takes the data type as a MOV suffix and rejects "DMOV".
+    [Theory]
+    [InlineData("UDINT", "MOV.D")]
+    [InlineData("dword", "MOV.D")]
+    [InlineData("32", "MOV.D")]
+    [InlineData("DINT", "MOV.L")]
+    [InlineData("REAL", "MOV.F")]
+    [InlineData("INT", "MOV")]
+    [InlineData("", "MOV")]
+    [InlineData(null, "MOV")]
+    public void MoveInstruction_UsesKeyenceSuffix(string? dataType, string expected)
+        => Assert.Equal(expected, DeviceValueFormat.MoveInstruction(dataType));
 
     [Fact]
     public void DevicePartial_SeesSourceFlowVariable()

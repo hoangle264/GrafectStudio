@@ -45,7 +45,7 @@ public class DeviceCommand
     [JsonPropertyName("valueSignal")]
     public string ValueSignal { get; init; } = string.Empty;
 
-    /// <summary>Value command data type: INT (default, Keyence MOV) or DINT (DMOV), REAL, ...</summary>
+    /// <summary>Value command data type: INT (default, Keyence MOV) or DINT (MOV.L), UDINT/DWORD (MOV.D), REAL (MOV.F), ...</summary>
     [JsonPropertyName("dataType")]
     public string DataType { get; init; } = string.Empty;
 
