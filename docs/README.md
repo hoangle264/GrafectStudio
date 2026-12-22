@@ -61,5 +61,6 @@ App không cần API key. AI ngoài (Claude Desktop, Claude Code, Cursor...) s�
 | [DESIGN_MCP.md](DESIGN_MCP.md) | Kế hoạch AI qua MCP (thay Gemini) |
 | [MCP_SETUP.md](MCP_SETUP.md) | Bật MCP và cấu hình Claude Desktop / Claude Code |
 | [DESIGN_PLC_MONITOR.md](DESIGN_PLC_MONITOR.md) | Theo dõi step trên PLC thật qua OPC UA (chỉ đọc) |
+| [DESIGN_KV_CLIPBOARD.md](DESIGN_KV_CLIPBOARD.md) | Copy sang KV STUDIO: dán chữ vào Mnemonic list, định dạng clipboard nhị phân (đang tìm hiểu) |
 | [TECH_DEBT.md](../TECH_DEBT.md) | Nợ kỹ thuật |
 | [instruction.md](../instruction.md) | Hướng dẫn phát triển phần web |
