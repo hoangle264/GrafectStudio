@@ -37,6 +37,9 @@ public class ResolvedFlow
 
     public IList<ResolvedStep> steps { get; init; } = new List<ResolvedStep>();
 
+    /// <summary>Number of steps in the flow (branches included), 0 when it has none.</summary>
+    public int stepCount => steps.Count;
+
     public IList<ResolvedStep> resolvedSteps => steps;
 
     public IList<ResolvedStep> sequence => steps;
