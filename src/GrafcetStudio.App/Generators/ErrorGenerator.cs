@@ -114,7 +114,7 @@ public sealed class ErrorGenerator : IErrorGenerator
             .GroupBy(v => v.Format)
             .Select(g => new
             {
-                type = g.Key,
+                structName = g.Key,
                 devices = g.Select(v => new
                 {
                     name = v.Label,
@@ -141,7 +141,8 @@ public sealed class ErrorGenerator : IErrorGenerator
             {
                 name            = v.Label,
                 label           = v.Label,
-                format          = v.Format,
+                kind            = Common.GeneratorContextBuilder.NormalizeDeviceKind(v.Format),
+                structName      = v.Format,
                 address         = v.Address,
                 signalAddresses = v.SignalAddresses
             })

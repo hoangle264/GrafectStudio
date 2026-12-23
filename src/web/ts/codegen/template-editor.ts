@@ -766,7 +766,7 @@ namespace GrafcetStudioTemplateEditor {
     return descend(base, GrafcetStudioLadderExpr.api.pathSegments(rest));
   }
 
-  // `{{#if (eq type "Alarm")}}` inside a list scope whose items are told apart by `type`: returns the
+  // `{{#if (eq structName "Alarm")}}` inside a list scope whose items are told apart by `structName`: returns the
   // node holding only Alarm items' fields, so suggestions in that branch don't mix in other kinds.
   function narrowedScope(condition: string, current: VarNode): VarNode | null {
     if (!current.discriminator || !current.variants || !current.variants.length) return null;

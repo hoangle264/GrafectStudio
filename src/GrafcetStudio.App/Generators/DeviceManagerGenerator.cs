@@ -1,3 +1,4 @@
+using GrafcetStudio.App.Generators.Common;
 using GrafcetStudio.Domain.Models;
 using System;
 using System.Collections.Generic;
@@ -21,8 +22,8 @@ public sealed class DeviceManagerGenerator : IDeviceManagerGenerator
             .GroupBy(deviceType => deviceType.Name, StringComparer.OrdinalIgnoreCase)
             .Select(group => new
             {
-                type = group.Key,
-                file = $"DeviceManager_{NormalizeDeviceKind(group.Key)}.st",
+                structName = group.Key,
+                file = $"DeviceManager_{GeneratorContextBuilder.NormalizeDeviceKind(group.Key)}.st",
                 signals = group.SelectMany(deviceType => deviceType.Signals).Where(signal => !signal.AppOnly).Select(signal => new
                 {
                     id = signal.Id,
@@ -32,7 +33,7 @@ public sealed class DeviceManagerGenerator : IDeviceManagerGenerator
                     comment = signal.Comment
                 }).ToList()
             })
-            .OrderBy(item => item.type, StringComparer.OrdinalIgnoreCase)
+            .OrderBy(item => item.structName, StringComparer.OrdinalIgnoreCase)
             .ToList();
 
         var devices = (payload.Variables ?? Enumerable.Empty<DeviceVariable>())
@@ -40,8 +41,8 @@ public sealed class DeviceManagerGenerator : IDeviceManagerGenerator
             {
                 name = v.Label,
                 label = v.Label,
-                type = v.Format,
-                format = v.Format,
+                kind = GeneratorContextBuilder.NormalizeDeviceKind(v.Format),
+                structName = v.Format,
                 address = v.Address,
                 signalAddresses = v.SignalAddresses
             })
@@ -49,11 +50,5 @@ public sealed class DeviceManagerGenerator : IDeviceManagerGenerator
 
         // project: the header line ";DEVICE:{{project.Plc.DeviceCode}}" of DeviceManager.hbs, as in Error.hbs.
         return JsonSerializer.Serialize(new { project = payload.Project, deviceTypes, devices }, JsonOptions);
-    }
-
-    private static string NormalizeDeviceKind(string? format)
-    {
-        if (string.IsNullOrWhiteSpace(format)) return "generic";
-        return new string(format.Trim().ToLowerInvariant().Select(ch => char.IsLetterOrDigit(ch) ? ch : '_').ToArray()).Trim('_');
     }
 }

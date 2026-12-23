@@ -25,7 +25,7 @@ public sealed class TemplateVariableNode
     public string? Discriminator { get; set; }
     /// <summary>
     /// List nodes only: one merged item per discriminator value (Name = the value), so a template branch
-    /// like {{#if (eq type "Alarm")}} can be offered only the fields Alarm items have.
+    /// like {{#if (eq structName "Alarm")}} can be offered only the fields Alarm items have.
     /// </summary>
     public List<TemplateVariableNode> Variants { get; } = new();
 }
@@ -173,10 +173,10 @@ public static class TemplateVariableCatalog
         return node;
     }
 
-    private static readonly string[] DiscriminatorFields = { "type", "format" };
+    private static readonly string[] DiscriminatorFields = { "structName", "type" };
 
     /// <summary>
-    /// When every item is an object with a string "type" (or "format") field, records one merged node per
+    /// When every item is an object with a string "structName" (or "type") field, records one merged node per
     /// value next to the union, so items of different kinds don't leak fields into each other's suggestions.
     /// </summary>
     private static void AddVariants(TemplateVariableNode node, List<JsonElement> items, int depth)

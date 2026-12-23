@@ -303,6 +303,25 @@ public class GeneratorSmokeTests
     }
 
     [Fact]
+    public void Devices_HaveTheSameKindAndStructName_InDeviceManagerAndUnitTemplates()
+    {
+        var payload = new CodegenPayload
+        {
+            Variables = new List<DeviceVariable> { new() { Label = "RC01", Format = "ST_RoboCylinder" } }
+        };
+
+        var manager = System.Text.Json.Nodes.JsonNode.Parse(new DeviceManagerGenerator().Generate(payload))!["devices"]![0]!.AsObject();
+        var unit = GrafcetStudio.App.Generators.Common.GeneratorContextBuilder.Build(payload, new GrafcetStudio.Domain.Resolution.SequenceResolver()).devices.Single();
+
+        Assert.Equal("ST_RoboCylinder", (string?)manager["structName"]);
+        Assert.Equal("st_robocylinder", (string?)manager["kind"]);
+        Assert.Equal("ST_RoboCylinder", unit.structName);
+        Assert.Equal("st_robocylinder", unit.kind);
+        Assert.False(manager.ContainsKey("type"));
+        Assert.False(manager.ContainsKey("format"));
+    }
+
+    [Fact]
     public void DeviceManagerGenerator_PassesTheProject_ForTheDeviceHeader()
     {
         // DeviceManager.hbs starts with ";DEVICE:{{project.Plc.DeviceCode}}"; without project it rendered ";DEVICE:".
