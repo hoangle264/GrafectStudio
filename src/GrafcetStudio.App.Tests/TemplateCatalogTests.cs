@@ -210,6 +210,28 @@ public class TemplateVariableCatalogTests
     }
 
     [Fact]
+    public void StepCount_IsOfferedAndRendersPerFlow()
+    {
+        static GrafcetStudio.Domain.Models.FlowInfo Flow(string name, int steps) => new()
+        {
+            Id = name,
+            Name = name,
+            Steps = Enumerable.Range(1, steps)
+                .Select(n => new GrafcetStudio.Domain.Models.Step { Id = $"{name}-{n}", Number = n, Label = $"S{n}", ExecAddress = $"@MR{n}00", DoneAddress = $"@MR{n}01" }).ToList()
+        };
+        var payload = Payload();
+        payload.Flows = new List<GrafcetStudio.Domain.Models.FlowInfo> { Flow("A", 3), Flow("B", 1), Flow("C", 0) };
+
+        var flows = TemplateVariableCatalog.Build("unit.hbs", payload).Children.Single(c => c.Name == "flows");
+        Assert.Contains(flows.Children, c => c.Name == "stepCount" && c.Kind == "number" && c.Sample == "3");
+
+        var context = GrafcetStudio.App.Generators.Common.GeneratorContextBuilder.Build(payload, new GrafcetStudio.Domain.Resolution.SequenceResolver());
+        var render = HandlebarsDotNet.Handlebars.Create().Compile(
+            "{{#each flows}}{{name}}={{stepCount}}{{#each steps}} {{../stepCount}}{{/each}};{{/each}}");
+        Assert.Equal("A=3 3 3 3;B=1 1;C=0;", render(context));
+    }
+
+    [Fact]
     public void Build_DevicePartial_StartsAtTheDeviceElement()
     {
         var root = TemplateVariableCatalog.Build("devices/cylinder.hbs", Payload());
