@@ -1699,6 +1699,8 @@ button.fr-finding:hover{border-color:var(--text3);}
 
 /* PLC Monitor (plc-monitor-ui.ts, docs/DESIGN_PLC_MONITOR.md) */
 .gf-step.plc-on .s-body{fill:rgba(57,211,83,.22);stroke:var(--green);stroke-width:2.5px;filter:drop-shadow(0 0 6px rgba(57,211,83,.55));}
+.gf-step.plc-on.plc-slow .s-body{fill:rgba(245,166,35,.28);stroke:var(--amber);filter:drop-shadow(0 0 6px rgba(245,166,35,.55));}
+.gf-trans .t-cond .fs-miss{fill:var(--amber);font-weight:700;}
 .gf-step.plc-done .s-body{fill:var(--blue3);stroke:var(--blue);stroke-width:2.5px;}
 .gf-step.plc-stale .s-body{fill:rgba(139,139,139,.22);stroke:var(--text3);stroke-width:2.5px;}
 .gf-step.plc-unknown .s-body{stroke:var(--text3);stroke-dasharray:3 3;}
@@ -1748,8 +1750,44 @@ button.fr-finding:hover{border-color:var(--text3);}
 .pm-bad{color:var(--red);}
 .pm-modal .btn:disabled{opacity:.4;cursor:default;}
 .pm-empty{padding:10px;}
-/* PLC Monitor: running steps on tabs and project-tree items (plcMonitorApplyListMarks) */
+/* PLC Monitor: running steps on tabs (plcMonitorApplyListMarks) */
 .pm-run{flex-shrink:0;padding:0 5px;border-radius:var(--radius-sm);font:600 var(--fs-xs) var(--font-mono);line-height:15px;color:var(--green);background:var(--green3);border:1px solid var(--green2);white-space:nowrap;}
 .pm-run.pm-run-done{color:var(--blue);background:var(--blue3);border-color:var(--blue);}
 .tab .pm-run{margin-left:-2px;}
-.tree-item .pm-run{margin-right:4px;}
+/* Flow status table (flow-status-ui.ts): right of the canvas while the PLC monitor is on */
+.flow-status{width:330px;flex-shrink:0;display:flex;background:var(--s1);border:1px solid var(--border);border-radius:var(--radius-lg);overflow:hidden;font:var(--fs-sm) var(--font-ui);color:var(--text);}
+.flow-status.is-hidden,.flow-status .fs-open,.flow-status.fs-collapsed .fs-body{display:none;}
+.flow-status.fs-collapsed{width:30px;}
+.flow-status.fs-collapsed .fs-open{display:block;width:100%;padding:12px 0;background:none;border:0;color:var(--text2);font:600 var(--fs-sm) var(--font-ui);writing-mode:vertical-rl;text-align:left;cursor:pointer;}
+.flow-status .fs-open:hover{color:#fff;background:var(--ide-hover);}
+.flow-status .fs-open.fs-has-slow{color:var(--amber);}
+.fs-body{flex:1;min-width:0;display:flex;flex-direction:column;}
+.fs-head{height:36px;flex-shrink:0;display:flex;align-items:center;justify-content:space-between;padding:0 8px 0 12px;border-bottom:1px solid var(--border);}
+.fs-head b{color:#fff;}
+.fs-sum{padding:8px 12px 0;color:var(--text2);}
+.fs-common{display:flex;align-items:center;gap:6px;padding:6px 12px 8px;color:var(--text2);border-bottom:1px solid var(--border);}
+.flow-status input{width:56px;height:24px;background:var(--bg);border:1px solid var(--border2);border-radius:var(--radius-sm);color:var(--text);font:var(--fs-sm) var(--font-ui);text-align:right;padding:0 4px;outline:none;}
+.flow-status input:focus{border-color:var(--blue);}
+.fs-rows{flex:1;overflow-y:auto;}
+.fs-unit{padding:6px 12px 4px;color:var(--text3);font-weight:600;background:var(--s2);}
+.fs-row{display:grid;grid-template-columns:10px minmax(0,1fr) auto 56px;gap:2px 10px;align-items:center;padding:6px 12px;border-bottom:1px solid rgba(255,255,255,.05);cursor:pointer;}
+.fs-row:hover{background:var(--ide-hover);}
+.fs-row:focus-visible{outline:1px solid var(--blue);outline-offset:-1px;}
+.fs-row.fs-current{background:var(--blue2);}
+.fs-dot{width:10px;height:10px;border-radius:50%;background:var(--text3);}
+.fs-run .fs-dot{background:var(--green);}
+.fs-slow .fs-dot{background:var(--amber);}
+.fs-name{color:#fff;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.fs-time{font-family:var(--font-mono);white-space:nowrap;}
+.fs-slow .fs-time{color:var(--amber);font-weight:700;}
+.fs-steps,.fs-wait{grid-column:2/-1;overflow-wrap:anywhere;}
+.fs-steps:empty,.fs-wait:empty{display:none;}
+.fs-slow .fs-wait{color:var(--amber);}
+.fs-unread .fs-wait,.fs-idle .fs-steps,.fs-idle .fs-time{color:var(--text3);}
+.fs-old .fs-dot{background:var(--text3);}
+.fs-old .fs-steps,.fs-old .fs-time{color:var(--text3);font-weight:400;}
+.fs-empty{padding:12px;color:var(--text3);}
+.fs-follow{position:absolute;left:10px;bottom:46px;z-index:6;padding:5px 10px;border-radius:var(--radius);font:var(--fs-sm) var(--font-ui);background:var(--s1);border:1px solid var(--border2);color:var(--text2);cursor:pointer;box-shadow:var(--shadow-md);}
+.fs-follow:hover{color:#fff;}
+.fs-follow.fs-on{border-color:var(--green);color:var(--green);}
+.fs-follow.is-hidden{display:none;}

@@ -141,6 +141,8 @@ Tag không tìm thấy hoặc chất lượng xấu được trả về `good = 
 |---|---|
 | `ts/editor/plc-monitor.ts` | Logic thuần: `buildWatchPlan` (step → tag, dùng `resolveStepAddress` / `flowVariable` / `flowMemberTag` / `resolveStepValue` của codegen), `readDiagram` (giá trị → step đang chạy), chữ ký step |
 | `ts/editor/plc-monitor-ui.ts` | Hộp thoại Tools › PLC Monitor, mục "PLC:" trên thanh trạng thái, dải thông báo góc dưới canvas, tô sáng step |
+| `ts/editor/flow-status.ts` | Logic thuần của bảng trạng thái flow: đọc điều kiện, tín hiệu còn thiếu, thời gian đứng, trạng thái |
+| `ts/editor/flow-status-ui.ts` | Bảng bên phải canvas, tô vàng step đứng quá lâu, tự chạy theo step |
 | `js/editor/canvas.js` | Gọi `plcMonitorApplyMarks()` sau mỗi lần vẽ |
 
 Cách đọc từng chế độ:
@@ -152,11 +154,29 @@ Cách đọc từng chế độ:
   theo địa chỉ Active, nên đổi lựa chọn không làm sơ đồ bị báo "đã đổi".
 - Tag chưa đọc được → step viền đứt; mất kết nối → step đang chạy chuyển xám.
 
-Sơ đồ đang mở được tô sáng trên canvas. Các sơ đồ khác: tab và mục trong cây Project của sơ đồ nào có step chạy
+Sơ đồ đang mở được tô sáng trên canvas. Các sơ đồ khác: tab của sơ đồ nào có step chạy
 thì có dấu xanh "● S3" (nhiều step: "● S3, S5 +2"), bấm vào để mở; **chỉ hiện khi đã kết nối**, mất kết nối thì dấu biến
-mất (người dùng chốt 2026-12-21: đánh dấu trên tab và cây, không chia canvas, không tự nhảy tab).
+mất (người dùng chốt 2026-12-21: không chia canvas, không tự nhảy tab; 2026-12-23: bỏ dấu trên cây, thay bằng bảng dưới đây).
 Danh sách tag gửi cho host gồm **cả project** (mỗi flow Word/Numeric chỉ 1 tag).
 Sửa sơ đồ trong lúc theo dõi: tag mới được gửi lại cho host (debounce 400 ms).
+
+### Bảng trạng thái flow (2026-12-23)
+Nằm bên phải canvas, chỉ hiện khi đã kết nối (mất kết nối: bảng xám, thời gian dừng lại). Mỗi flow một dòng, nhóm theo unit;
+flow bị loại khỏi codegen không có dòng.
+
+- **Trạng thái:** xanh = đang chạy; vàng = có step đứng quá giới hạn; xám = chưa chạy (chỉ step khởi đầu đang bật, hoặc
+  không step nào) hoặc chưa đọc được. Flow chờ Start vì vậy không bị báo vàng.
+- **Giới hạn:** `project.plcMonitor.slowSec` (mặc định 10 giây), riêng từng flow ở `slowByFlow[diagramId]`.
+- **Thời gian đứng:** tính lúc app thấy step bật. Step đã bật sẵn khi vừa kết nối (lại) thì ghi "≥".
+- **Đang chờ gì** (chỉ khi đứng quá lâu): theo rung app sinh ra trong `unit.hbs`, tức tín hiệu hoàn thành của action
+  (`complete.sensor` trong Devices.json) **và** điều kiện transition; thêm nhánh chưa tới ở AND-join. Tên → địa chỉ dùng đúng
+  danh sách biến của codegen (`buildCSharpFlow`). Tín hiệu đọc được mà chưa đạt thì nêu tên; không đọc được thì hiện nguyên
+  phần điều kiện đó. Template sửa khác `unit.hbs` thì phần này có thể không khớp.
+- **Tag của điều kiện** chỉ đăng ký khi flow đứng quá lâu, rồi giữ tới khi ngắt: không tốn mục theo dõi cho mọi điều kiện.
+  Các biến này cũng phải có quyền OUT phía PLC.
+- **Bảng luôn đọc theo Active**, kể cả khi "Hiện step" là Done (lúc đó cả hai tag được đăng ký).
+- **Tự chạy theo step:** bấm một dòng thì mở sơ đồ, phóng tới mức dễ đọc và cuộn tới step đang chạy. View chỉ di chuyển khi
+  step đổi. Kéo canvas bằng tay thì tự tắt; nút ở góc dưới canvas bật / tắt.
 
 ### Kiểm tra sơ đồ khác PLC
 Khi bấm "Đánh dấu đã nạp", app lưu **chữ ký step** (chế độ, step id, tag, bit/giá trị) của các sơ đồ có rung trong
@@ -179,6 +199,7 @@ Chỉ đổi action thì không tính, vì không ảnh hưởng step nào sáng
 - `PlcMonitorOpcUaTests.cs`: **OPC UA server thật trong test** (gói Server cùng bộ, có cấu trúc giống PLC:
   Objects → DeviceSet → KV-X520 → GlobalVars): đọc member theo tên, nhận giá trị khi đổi, None bị từ chối khi PLC chỉ
   cho mã hoá, chứng chỉ lạ chờ người dùng rồi kết nối SignAndEncrypt, mất kết nối rồi tự nối lại.
+- `tests/web/flow-status.test.js`: đọc điều kiện, tín hiệu còn thiếu, tín hiệu hoàn thành của action, thời gian đứng, trạng thái.
 - `tests/web/plc-monitor.test.js`: Word / Numeric / Bool, member đã gán, DM100 sang DM101, địa chỉ tay, thiếu biến
   flow, sơ đồ bỏ khỏi codegen, tag lỗi, chữ ký step, Active / Done; hộp thoại vẽ giá trị mới khi mở lại và khi có giá trị đến.
 

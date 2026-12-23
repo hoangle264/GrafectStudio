@@ -232,7 +232,6 @@ function renderTree(): void {
   const projectNameEl = document.getElementById('project-name-display');
   if (projectNameEl) projectNameEl.textContent = project.name;
   updateAlignBtns();
-  if (typeof plcMonitorApplyListMarks === 'function') plcMonitorApplyListMarks();
 }
 
 function makeFolderItem(u: GrafcetStudioProject.Unit, f: GrafcetStudioProject.UnitFolder, diags: TreeUiDiagramMeta[]): HTMLElement {

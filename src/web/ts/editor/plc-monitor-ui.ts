@@ -15,23 +15,33 @@ interface PmValuesMessage { kind: 'values'; values: { tag: string; value: unknow
 type PmMessage = PmStatusMessage | PmValuesMessage;
 
 /** Connection settings kept with the project (no password: that one lives only in the dialog). */
-interface PmSettings { url: string; security: string; user: string; show: PmShow; }
+interface PmSettings {
+  url: string; security: string; user: string; show: PmShow;
+  /** Flow status table: seconds after which a standing step is too long; per diagram id when it differs. */
+  slowSec: number;
+  slowByFlow: Record<string, number>;
+}
 
 const PM_MODAL_ID = 'modal-plc-monitor';
 const PM_WATCH_DEBOUNCE_MS = 400;
-const PM_STEP_CLASSES = ['plc-on', 'plc-done', 'plc-stale', 'plc-unknown'];
+const PM_SLOW_SEC = 10;
+const PM_STEP_CLASSES = ['plc-on', 'plc-done', 'plc-stale', 'plc-unknown', 'plc-slow'];
 
 const pm = {
   status: { kind: 'status', state: 'disconnected', message: '', securityMode: '', certificate: null } as PmStatusMessage,
   readings: {} as Record<string, PmReading>,
   plan: null as PmPlan | null,
+  /** The same plan read by Active, whatever "Hiện step" says: the flow status table needs the running steps. */
+  flowPlan: null as PmPlan | null,
   /** Tags last sent to the host. */
   watched: new Set<string>(),
   watchTimer: 0 as number,
   /** True from Connect until Disconnect: highlights are drawn only then. */
   active: false,
   /** Watch of the open diagram from its live canvas state (the plan may predate an edit). */
-  openWatch: null as PmDiagramWatch | null
+  openWatch: null as PmDiagramWatch | null,
+  /** The same, read by Active. */
+  openFlowWatch: null as PmDiagramWatch | null
 };
 
 function pmHost(): { postMessage(message: unknown): void } | null {
@@ -65,13 +75,20 @@ function pmStepsOf(diagramId: string): GrafcetStudioProject.Step[] {
 function pmBuildPlan(): PmPlan | null {
   const api = pmApi();
   if (!api) return null;
-  pm.plan = GrafcetStudioPlcMonitor.api.buildWatchPlan(project as GrafcetStudioProject.Project, api, pmStepsOf, pmSettings().show);
+  const build = (show: PmShow) => GrafcetStudioPlcMonitor.api.buildWatchPlan(project as GrafcetStudioProject.Project, api, pmStepsOf, show);
+  const show = pmSettings().show;
+  pm.plan = build(show);
+  pm.flowPlan = show === 'active' ? pm.plan : build('active');
+  flowStatusPlanChanged();
   return pm.plan;
 }
 
 function pmSettings(): PmSettings {
   const stored = (project as { plcMonitor?: Partial<PmSettings> }).plcMonitor || {};
-  return { url: stored.url || 'opc.tcp://192.168.0.10:4840', security: stored.security || 'auto', user: stored.user || '', show: stored.show === 'done' ? 'done' : 'active' };
+  return {
+    url: stored.url || 'opc.tcp://192.168.0.10:4840', security: stored.security || 'auto', user: stored.user || '', show: stored.show === 'done' ? 'done' : 'active',
+    slowSec: Number(stored.slowSec) > 0 ? Number(stored.slowSec) : PM_SLOW_SEC, slowByFlow: stored.slowByFlow || {}
+  };
 }
 
 function pmIsConnected(): boolean { return pm.status.state === 'connected'; }
@@ -101,9 +118,9 @@ function pmSetShow(value: string): void {
 
 /** Sends the plan's tags to the host; values of tags no longer watched are dropped, they would go stale unnoticed. */
 function pmWatch(plan: PmPlan): boolean {
-  pm.watched = new Set(plan.tags);
+  pm.watched = new Set([...plan.tags, ...(pm.flowPlan ? pm.flowPlan.tags : []), ...flowStatusTags()]);
   Object.keys(pm.readings).forEach(tag => { if (!pm.watched.has(tag)) delete pm.readings[tag]; });
-  return pmPost({ action: 'watch', tags: plan.tags });
+  return pmPost({ action: 'watch', tags: Array.from(pm.watched).sort() });
 }
 
 function pmConnect(): void {
@@ -115,8 +132,9 @@ function pmConnect(): void {
     toast('The address must start with opc.tcp:// (for example opc.tcp://192.168.0.10:4840).', { kind: 'warn' });
     return;
   }
-  (project as { plcMonitor?: PmSettings }).plcMonitor = { url, security, user, show: pmSettings().show };
+  (project as { plcMonitor?: PmSettings }).plcMonitor = { ...pmSettings(), url, security, user };
   saveProject();
+  flowStatusReset();
   const plan = pmBuildPlan();
   pm.readings = {};
   pm.active = true;
@@ -275,6 +293,8 @@ function plcMonitorApplyMarks(): void {
   const watch = GrafcetStudioPlcMonitor.api.buildWatchPlan(
     { ...(project as GrafcetStudioProject.Project), diagrams: [diagram] } as GrafcetStudioProject.Project, api, pmStepsOf, pmSettings().show).diagrams[0];
   pm.openWatch = watch;
+  pm.openFlowWatch = watch.show === 'active' ? watch : GrafcetStudioPlcMonitor.api.buildWatchPlan(
+    { ...(project as GrafcetStudioProject.Project), diagrams: [diagram] } as GrafcetStudioProject.Project, api, pmStepsOf, 'active').diagrams[0];
   pmEnsureWatched(watch);
   const reading = GrafcetStudioPlcMonitor.api.readDiagram(watch, pm.readings);
   const live = pmIsConnected();
@@ -282,6 +302,7 @@ function plcMonitorApplyMarks(): void {
   reading.active.forEach(id => { const el = document.getElementById('el-' + id); if (el) el.classList.add(live ? onClass : 'plc-stale'); });
   if (live) reading.unknown.forEach(id => { const el = document.getElementById('el-' + id); if (el) el.classList.add('plc-unknown'); });
   if (banner) pmRenderBanner(banner, watch, reading);
+  flowStatusApplyToCanvas();
 }
 
 function pmRenderBanner(banner: HTMLElement, watch: PmDiagramWatch, reading: GrafcetStudioPlcMonitor.DiagramReading): void {
@@ -295,6 +316,8 @@ function pmRenderBanner(banner: HTMLElement, watch: PmDiagramWatch, reading: Gra
     const badReading = bad.length ? pm.readings[bad[0].tag] : undefined;
     text = 'PLC: ' + (numbers.length ? PM_SHOW_TEXT[watch.show] + ' step ' + numbers.join(', ') : 'không step nào ' + PM_SHOW_TEXT[watch.show]);
     if (bad.length) text += ' · ' + bad.length + ' step chưa đọc được' + (badReading && badReading.error ? ' (' + bad[0].tag + ': ' + badReading.error + ')' : '');
+    const waiting = flowStatusWaitText(watch.diagramId);
+    if (waiting) text += ' · ' + waiting;
     const baseline = project.loadedBaseline;
     const marks = GrafcetStudioPlcMonitor.api.changedSinceMarked({ diagrams: [watch], tags: [] }, baseline ? baseline.stepSignatures : null);
     if (marks.changed.length) { text += ' · ⚠ sơ đồ đã đổi sau lần "Đánh dấu đã nạp"'; kind = 'warn'; }
@@ -306,7 +329,13 @@ function pmRenderBanner(banner: HTMLElement, watch: PmDiagramWatch, reading: Gra
 
 /** The open diagram may have been edited while watching: its new tags are sent to the host (debounced). */
 function pmEnsureWatched(watch: PmDiagramWatch): void {
-  if (watch.reason || watch.steps.every(s => pm.watched.has(s.tag)) || pm.watchTimer) return;
+  if (watch.reason || watch.steps.every(s => pm.watched.has(s.tag))) return;
+  pmScheduleWatch();
+}
+
+/** Sends the watch list again, once for several changes in a row. */
+function pmScheduleWatch(): void {
+  if (pm.watchTimer) return;
   pm.watchTimer = window.setTimeout(() => {
     pm.watchTimer = 0;
     if (!pm.active) return;
@@ -317,9 +346,8 @@ function pmEnsureWatched(watch: PmDiagramWatch): void {
 }
 
 /**
- * "● S3" (Done shown: "✓ S3") on the tab and the project-tree item of every diagram with such a step, so flows that are not open can
- * be followed too. Only while connected: stale or missing data shows no mark. renderTabs / renderTree call this
- * after they rebuild their items.
+ * "● S3" (Done shown: "✓ S3") on the tab of every diagram with such a step. Only while connected: stale or missing
+ * data shows no mark. renderTabs calls this after it rebuilds the tabs. Flows without a tab: the flow status table.
  */
 function plcMonitorApplyListMarks(): void {
   document.querySelectorAll('.pm-run').forEach(el => el.remove());
@@ -342,15 +370,11 @@ function plcMonitorApplyListMarks(): void {
     const name = tab.querySelector('.tab-name');
     if (numbers && name) name.after(mark(tab.dataset.id || '', numbers));
   });
-  document.querySelectorAll<HTMLElement>('#tree-body .tree-item[data-type="diagram"]').forEach(item => {
-    const numbers = running[item.dataset.id || ''];
-    const name = item.querySelector('.tree-item-name');
-    if (numbers && name) name.after(mark(item.dataset.id || '', numbers));
-  });
 }
 
 function pmRefresh(): void {
   pmRenderStatusBar();
+  flowStatusUpdate();
   plcMonitorApplyMarks();
   plcMonitorApplyListMarks();
   pmRenderDialog();
@@ -360,6 +384,8 @@ function pmRefresh(): void {
 function receivePlcMonitor(message: PmMessage): void {
   if (!message) return;
   if (message.kind === 'status') {
+    // A new session sends every value again; until then the old ones would pass for running steps.
+    if (message.state === 'connected' && !pmIsConnected()) { pm.readings = {}; flowStatusConnected(); }
     pm.status = message;
     if (message.state === 'disconnected' && !pm.active) pm.readings = {};
   } else if (message.kind === 'values' && pm.active) {

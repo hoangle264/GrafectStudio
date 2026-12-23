@@ -111,6 +111,7 @@
                     </g>
                 </svg>
                 <div class="pm-banner is-hidden" id="pm-banner" role="status"></div>
+                <button type="button" class="fs-follow is-hidden" id="fs-follow" onclick="flowStatusToggleFollow()" title="Sơ đồ tự cuộn tới step đang chạy. Kéo sơ đồ bằng tay thì tự tắt"></button>
                 <div class="conn-hint" id="conn-hint">Click on Step/Transition/ParallelBar to connect  ESC to cancel</div>
                 <div class="float-toolbar" id="float-toolbar" role="toolbar" aria-label="Canvas tools">
                 <button type="button" class="ft-btn active" data-tool="select" onclick="setTool('select')" title="Select / Move (V)" aria-label="Select / Move (V)"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4 2.5v11l3-2.6 2 4.1 1.6-.8-2-4h4z"/></svg></button>
@@ -217,7 +218,16 @@
             <section id="template-main-panel" class="virtual-panel is-hidden" aria-label="Template Editor"></section>
             <!-- Generate Code tab: filled by js/codegen/modal.js -->
             <section id="codegen-main-panel" class="virtual-panel is-hidden" aria-label="Generate Code"></section>
-        </section> <!-- Right Panel -->
+        </section> <!-- Flow status table (flow-status-ui.ts): shown while the PLC monitor is connected -->
+        <aside class="flow-status is-hidden" id="flow-status" aria-label="Trạng thái flow">
+            <button type="button" class="fs-open" id="fs-open" onclick="flowStatusCollapse(false)" title="Mở bảng trạng thái flow">Trạng thái flow</button>
+            <div class="fs-body">
+                <div class="fs-head"><b>Trạng thái flow</b><button type="button" class="btn" onclick="flowStatusCollapse(true)">Thu gọn</button></div>
+                <div class="fs-sum" id="fs-sum" role="status"></div>
+                <label class="fs-common">Quá lâu sau <input type="number" id="fs-limit" min="1" max="99999" onchange="flowStatusSetLimit(this.value)"> giây</label>
+                <div class="fs-rows" id="fs-rows"></div>
+            </div>
+        </aside> <!-- Right Panel -->
         <aside class="right-panel right-panel-tab-props" id="right-panel" aria-label="Properties and AI panel">
             <div class="panel-resizer" id="rpanel-resizer" title="Drag to resize (double-click to reset)"></div>
             <div class="rpanel-content" id="right-panel-content">
@@ -622,7 +632,9 @@
     <script src="js/editor/mcp-tools.js"></script>
     <script src="js/editor/mcp-proposals.js"></script>
     <script src="js/editor/plc-monitor.js"></script>
+    <script src="js/editor/flow-status.js"></script>
     <script src="js/editor/plc-monitor-ui.js"></script>
+    <script src="js/editor/flow-status-ui.js"></script>
 </body>
 
 </html>

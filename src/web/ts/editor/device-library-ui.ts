@@ -122,6 +122,7 @@ function dlLoad(): void {
 }
 
 function receiveDeviceLibrary(message: DlLoadedMessage): void {
+  if (typeof flowStatusReceiveLibrary === 'function' && flowStatusReceiveLibrary(message)) return;
   const state = dlState;
   if (!message || !state || message.requestId !== state.requestId) return;
   state.loading = false;
