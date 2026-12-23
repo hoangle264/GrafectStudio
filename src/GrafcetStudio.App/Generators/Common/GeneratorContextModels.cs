@@ -35,7 +35,8 @@ public sealed record DeviceContext
     public string label { get; init; } = string.Empty;
     public string name { get; init; } = string.Empty;
     public string kind { get; init; } = "generic";
-    public string format { get; init; } = string.Empty;
+    /// <summary>Struct Data name as written in StructData, e.g. "Cylinder"; <see cref="kind"/> is its normalized form.</summary>
+    public string structName { get; init; } = string.Empty;
     public string? address { get; init; }
     public string partialName { get; init; } = string.Empty;
     public string standardPartialName { get; init; } = string.Empty;

@@ -189,7 +189,7 @@ public class TemplateManager
         var explicitName = GetPropertyValue(device, "partialName") ?? GetPropertyValue(device, "PartialName");
         if (!string.IsNullOrWhiteSpace(explicitName)) return explicitName!;
 
-        var kind = GetPropertyValue(device, "DeviceKind") ?? GetPropertyValue(device, "kind") ?? GetPropertyValue(device, "DeviceFormat") ?? GetPropertyValue(device, "format");
+        var kind = GetPropertyValue(device, "DeviceKind") ?? GetPropertyValue(device, "kind") ?? GetPropertyValue(device, "DeviceFormat") ?? GetPropertyValue(device, "structName");
         if (string.IsNullOrWhiteSpace(kind)) return "device_generic";
 
         var normalized = new string(kind!.Trim().ToLowerInvariant().Select(ch => char.IsLetterOrDigit(ch) ? ch : '_').ToArray()).Trim('_');

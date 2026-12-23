@@ -64,7 +64,7 @@ public static class GeneratorContextBuilder
                 label = variable.Label,
                 name = variable.Label,
                 kind = kind,
-                format = variable.Format,
+                structName = variable.Format,
                 address = variable.Address,
                 partialName = $"device_{kind}",
                 standardPartialName = ResolveStandardDevicePartial(kind),

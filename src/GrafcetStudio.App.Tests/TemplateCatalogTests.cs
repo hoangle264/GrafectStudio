@@ -258,7 +258,7 @@ public class TemplateVariableCatalogTests
         var root = TemplateVariableCatalog.Build("simple/Error.hbs", payload);
         var groups = root.Children.Single(c => c.Name == "deviceGroups");
 
-        Assert.Equal("type", groups.Discriminator);
+        Assert.Equal("structName", groups.Discriminator);
         static List<string> Keys(TemplateVariableNode group) => group.Children.Single(c => c.Name == "devices")
             .Children.Single(c => c.Name == "signalAddresses").Children.Select(c => c.Name).ToList();
 
