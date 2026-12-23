@@ -243,6 +243,7 @@ const cvMove = (e) => {
     viewX = e.clientX - panSX;
     viewY = e.clientY - panSY;
     applyView();
+    flowStatusViewMoved(true);
     return;
   }
   if (selBoxing) {

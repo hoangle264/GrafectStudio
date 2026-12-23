@@ -379,6 +379,7 @@ function onWheel(e){
   viewX=mx-(mx-viewX)*f; viewY=my-(my-viewY)*f;
   viewScale=Math.max(.15,Math.min(4,viewScale*f));
   applyView();
+  flowStatusViewMoved(false);
 }
 
 // â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•

@@ -124,6 +124,8 @@ src/web/js/editor/shortcut-help.js
 src/web/js/ai/flow-review.js
 src/web/js/editor/plc-monitor.js
 src/web/js/editor/plc-monitor-ui.js
+src/web/js/editor/flow-status.js
+src/web/js/editor/flow-status-ui.js
 # Generated icons
 assets/icons/
 
