@@ -94,6 +94,37 @@ public static class TemplateCatalog
         }
     }
 
+    /// <summary>
+    /// Creates <c>files/project/&lt;name&gt;.hbs</c> with starter text and returns its path under the template root.
+    /// The name follows the loader's rules; an existing file is an error, never overwritten.
+    /// </summary>
+    public static string CreateProjectFile(string rootPath, string name)
+    {
+        if (string.IsNullOrWhiteSpace(rootPath)) throw new InvalidOperationException("Template Root is not set.");
+        var root = Path.GetFullPath(rootPath.Trim());
+        if (!Directory.Exists(root)) throw new DirectoryNotFoundException($"Template path not found: {root}");
+
+        var fileName = (name ?? string.Empty).Trim();
+        if (fileName.EndsWith(".hbs", StringComparison.OrdinalIgnoreCase)) fileName = fileName[..^4];
+        var problem = OutputFileCatalog.ValidateCustomName(fileName);
+        if (problem is not null) throw new InvalidOperationException($"Cannot create the file: {problem}.");
+
+        var relativePath = OutputFileCatalog.ProjectFilesFolder + "/" + fileName + ".hbs";
+        var fullPath = Path.Combine(root, OutputFileCatalog.ProjectFilesFolder, fileName + ".hbs");
+        if (File.Exists(fullPath)) throw new InvalidOperationException($"'{relativePath}' already exists.");
+
+        Directory.CreateDirectory(Path.GetDirectoryName(fullPath)!);
+        // CreateNew: fails instead of overwriting if the file appeared since the check.
+        using var stream = new FileStream(fullPath, FileMode.CreateNew, FileAccess.Write);
+        using var writer = new StreamWriter(stream, new System.Text.UTF8Encoding(false));
+        writer.Write(StarterText(fileName));
+        return relativePath;
+    }
+
+    /// <summary>Comments only, in block form, so a new file renders (no "empty file" warning) and opens in the Blocks view.</summary>
+    private static string StarterText(string name)
+        => ";" + name + "\n{{#each unitContexts}}\n;{{unit.label}}\n{{/each}}\n";
+
     private static void AddFolder(List<TemplateCatalogEntry> entries, string root, string folder, string platform, string group, string description, bool active, string note = "")
     {
         var path = System.IO.Path.Combine(root, folder);

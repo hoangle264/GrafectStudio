@@ -248,7 +248,7 @@ function cgRenderExportPick(): void {
     root.innerHTML = `<div class="cg-pick-head"><strong>File xuất</strong><span id="cg-pick-count" class="cg-count"></span><span class="cg-foot-spacer"></span>`
       + `<button class="cg-link-btn" onclick="cgSelectAllExportFiles(true)">tất cả</button><button class="cg-link-btn muted" onclick="cgSelectAllExportFiles(false)">bỏ hết</button></div>`
       + groups
-      + '<div class="cg-pick-hint">Lựa chọn được lưu theo project. Thêm file: đặt Ten.hbs vào templates/files/project/.</div>';
+      + '<div class="cg-pick-hint">Lựa chọn được lưu theo project. Thêm file: Template Editor → + File mới.</div>';
   }
   cgUpdateExportButtons();
 }

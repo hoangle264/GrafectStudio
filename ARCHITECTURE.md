@@ -48,6 +48,7 @@ Template Handlebars nằm ở `templates/`, nạp bởi `TemplateLoader` theo t�
 | `MCP_SETTINGS` | đọc trạng thái / bật / tắt MCP server |
 | `MCP_TOOL_RESULT` | trả lời một tool call MCP mà host đã gửi xuống bằng `mcpHandleToolRequest` |
 | `READ_TEMPLATE_FILE` / `WRITE_TEMPLATE_FILE` | đọc / ghi một file template cho Template Editor |
+| `CREATE_OUTPUT_TEMPLATE` | tạo file xuất tự thêm mới (`files/project/<Tên>.hbs`), không ghi đè |
 | `LIST_TEMPLATE_FILES` | liệt kê file trong thư mục template |
 | `SET_TEMPLATE_ROOT` | đổi thư mục template |
 | `VALIDATE_TEMPLATE` | kiểm cú pháp Handlebars |

@@ -79,6 +79,9 @@ public class WebMessageRouterTests
         Assert.Equal("T", Capture<ListTemplateFilesRequestedEvent, ListTemplateFilesPayload>("LIST_TEMPLATE_FILES", new { requestId = "r", rootPath = "T" }).RootPath);
         Assert.Equal("", Capture<ValidateTemplateRequestedEvent, ValidateTemplatePayload>("VALIDATE_TEMPLATE", new { requestId = "r", content = 5 }).Content);
 
+        var create = Capture<CreateOutputTemplateRequestedEvent, CreateOutputTemplatePayload>("CREATE_OUTPUT_TEMPLATE", new { requestId = "r", rootPath = "T", name = "Init" });
+        Assert.Equal(("r", "T", "Init"), (create.RequestId, create.RootPath, create.Name));
+
         var write = Capture<WriteTemplateFileRequestedEvent, WriteTemplateFilePayload>("WRITE_TEMPLATE_FILE", new { requestId = "r", rootPath = "T", relativePath = "a.hbs", content = "x" });
         Assert.Equal(("T", "a.hbs", "x"), (write.RootPath, write.RelativePath, write.Content));
     }
@@ -167,7 +170,7 @@ public class WebMessageRouterTests
         {
             "GENERATE_CODE", "AI_PERMISSIONS", "MCP_SETTINGS", "MCP_TOOL_RESULT", "EXPORT_CODE",
             "BROWSE_CODEGEN_PATH", "READ_TEMPLATE_FILE", "LIST_TEMPLATE_VARIABLES", "PREVIEW_TEMPLATE", "SET_TEMPLATE_ROOT",
-            "LIST_TEMPLATE_FILES", "VALIDATE_TEMPLATE", "WRITE_TEMPLATE_FILE", "PUSH_SIEMENS_LAD", "READ_VARIABLE_WORKBOOK",
+            "LIST_TEMPLATE_FILES", "VALIDATE_TEMPLATE", "CREATE_OUTPUT_TEMPLATE", "WRITE_TEMPLATE_FILE", "PUSH_SIEMENS_LAD", "READ_VARIABLE_WORKBOOK",
             "READ_FLOW_RELATIONS", "CHECK_FLOW_RELATIONS", "SAVE_FLOW_RELATIONS", "LOAD_DEVICE_LIBRARY", "VALIDATE_DEVICE_LIBRARY",
             "SAVE_DEVICE_LIBRARY", "EXPORT_VARIABLE_WORKBOOK", "VARIABLE_WORKBOOK_FILE", "PLC_MONITOR"
         };

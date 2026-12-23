@@ -150,6 +150,13 @@ public class ValidateTemplatePayload
     public string Content { get; set; } = string.Empty;
 }
 
+public class CreateOutputTemplatePayload
+{
+    public string RequestId { get; set; } = string.Empty;
+    public string RootPath { get; set; } = string.Empty;
+    public string Name { get; set; } = string.Empty;
+}
+
 public class WriteTemplateFilePayload
 {
     public string RequestId { get; set; } = string.Empty;
