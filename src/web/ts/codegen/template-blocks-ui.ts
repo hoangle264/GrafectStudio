@@ -401,15 +401,19 @@ namespace GrafcetStudioTemplateBlocksUi {
     const value = op === 'op' ? L().cmpField(raw) || raw : PATH_OPS.includes(op) ? raw : operandText(raw);
     const list = `tb-props-dl-${propsLists++}`;
     const options = disabled ? '' : fieldOptions(rungChain(key, el, op)).map(path => `<option value="${esc(path)}">`).join('');
-    return `<input class="pg-input mono" data-pk="op" data-el="${el}" data-op="${op}" list="${list}" value="${esc(value)}"`
+    return `<input class="pg-input mono" data-pk="op" data-slot="op" data-el="${el}" data-op="${op}" list="${list}" value="${esc(value)}"`
       + ` placeholder="${esc(placeholder)}" spellcheck="false"${disabled ? ' disabled' : ''}><datalist id="${list}">${options}</datalist>`;
   }
 
+  /** Block texts that take a dragged field (dropOnSlot). */
+  const FIELD_TEXTS = ['comment', 'output', 'each', 'cond'];
+
   /** A text box for a block's own text (comment, note, FOR EACH list, written field, IF test field). */
   function propsText(what: string, value: string, ci = 0, multiline = false): string {
+    const slot = FIELD_TEXTS.includes(what) ? ` data-slot="${what}"` : '';
     return multiline
       ? `<textarea class="pg-input mono tb-props-area" data-pk="${what}" data-ci="${ci}" rows="${Math.max(3, value.split('\n').length)}" spellcheck="false">${esc(value)}</textarea>`
-      : `<input class="pg-input mono" data-pk="${what}" data-ci="${ci}" value="${esc(value)}" spellcheck="false">`;
+      : `<input class="pg-input mono" data-pk="${what}"${slot} data-ci="${ci}" value="${esc(value)}" spellcheck="false">`;
   }
 
   const CONTACT_KINDS: [string, string][] = [['tag', 'Contact'], ['cmp', 'Compare (CMP)'], ['expr', 'Condition field']];
@@ -466,7 +470,7 @@ namespace GrafcetStudioTemplateBlocksUi {
     const insert = `<select class="pg-input" data-fbins="1"><option value="">Insert a field…</option>`
       + fields.map(path => `<option value="${esc(path)}">${esc(path)}</option>`).join('') + '</select>';
     const rows = propsRow('Instruction', propsSelect('ract', 'instr', [...INSTR_OPTIONS, ['FB', 'FB box']], 'FB'))
-      + `<textarea class="pg-input mono tb-props-area" data-pk="op" data-el="fb" data-op="fb" rows="${Math.max(3, rung.fb ? rung.fb.length + 1 : 3)}" spellcheck="false">${esc(text)}</textarea>`
+      + `<textarea class="pg-input mono tb-props-area" data-pk="op" data-slot="op" data-el="fb" data-op="fb" rows="${Math.max(3, rung.fb ? rung.fb.length + 1 : 3)}" spellcheck="false">${esc(text)}</textarea>`
       + (fields.length ? propsRow('Field', insert, 'Writes {{field}} where the cursor is in the box') : '')
       + '<div class="tb-props-note">Each line is written to the output as typed, after the condition (Ctrl+Enter applies). '
       + '<b>???</b> leaves a parameter out: the FB takes its default. Only {{field}} inside, no IF / FOR EACH.'
@@ -606,6 +610,7 @@ namespace GrafcetStudioTemplateBlocksUi {
   function bindProps(panel: HTMLElement): void {
     if (panel.dataset.tbBound) return;
     panel.dataset.tbBound = '1';
+    bindPropsDrop(panel);
     panel.addEventListener('click', event => {
       const button = (event.target as HTMLElement).closest<HTMLElement>('button[data-act], button[data-ract]');
       if (!button) return;
@@ -625,6 +630,33 @@ namespace GrafcetStudioTemplateBlocksUi {
       else if (event.key === 'Enter' && event.ctrlKey && target.matches('textarea[data-pk]')) { event.preventDefault(); (target as HTMLTextAreaElement).blur(); }
       else if (event.key === 'Escape' && target.matches('[data-pk]')) { event.preventDefault(); drawProps(); }
       event.stopPropagation();
+    });
+  }
+
+  /** A field dragged from the palette onto a box of the Properties panel: same as on that chip in the template. */
+  function bindPropsDrop(panel: HTMLElement): void {
+    const slotAt = (event: DragEvent): HTMLElement | null =>
+      dragging && 'field' in dragging ? (event.target as HTMLElement).closest<HTMLElement>('[data-slot]') : null;
+    const mark = (slot: HTMLElement | null): void => {
+      panel.querySelectorAll('.is-over').forEach(node => { if (node !== slot) node.classList.remove('is-over'); });
+      slot?.classList.add('is-over');
+    };
+    const onDrag = (event: DragEvent): void => {
+      const slot = slotAt(event);
+      mark(slot);
+      if (slot) event.preventDefault();
+    };
+    panel.addEventListener('dragenter', onDrag);
+    panel.addEventListener('dragover', onDrag);
+    panel.addEventListener('dragleave', event => { if (!panel.contains(event.relatedTarget as Node | null)) mark(null); });
+    panel.addEventListener('drop', event => {
+      const slot = slotAt(event);
+      const drag = dragging;
+      mark(null);
+      clearDrag();
+      if (!slot || !drag || !('field' in drag)) return;
+      event.preventDefault();
+      dropOnSlot(slot, drag.field);
     });
   }
 
@@ -743,7 +775,7 @@ namespace GrafcetStudioTemplateBlocksUi {
       case 'blank':
         return `${open('tb-blank-block')}${GRIP(key)}<span class="tb-faint">blank line</span>${DEL}</div>`;
       case 'comment':
-        return `${open('tb-comment')}${GRIP(key)}<span class="tb-kw">;</span><span class="tb-text" data-edit="comment" title="Double-click to edit">${withChips(block.text, ctx) || '&nbsp;'}</span>${DEL}</div>`;
+        return `${open('tb-comment')}${GRIP(key)}<span class="tb-kw">;</span><span class="tb-text" data-edit="comment" data-slot="comment" title="Double-click to edit, or drop a field to add it">${withChips(block.text, ctx) || '&nbsp;'}</span>${DEL}</div>`;
       case 'note':
         return `${open('tb-note', ' title="Template note: not written to the output"')}${GRIP(key)}<span class="tb-text" data-edit="note">${block.lines.map(esc).join('<br>') || '&nbsp;'}</span>${DEL}</div>`;
       case 'output':
@@ -822,7 +854,7 @@ namespace GrafcetStudioTemplateBlocksUi {
       + PALETTE.map(([kind, label, hint]) => `<div class="tb-pal-item tb-pal-${kind}" draggable="true" data-new="${kind}" title="${esc(hint)}">${esc(label)}</div>`).join('')
       + '<div class="tb-pal-title">Fields <small>at the selected block</small></div>'
       + `<div class="tb-vars">${fieldsHtml()}</div>`
-      + '<div class="tb-pal-help">Drag blocks and fields into the template. Double-click a chip or comment to edit it. Click a block, or a contact / output in a rung, to change it in Properties. "/" switches the picked contact between NO and NC. Del deletes the selected block or contact, Ctrl+Z / Ctrl+Y undo / redo.</div>';
+      + '<div class="tb-pal-help">Drag blocks and fields into the template: they go to the gap that opens nearest the pointer. Hold near the top or bottom edge to scroll. Double-click a chip or comment to edit it. Click a block, or a contact / output in a rung, to change it in Properties. "/" switches the picked contact between NO and NC. Del deletes the selected block or contact, Ctrl+Z / Ctrl+Y undo / redo.</div>';
   }
 
   // ---------- drawing ----------
@@ -1285,7 +1317,7 @@ namespace GrafcetStudioTemplateBlocksUi {
   }
 
   function dropOnOperand(slot: HTMLElement, field: FieldDrag): void {
-    const host = slot.closest<HTMLElement>('.tb-block[data-addr]');
+    const host = slot.closest<HTMLElement>('[data-addr]');
     if (!host) return;
     const key = host.dataset.addr || '';
     const block = T().blockAt(model, T().parseAddr(key));
@@ -1339,25 +1371,130 @@ namespace GrafcetStudioTemplateBlocksUi {
     const kind = slot.dataset.slot;
     if (kind === 'each' && block.kind === 'each') block.list = path;
     else if (kind === 'output' && block.kind === 'output') block.path = path;
+    else if (kind === 'comment' && block.kind === 'comment') block.text += (/[^\s:=([/-]$/.test(block.text) ? ' ' : '') + `{{${path}}}`;
     else if (kind === 'cond' && block.kind === 'if' && block.conds[Number(slot.dataset.ci || 0)]) block.conds[Number(slot.dataset.ci || 0)].field = path;
     else return;
     apply(next, key);
   }
 
+  // ---------- where a drag lands ----------
+  // The whole canvas takes a drop: a block goes to the gap nearest the pointer, a field to the operand it is over
+  // (or, away from one, to the nearest gap as a new IF / FOR EACH). The marked target is always what a drop does.
+
+  /** This close (px) to the bottom edge of an IF / FOR EACH, a drop goes after the block, not into it. */
+  const AFTER_EDGE = 8;
+  /** How far (px) from a chip in a block's header a dragged field still counts as on the chip. */
+  const CHIP_REACH = 48;
+  /** Auto-scroll: height of the band at the top / bottom of the canvas, and the speed at its edge (px per second). */
+  const SCROLL_BAND = 110;
+  const SCROLL_SPEED = 2600;
+  /** No dragover for this long (ms): the pointer left the window, stop scrolling. */
+  const DRAG_STALE = 400;
+
+  let dragPoint = { x: 0, y: 0, at: 0 };
+  let scrollFrame = 0;
+
   function clearDrag(): void {
     dragging = null;
+    cancelAnimationFrame(scrollFrame);
+    scrollFrame = 0;
     if (!root) return;
-    root.classList.remove('tb-dragging');
-    root.querySelectorAll('.is-over').forEach(node => node.classList.remove('is-over'));
+    root.classList.remove('tb-dragging', 'tb-dragging-field');
+    root.querySelectorAll('.is-drag-source').forEach(node => node.classList.remove('is-drag-source'));
+    markTarget(null);
   }
 
-  function dropTarget(event: Event): HTMLElement | null {
-    const target = event.target as HTMLElement | null;
+  function markTarget(target: HTMLElement | null): void {
+    if (!root || target?.classList.contains('is-over')) return;
+    root.querySelectorAll('.is-over').forEach(node => node.classList.remove('is-over'));
+    target?.classList.add('is-over');
+  }
+
+  /** The operand / chip of `host` nearest the point; null when none is within `reach`. */
+  function nearestSlot(host: HTMLElement, x: number, y: number, reach: number): HTMLElement | null {
+    let best: HTMLElement | null = null;
+    let bestAt = reach;
+    host.querySelectorAll<HTMLElement>('[data-slot]').forEach(slot => {
+      const box = slot.getBoundingClientRect();
+      const at = Math.hypot(Math.max(box.left - x, 0, x - box.right), Math.max(box.top - y, 0, y - box.bottom));
+      if (at <= bestAt) { best = slot; bestAt = at; }
+    });
+    return best;
+  }
+
+  /** The gap nearest `y` in the innermost block list under the pointer. */
+  function nearestGap(target: HTMLElement, y: number): HTMLElement | null {
+    const canvas = root ? root.querySelector<HTMLElement>('.tb-canvas') : null;
+    if (!canvas || !canvas.contains(target)) return null;
+    let list = target.closest<HTMLElement>('.tb-body');
+    // on the THEN / ELSE label or padding: into that branch
+    let branch = target.closest<HTMLElement>('.tb-branch-box');
+    if (target.classList.contains('tb-if')) {
+      // on the strip between THEN and ELSE: still the end of THEN
+      const [then, other] = Array.from(target.querySelectorAll<HTMLElement>(':scope > .tb-branch-box'));
+      if (other && y >= then.getBoundingClientRect().bottom && y <= other.getBoundingClientRect().top) branch = then;
+    }
+    if (branch && (!list || list.contains(branch))) list = branch.querySelector<HTMLElement>(':scope > .tb-body');
+    if (!list) list = canvas.querySelector<HTMLElement>('.tb-view');
+    // a block cannot go into itself: over its own inside, use the gaps around it
+    const moved = dragging && 'move' in dragging ? canvas.querySelector<HTMLElement>(`.tb-block[data-addr="${dragging.move}"]`) : null;
+    if (moved && list && moved.contains(list)) list = moved.parentElement;
+    for (let block = list?.closest<HTMLElement>('.tb-block'); block && y > block.getBoundingClientRect().bottom - AFTER_EDGE; block = list?.closest<HTMLElement>('.tb-block')) {
+      list = block.parentElement;
+    }
+    let best: HTMLElement | null = null;
+    let bestAt = Infinity;
+    Array.from(list ? list.children : []).forEach(node => {
+      if (!node.classList.contains('tb-drop')) return;
+      const box = node.getBoundingClientRect();
+      // to the edges, not the middle: the marked gap is open, and opening it must not make another one nearer
+      const at = Math.max(box.top - y, 0, y - box.bottom);
+      if (at < bestAt) { best = node as HTMLElement; bestAt = at; }
+    });
+    return best;
+  }
+
+  /** What a drop at this point lands on: an operand / chip ([data-slot]) or a gap (data-list + data-index). */
+  function dropTarget(target: HTMLElement | null, x: number, y: number): HTMLElement | null {
     if (!target || !dragging) return null;
-    const zone = target.closest<HTMLElement>('.tb-drop');
-    if (zone) return zone;
-    const slot = target.closest<HTMLElement>('[data-slot]');
-    return slot && 'field' in dragging ? slot : null;
+    if ('field' in dragging) {
+      // a list or an object has no text of its own: over a comment it goes to the gap, like away from any chip
+      const comment = target.closest<HTMLElement>('.tb-comment');
+      if (comment) {
+        return dragging.field.kind === 'list' || dragging.field.kind === 'object' ? nearestGap(target, y)
+          : comment.querySelector<HTMLElement>('[data-slot]');
+      }
+      const slot = target.closest<HTMLElement>('[data-slot]');
+      if (slot) return slot;
+      const part = target.closest<HTMLElement>('.tb-cell, .tb-pill');
+      const head = part ? null : target.closest<HTMLElement>('.tb-head, .tb-output');
+      const near = part ? nearestSlot(part, x, y, Infinity) : head ? nearestSlot(head, x, y, CHIP_REACH) : null;
+      if (near) return near;
+    }
+    return nearestGap(target, y);
+  }
+
+  /** Scrolls the canvas while a drag is held near its top or bottom edge, faster the closer to the edge. */
+  function scrollWhileDragging(last: number): void {
+    scrollFrame = requestAnimationFrame(now => {
+      const canvas = root ? root.querySelector<HTMLElement>('.tb-canvas') : null;
+      if (!dragging || !canvas) { scrollFrame = 0; return; }
+      const box = canvas.getBoundingClientRect();
+      const { x, y } = dragPoint;
+      const inside = x >= box.left && x <= box.right && y >= box.top && y <= box.bottom;
+      if (performance.now() - dragPoint.at > DRAG_STALE) markTarget(null);
+      else if (inside) {
+        const band = Math.min(SCROLL_BAND, box.height / 4);
+        const up = Math.max(0, 1 - (y - box.top) / band);
+        const down = Math.max(0, 1 - (box.bottom - y) / band);
+        const before = canvas.scrollTop;
+        const step = (down * down - up * up) * SCROLL_SPEED * Math.min(now - last, 50) / 1000;
+        if (step) canvas.scrollTop = before + (step > 0 ? Math.ceil(step) : Math.floor(step));
+        // the content moved under a still pointer: mark what is there now
+        if (canvas.scrollTop !== before) markTarget(dropTarget(document.elementFromPoint(x, y) as HTMLElement | null, x, y));
+      }
+      scrollWhileDragging(now);
+    });
   }
 
   function bind(container: HTMLElement): void {
@@ -1419,27 +1556,43 @@ namespace GrafcetStudioTemplateBlocksUi {
       else if (source.dataset.new) dragging = { add: source.dataset.new as NewKind };
       else if (source.dataset.field) dragging = { field: JSON.parse(source.dataset.field) as FieldDrag };
       else return;
-      event.dataTransfer.setData('text/plain', 'template-block');
+      event.dataTransfer.setData('application/x-template-block', '1');
       event.dataTransfer.effectAllowed = 'copyMove';
-      container.classList.add('tb-dragging');
+      const block = source.dataset.drag !== undefined ? source.closest<HTMLElement>('.tb-block') : null;
+      // after the event: Chromium drops the drag when something covers its source during dragstart
+      window.setTimeout(() => {
+        if (!dragging) return;
+        container.classList.add('tb-dragging');
+        container.classList.toggle('tb-dragging-field', 'field' in dragging);
+        block?.classList.add('is-drag-source');
+        cancelAnimationFrame(scrollFrame);
+        scrollWhileDragging(performance.now());
+      }, 0);
     });
-    container.addEventListener('dragover', event => {
-      const target = dropTarget(event);
-      if (!target) return;
-      event.preventDefault();
-      if (!target.classList.contains('is-over')) {
-        container.querySelectorAll('.is-over').forEach(node => node.classList.remove('is-over'));
-        target.classList.add('is-over');
-      }
-    });
+    const onDrag = (event: DragEvent): void => {
+      if (!dragging) return;
+      dragPoint = { x: event.clientX, y: event.clientY, at: performance.now() };
+      const target = dropTarget(event.target as HTMLElement, event.clientX, event.clientY);
+      markTarget(target);
+      if (target) event.preventDefault();
+    };
+    // dragenter too: when a gap opens under the pointer, Chromium asks only that event whether a drop is allowed
+    container.addEventListener('dragenter', onDrag);
+    container.addEventListener('dragover', onDrag);
     container.addEventListener('drop', event => {
-      const target = dropTarget(event);
+      const target = dropTarget(event.target as HTMLElement, event.clientX, event.clientY);
       const drag = dragging;
       clearDrag();
       if (!target || !drag) return;
       event.preventDefault();
-      if (target.classList.contains('tb-drop')) dropOnZone(target, drag);
-      else if ('field' in drag) dropOnSlot(target, drag.field);
+      if (target.dataset.slot !== undefined) {
+        if ('field' in drag) dropOnSlot(target, drag.field);
+        return;
+      }
+      const before = lastText;
+      dropOnZone(target, drag);
+      // a block added at the bottom edge makes the template longer: show all of it
+      if (lastText !== before) container.querySelector('.tb-block.is-selected')?.scrollIntoView({ block: 'nearest' });
     });
     container.addEventListener('dragend', clearDrag);
   }

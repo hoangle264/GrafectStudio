@@ -103,14 +103,17 @@
 .tb-field i{font-style:normal;font-size:10px;color:var(--text3);min-width:18px;}
 .tb-field .tb-k-list{color:var(--blue);}
 .tb-field .tb-k-obj{color:var(--purple);}
-.tb-canvas{flex:1;min-width:0;overflow:auto;padding:10px 14px;outline:none;}
+.tb-canvas{flex:1;min-width:0;overflow:auto;padding:10px 14px 64px;outline:none;overflow-anchor:none;}
 
+/* gaps between blocks: a drag picks the nearest one, and only that one opens */
 .tb-drop{height:3px;border-radius:3px;margin:-1px 0;}
-.tb-drop-empty{height:auto;margin:0;padding:6px;border:1px dashed var(--border2);color:var(--text3);font-size:var(--fs-xs);text-align:center;}
-.tb-dragging .tb-drop{height:12px;margin:0;border:1px dashed var(--border2);}
-.tb-dragging .tb-drop-empty{height:auto;}
-.tb-drop.is-over{border-color:var(--cyan) !important;background:rgba(34,211,238,.15);}
-.tb-slot.is-over{outline:2px solid var(--cyan);border-radius:3px;}
+.tb-drop-empty{height:auto;margin:0;padding:12px 6px;border:1px dashed var(--border2);color:var(--text3);font-size:var(--fs-xs);text-align:center;}
+.tb-drop.is-over:not(.tb-drop-empty){box-sizing:border-box;height:30px;border:2px solid var(--cyan);background:rgba(34,211,238,.22);}
+.tb-drop-empty.is-over{border-color:var(--cyan);background:rgba(34,211,238,.15);color:var(--text);}
+.tb-block.is-drag-source{opacity:.45;}
+.tb-slot.is-over,.tb-text.is-over,.tb-props .is-over{outline:2px solid var(--cyan);border-radius:3px;}
+.tb-dragging-field .tb-text[data-slot]{outline:1px dashed var(--cyan);border-radius:3px;}
+.tb-dragging-field .tb-text.is-over{outline:2px solid var(--cyan);}
 
 .tb-block{position:relative;}
 .tb-block.is-selected{box-shadow:0 0 0 2px var(--cyan);}
@@ -145,7 +148,7 @@ textarea.tb-edit{width:100%;resize:vertical;}
 .tb-ladder .is-picked{outline:2px solid var(--amber);outline-offset:1px;}
 .tb-opslot{display:inline-flex;align-items:center;border-radius:3px;cursor:text;}
 .tb-opslot:hover{background:rgba(255,255,255,.06);}
-.tb-dragging .tb-opslot{outline:1px dashed var(--cyan);}
+.tb-dragging-field .tb-opslot{outline:1px dashed var(--cyan);}
 .tb-opslot.is-over{outline:2px solid var(--cyan);}
 .tb-edit-op{font-family:var(--font-mono);font-size:var(--fs-xs);min-width:8ch;}
 
@@ -173,5 +176,5 @@ textarea.tb-edit{width:100%;resize:vertical;}
 .tb-fb-t{fill:var(--amber);font-family:var(--font-mono);font-size:9px;font-weight:700;}
 .tb-cell-fb .tb-fb-text{position:absolute;left:30px;right:16px;top:40px;display:block;font-family:var(--font-mono);font-size:11px;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:left;}
 .tb-cell-fb .tb-fb-more{position:absolute;right:16px;top:27px;font-size:9px;color:var(--text3);}
-.tb-dragging .tb-cell-fb{outline:1px dashed var(--cyan);}
+.tb-dragging-field .tb-cell-fb{outline:1px dashed var(--cyan);}
 .tb-cell-fb.is-over{outline:2px solid var(--cyan);}
