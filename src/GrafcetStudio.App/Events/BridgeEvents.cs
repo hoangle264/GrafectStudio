@@ -54,6 +54,10 @@ public class ValidateTemplateRequestedEvent : PubSubEvent<ValidateTemplatePayloa
 {
 }
 
+public class CreateOutputTemplateRequestedEvent : PubSubEvent<CreateOutputTemplatePayload>
+{
+}
+
 public class WriteTemplateFileRequestedEvent : PubSubEvent<WriteTemplateFilePayload>
 {
 }

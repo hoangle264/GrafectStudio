@@ -218,6 +218,55 @@ public class CustomOutputFileTests
     }
 
     [Fact]
+    public void TemplateEditor_NewFile_IsListedLoadedAndRendersWithoutWarning()
+    {
+        var root = MakeRoot();
+        try
+        {
+            Assert.Equal("files/project/Init.hbs", TemplateCatalog.CreateProjectFile(root, " Init.hbs "));
+
+            Assert.True(TemplateCatalog.List(root).Single(e => e.Path == "files/project/Init.hbs").Active);
+            var content = File.ReadAllText(Path.Combine(root, "files", "project", "Init.hbs"));
+            var output = Generate(TwoUnitPayload(), ProjectFile("Init", content));
+            var init = Assert.Single(output.Files, file => file.Path == "Init.mnm");
+            Assert.Contains(";Loader", init.Content);
+            Assert.Contains(";Press", init.Content);
+            Assert.DoesNotContain(output.Warnings, warning => warning.Contains("Init.mnm"));
+        }
+        finally { Directory.Delete(root, true); }
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("System")]
+    [InlineData("Unit_A")]
+    [InlineData("../Init")]
+    [InlineData("a/b")]
+    public void TemplateEditor_NewFile_RejectsBadNames(string name)
+    {
+        var root = MakeRoot();
+        try
+        {
+            Assert.Throws<InvalidOperationException>(() => TemplateCatalog.CreateProjectFile(root, name));
+            Assert.Empty(Directory.EnumerateFileSystemEntries(root));
+        }
+        finally { Directory.Delete(root, true); }
+    }
+
+    [Fact]
+    public void TemplateEditor_NewFile_NeverOverwrites()
+    {
+        var root = MakeRoot(("files/project/Init.hbs", "; mine"));
+        try
+        {
+            var error = Assert.Throws<InvalidOperationException>(() => TemplateCatalog.CreateProjectFile(root, "init"));
+            Assert.Contains("already exists", error.Message);
+            Assert.Equal("; mine", File.ReadAllText(Path.Combine(root, "files", "project", "Init.hbs")));
+        }
+        finally { Directory.Delete(root, true); }
+    }
+
+    [Fact]
     public void TemplateEditor_VariablesOfAProjectFileIncludeUnitContexts()
     {
         var root = TemplateVariableCatalog.Build("files/project/Init.hbs", TwoUnitPayload());

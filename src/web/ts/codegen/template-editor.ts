@@ -212,6 +212,7 @@ namespace GrafcetStudioTemplateEditor {
             <div class="template-editor-pickers">
               <select id="template-editor-platform" class="modal-select" title="Platform" onchange="switchTemplateEditorPlatform(this.value)"></select>
               <select id="template-editor-select" class="modal-select" onchange="switchTemplateEditorPreset(this.value)"></select>
+              <button id="template-editor-new" class="btn" onclick="toggleTemplateEditorNewFile()" title="Tạo file .hbs mới trong templates/files/project, sinh ra một file .mnm riêng">+ File mới</button>
             </div>
           </div>
           <div class="template-editor-field template-editor-help">
@@ -222,6 +223,13 @@ namespace GrafcetStudioTemplateEditor {
             <div class="template-editor-label">Status</div>
             <div id="template-editor-status" class="template-editor-status">Ready</div>
           </div>
+        </div>
+        <div id="template-editor-new-row" class="template-editor-new-row is-hidden">
+          <label for="template-editor-new-name">Tên file</label>
+          <input id="template-editor-new-name" class="modal-select" type="text" placeholder="Init" autocomplete="off" spellcheck="false" oninput="onTemplateEditorNewFileInput()" onkeydown="onTemplateEditorNewFileKeydown(event)">
+          <button id="template-editor-new-create" class="btn a" onclick="createTemplateEditorFile()">Tạo</button>
+          <button class="btn" onclick="toggleTemplateEditorNewFile(false)">Hủy</button>
+          <span id="template-editor-new-note" class="template-editor-new-note" role="status"></span>
         </div>
         <div class="template-editor-body">
           <div class="template-editor-code-wrap">
@@ -413,6 +421,11 @@ namespace GrafcetStudioTemplateEditor {
 
   function defaultPreviewFile(files: { path: string }[]): string {
     const path = presetById(activeId).path.toLowerCase();
+    const custom = path.match(/^files\/project\/(.+)\.hbs$/);
+    if (custom) {
+      const own = files.find(file => file.path.toLowerCase() === custom[1] + '.mnm');
+      if (own) return own.path;
+    }
     const wanted = path.includes('error') && !path.startsWith('unit') ? 'error.mnm'
       : path.includes('systemcontrol') || path.includes('system') ? 'system.mnm'
       : path.includes('devicemanager') ? 'devicemanager.mnm'
@@ -1043,6 +1056,66 @@ namespace GrafcetStudioTemplateEditor {
     await loadTemplate(id);
   }
 
+  function newFileName(): string {
+    return (el<HTMLInputElement>('template-editor-new-name')?.value || '').trim().replace(/\.hbs$/i, '');
+  }
+
+  function showNewFileNote(error = ''): void {
+    const note = el<HTMLElement>('template-editor-new-note');
+    if (!note) return;
+    const name = newFileName() || 'Ten';
+    note.textContent = error || `files/project/${name}.hbs → ${name}.mnm`;
+    note.classList.toggle('has-error', !!error);
+  }
+
+  /** Shows or hides the name row of "+ File mới". */
+  function toggleTemplateEditorNewFile(show?: boolean): void {
+    const row = el<HTMLElement>('template-editor-new-row');
+    const input = el<HTMLInputElement>('template-editor-new-name');
+    if (!row || !input) return;
+    const on = show ?? row.classList.contains('is-hidden');
+    row.classList.toggle('is-hidden', !on);
+    input.value = '';
+    showNewFileNote();
+    if (on) input.focus();
+  }
+
+  let creatingFile = false;
+
+  /** Creates files/project/<name>.hbs (the host checks the name and never overwrites) and opens it. */
+  async function createTemplateEditorFile(): Promise<void> {
+    if (creatingFile) return;
+    const name = newFileName();
+    const rootPath = templateRootPath();
+    if (!name) { showNewFileNote('Nhập tên file'); return; }
+    if (!rootPath || !canUseHostBridge()) { showNewFileNote('Cần chọn Template Root và chạy trong app desktop'); return; }
+    // Creating opens the new file: ask about unsaved edits first, so Cancel leaves no new file behind.
+    if (!confirmDiscard()) return;
+    creatingFile = true;
+    let path = '';
+    try {
+      path = (await templateHostRequest('CREATE_OUTPUT_TEMPLATE', rootPath, '', undefined, { name })).relativePath || '';
+    } catch (error) {
+      showNewFileNote(error instanceof Error ? error.message : String(error));
+      return;
+    } finally {
+      creatingFile = false;
+    }
+    toggleTemplateEditorNewFile(false);
+    loadedText = currentText; // already agreed to discard: do not ask again
+    await refreshPresets();
+    await switchTemplateEditorPreset(path);
+    if (!loadError) updateStatus(`Created ${path}`);
+  }
+
+  function onTemplateEditorNewFileKeydown(event: KeyboardEvent): void {
+    if (event.key !== 'Enter' && event.key !== 'Escape') return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (event.key === 'Enter') void createTemplateEditorFile();
+    else toggleTemplateEditorNewFile(false);
+  }
+
   async function openTemplateEditorReset(): Promise<void> {
     if (loadError) return;
     currentText = defaultText;
@@ -1158,6 +1231,10 @@ namespace GrafcetStudioTemplateEditor {
   (window as Window & any).closeTemplateEditor = closeTemplateEditor;
   (window as Window & any).saveTemplateEditor = saveTemplateEditor;
   (window as Window & any).switchTemplateEditorPreset = switchTemplateEditorPreset;
+  (window as Window & any).toggleTemplateEditorNewFile = toggleTemplateEditorNewFile;
+  (window as Window & any).createTemplateEditorFile = createTemplateEditorFile;
+  (window as Window & any).onTemplateEditorNewFileInput = () => showNewFileNote();
+  (window as Window & any).onTemplateEditorNewFileKeydown = onTemplateEditorNewFileKeydown;
   (window as Window & any).openTemplateEditorReset = openTemplateEditorReset;
   (window as Window & any).onTemplateEditorInput = onTemplateEditorInput;
   (window as Window & any).onTemplateEditorKeydown = onTemplateEditorKeydown;

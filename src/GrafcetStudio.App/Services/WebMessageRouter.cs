@@ -37,6 +37,7 @@ public sealed class WebMessageRouter
             ["SET_TEMPLATE_ROOT"] = p => Publish<SetTemplateRootRequestedEvent, SetTemplateRootPayload>(new SetTemplateRootPayload { Path = Str(p, "path") }),
             ["LIST_TEMPLATE_FILES"] = p => Publish<ListTemplateFilesRequestedEvent, ListTemplateFilesPayload>(ListTemplateFiles(p)),
             ["VALIDATE_TEMPLATE"] = p => Publish<ValidateTemplateRequestedEvent, ValidateTemplatePayload>(ValidateTemplate(p)),
+            ["CREATE_OUTPUT_TEMPLATE"] = p => Publish<CreateOutputTemplateRequestedEvent, CreateOutputTemplatePayload>(CreateOutputTemplate(p)),
             ["WRITE_TEMPLATE_FILE"] = p => Publish<WriteTemplateFileRequestedEvent, WriteTemplateFilePayload>(WriteTemplateFile(p)),
             ["PUSH_SIEMENS_LAD"] = p => Publish<PushSiemensLadRequestedEvent, PushSiemensLadPayload>(PushSiemensLad(p)),
             ["READ_VARIABLE_WORKBOOK"] = p => Publish<ReadVariableWorkbookRequestedEvent, ReadVariableWorkbookPayload>(ReadWorkbook(p)),
@@ -146,6 +147,13 @@ public sealed class WebMessageRouter
     {
         RequestId = Str(p, "requestId"),
         Content = Str(p, "content")
+    };
+
+    private static CreateOutputTemplatePayload CreateOutputTemplate(JsonElement p) => new()
+    {
+        RequestId = Str(p, "requestId"),
+        RootPath = Str(p, "rootPath"),
+        Name = Str(p, "name")
     };
 
     private static WriteTemplateFilePayload WriteTemplateFile(JsonElement p) => new()

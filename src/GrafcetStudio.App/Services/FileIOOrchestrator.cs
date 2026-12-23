@@ -40,6 +40,7 @@ public class FileIOOrchestrator
         _events.GetEvent<SetTemplateRootRequestedEvent>().Subscribe(OnSetTemplateRootRequested);
         _events.GetEvent<ListTemplateFilesRequestedEvent>().Subscribe(OnListTemplateFilesRequested);
         _events.GetEvent<ValidateTemplateRequestedEvent>().Subscribe(OnValidateTemplateRequested);
+        _events.GetEvent<CreateOutputTemplateRequestedEvent>().Subscribe(OnCreateOutputTemplateRequested);
         _events.GetEvent<WriteTemplateFileRequestedEvent>().Subscribe(OnWriteTemplateFileRequested);
         _events.GetEvent<ReadVariableWorkbookRequestedEvent>().Subscribe(OnReadVariableWorkbookRequested);
         _events.GetEvent<ExportVariableWorkbookRequestedEvent>().Subscribe(OnExportVariableWorkbookRequested);
@@ -394,6 +395,19 @@ public class FileIOOrchestrator
         {
             var error = GrafcetStudio.CodeGen.Template.TemplateSyntaxChecker.Check(payload.Content);
             await _bridge.SendTemplateValidationAsync(payload.RequestId, error);
+        }
+        catch (Exception ex)
+        {
+            await _bridge.SendTemplateFileErrorAsync(payload.RequestId, string.Empty, ex.Message);
+        }
+    }
+
+    private async void OnCreateOutputTemplateRequested(CreateOutputTemplatePayload payload)
+    {
+        try
+        {
+            var relativePath = GrafcetStudio.CodeGen.Template.TemplateCatalog.CreateProjectFile(payload.RootPath, payload.Name);
+            await _bridge.SendTemplateFileAsync(payload.RequestId, relativePath, string.Empty);
         }
         catch (Exception ex)
         {
