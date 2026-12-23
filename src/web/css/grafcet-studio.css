@@ -1699,6 +1699,7 @@ button.fr-finding:hover{border-color:var(--text3);}
 
 /* PLC Monitor (plc-monitor-ui.ts, docs/DESIGN_PLC_MONITOR.md) */
 .gf-step.plc-on .s-body{fill:rgba(57,211,83,.22);stroke:var(--green);stroke-width:2.5px;filter:drop-shadow(0 0 6px rgba(57,211,83,.55));}
+.gf-step.plc-done .s-body{fill:var(--blue3);stroke:var(--blue);stroke-width:2.5px;}
 .gf-step.plc-stale .s-body{fill:rgba(139,139,139,.22);stroke:var(--text3);stroke-width:2.5px;}
 .gf-step.plc-unknown .s-body{stroke:var(--text3);stroke-dasharray:3 3;}
 .pm-banner{position:absolute;left:10px;bottom:10px;z-index:6;max-width:calc(100% - 20px);padding:5px 10px;border-radius:var(--radius);font:var(--fs-sm) var(--font-ui);background:var(--s1);border:1px solid var(--border2);color:var(--text);cursor:pointer;box-shadow:var(--shadow-md);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
@@ -1713,7 +1714,7 @@ button.fr-finding:hover{border-color:var(--text3);}
 .pm-modal{width:min(860px,calc(100vw - 40px));max-height:calc(100vh - 40px);display:flex;flex-direction:column;gap:12px;}
 .pm-modal h2{margin-bottom:0;}
 .pm-readonly{text-transform:none;font-weight:normal;letter-spacing:0;margin-left:6px;}
-.pm-form{display:grid;grid-template-columns:minmax(220px,2.2fr) minmax(110px,1fr) minmax(110px,1fr) minmax(110px,1fr);gap:10px;align-items:end;}
+.pm-form{display:grid;grid-template-columns:minmax(200px,2fr) minmax(100px,1fr) minmax(100px,1fr) minmax(100px,1fr) minmax(150px,1.2fr);gap:10px;align-items:end;}
 .pm-field{display:flex;flex-direction:column;font:var(--fs-sm) var(--font-ui);color:var(--text2);white-space:nowrap;}
 .pm-field .dlg-input{height:30px;}
 .pm-field-url .dlg-input{font-family:var(--font-mono);}
@@ -1741,6 +1742,7 @@ button.fr-finding:hover{border-color:var(--text3);}
 .pm-grid td.pm-reason.pm-bad{color:var(--red);}
 .pm-badge{display:inline-block;margin-left:6px;padding:0 5px;border-radius:var(--radius-sm);font-size:var(--fs-xs);line-height:15px;color:var(--amber);border:1px solid var(--amber2);}
 .pm-running{color:var(--green);font-weight:600;}
+.pm-done{color:var(--blue);font-weight:600;}
 .pm-mono{font-family:var(--font-mono);font-size:var(--fs-xs);white-space:nowrap;}
 .pm-muted{color:var(--text3);}
 .pm-bad{color:var(--red);}
@@ -1748,5 +1750,6 @@ button.fr-finding:hover{border-color:var(--text3);}
 .pm-empty{padding:10px;}
 /* PLC Monitor: running steps on tabs and project-tree items (plcMonitorApplyListMarks) */
 .pm-run{flex-shrink:0;padding:0 5px;border-radius:var(--radius-sm);font:600 var(--fs-xs) var(--font-mono);line-height:15px;color:var(--green);background:var(--green3);border:1px solid var(--green2);white-space:nowrap;}
+.pm-run.pm-run-done{color:var(--blue);background:var(--blue3);border-color:var(--blue);}
 .tab .pm-run{margin-left:-2px;}
 .tree-item .pm-run{margin-right:4px;}

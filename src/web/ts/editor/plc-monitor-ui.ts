@@ -7,6 +7,7 @@
 type PmPlan = GrafcetStudioPlcMonitor.WatchPlan;
 type PmDiagramWatch = GrafcetStudioPlcMonitor.DiagramWatch;
 type PmReading = GrafcetStudioPlcMonitor.TagReading;
+type PmShow = GrafcetStudioPlcMonitor.StepShow;
 
 interface PmCertificate { thumbprint: string; subject: string; notAfter: string; }
 interface PmStatusMessage { kind: 'status'; state: string; message: string; securityMode: string; certificate: PmCertificate | null; }
@@ -14,11 +15,11 @@ interface PmValuesMessage { kind: 'values'; values: { tag: string; value: unknow
 type PmMessage = PmStatusMessage | PmValuesMessage;
 
 /** Connection settings kept with the project (no password: that one lives only in the dialog). */
-interface PmSettings { url: string; security: string; user: string; }
+interface PmSettings { url: string; security: string; user: string; show: PmShow; }
 
 const PM_MODAL_ID = 'modal-plc-monitor';
 const PM_WATCH_DEBOUNCE_MS = 400;
-const PM_STEP_CLASSES = ['plc-on', 'plc-stale', 'plc-unknown'];
+const PM_STEP_CLASSES = ['plc-on', 'plc-done', 'plc-stale', 'plc-unknown'];
 
 const pm = {
   status: { kind: 'status', state: 'disconnected', message: '', securityMode: '', certificate: null } as PmStatusMessage,
@@ -64,13 +65,13 @@ function pmStepsOf(diagramId: string): GrafcetStudioProject.Step[] {
 function pmBuildPlan(): PmPlan | null {
   const api = pmApi();
   if (!api) return null;
-  pm.plan = GrafcetStudioPlcMonitor.api.buildWatchPlan(project as GrafcetStudioProject.Project, api, pmStepsOf);
+  pm.plan = GrafcetStudioPlcMonitor.api.buildWatchPlan(project as GrafcetStudioProject.Project, api, pmStepsOf, pmSettings().show);
   return pm.plan;
 }
 
 function pmSettings(): PmSettings {
   const stored = (project as { plcMonitor?: Partial<PmSettings> }).plcMonitor || {};
-  return { url: stored.url || 'opc.tcp://192.168.0.10:4840', security: stored.security || 'auto', user: stored.user || '' };
+  return { url: stored.url || 'opc.tcp://192.168.0.10:4840', security: stored.security || 'auto', user: stored.user || '', show: stored.show === 'done' ? 'done' : 'active' };
 }
 
 function pmIsConnected(): boolean { return pm.status.state === 'connected'; }
@@ -82,9 +83,27 @@ function showPlcMonitor(): void {
   (document.getElementById('pm-url') as HTMLInputElement).value = settings.url;
   (document.getElementById('pm-security') as HTMLSelectElement).value = settings.security;
   (document.getElementById('pm-user') as HTMLInputElement).value = settings.user;
+  (document.getElementById('pm-show') as HTMLSelectElement).value = settings.show;
   pmBuildPlan();
-  pmRenderDialog();
+  // Shown first: pmRenderDialog skips a hidden dialog, so the table would keep the values of the last time it was open.
   document.getElementById(PM_MODAL_ID)!.classList.add('show');
+  pmRenderDialog();
+}
+
+/** Steps shown by Active or by Done. Applies at once, also while connected: the other tags are then watched. */
+function pmSetShow(value: string): void {
+  (project as { plcMonitor?: PmSettings }).plcMonitor = { ...pmSettings(), show: value === 'done' ? 'done' : 'active' };
+  saveProject();
+  const plan = pmBuildPlan();
+  if (pm.active && plan) pmWatch(plan);
+  pmRefresh();
+}
+
+/** Sends the plan's tags to the host; values of tags no longer watched are dropped, they would go stale unnoticed. */
+function pmWatch(plan: PmPlan): boolean {
+  pm.watched = new Set(plan.tags);
+  Object.keys(pm.readings).forEach(tag => { if (!pm.watched.has(tag)) delete pm.readings[tag]; });
+  return pmPost({ action: 'watch', tags: plan.tags });
 }
 
 function pmConnect(): void {
@@ -96,13 +115,12 @@ function pmConnect(): void {
     toast('The address must start with opc.tcp:// (for example opc.tcp://192.168.0.10:4840).', { kind: 'warn' });
     return;
   }
-  (project as { plcMonitor?: PmSettings }).plcMonitor = { url, security, user };
+  (project as { plcMonitor?: PmSettings }).plcMonitor = { url, security, user, show: pmSettings().show };
   saveProject();
   const plan = pmBuildPlan();
   pm.readings = {};
   pm.active = true;
-  pm.watched = new Set(plan ? plan.tags : []);
-  if (!pmPost({ action: 'watch', tags: Array.from(pm.watched) })) { pm.active = false; return; }
+  if (!pmWatch(plan || { diagrams: [], tags: [] })) { pm.active = false; return; }
   pmPost({ action: 'connect', url, security, user, password });
   pmRefresh();
 }
@@ -157,6 +175,7 @@ function pmRenderDialog(): void {
 }
 
 const PM_MODE_TEXT: Record<string, string> = { word: 'Word', numeric: 'Numeric', bool: 'Bool' };
+const PM_SHOW_TEXT: Record<PmShow, string> = { active: 'đang chạy', done: 'đã xong' };
 const PM_DASH = '<span class="pm-muted">—</span>';
 
 function pmMarks(): ReturnType<typeof GrafcetStudioPlcMonitor.api.changedSinceMarked> | null {
@@ -190,6 +209,7 @@ function pmTableHtml(): string {
   if (!plan || !plan.diagrams.length) return '<div class="pm-muted pm-empty">Project chưa có sơ đồ.</div>';
   const marks = pmMarks()!;
   const changed = new Set(marks.changed.map(d => d.diagramId));
+  const show = pmSettings().show;
   const rows = plan.diagrams.map(d => {
     const name = esc(d.name) + (changed.has(d.diagramId) ? '<span class="pm-badge" title="Đã đổi step sau lần Đánh dấu đã nạp">đã đổi</span>' : '');
     const mode = esc(PM_MODE_TEXT[d.mode] || d.mode);
@@ -202,13 +222,14 @@ function pmTableHtml(): string {
     const reading = GrafcetStudioPlcMonitor.api.readDiagram(d, pm.readings);
     const numbers = d.steps.filter(s => reading.active.indexOf(s.stepId) >= 0).map(s => s.number);
     const running = !pmIsConnected() || reading.unknown.length === d.steps.length ? PM_DASH
-      : numbers.length ? '<span class="pm-running">Step ' + numbers.join(', ') + '</span>' : '<span class="pm-muted">Không</span>';
+      : numbers.length ? '<span class="' + (d.show === 'done' ? 'pm-done' : 'pm-running') + '">Step ' + numbers.join(', ') + '</span>'
+        + (d.show !== show ? ' <span class="pm-muted" title="Chế độ Numeric không có trạng thái Done, nên hiện step đang chạy">(' + PM_SHOW_TEXT[d.show] + ')</span>' : '') : '<span class="pm-muted">Không</span>';
     return '<tr' + cls + '><td title="' + esc2(d.name) + '">' + name + '</td><td>' + mode + '</td>'
       + '<td class="pm-mono" title="' + esc2(tags.join('\n')) + '">' + tags.map(esc).join('<br>') + '</td>'
       + '<td class="pm-mono">' + tags.map(tag => pmValueHtml(tag)).join('<br>') + '</td><td>' + running + '</td></tr>';
   });
   return '<table class="pm-grid"><colgroup><col style="width:22%"><col style="width:10%"><col style="width:34%"><col style="width:18%"><col style="width:16%"></colgroup>'
-    + '<thead><tr><th>Sơ đồ</th><th>Chế độ</th><th>Tag</th><th>Giá trị</th><th>Đang chạy</th></tr></thead><tbody>'
+    + '<thead><tr><th>Sơ đồ</th><th>Chế độ</th><th>Tag</th><th>Giá trị</th><th>' + (show === 'done' ? 'Đã xong' : 'Đang chạy') + '</th></tr></thead><tbody>'
     + rows.join('') + '</tbody></table>';
 }
 
@@ -236,13 +257,13 @@ function pmRenderStatusBar(): void {
 
 /**
  * Draws the highlights of the open diagram (canvas.js calls this after every render). Steps the PLC says run are
- * green; when the connection is lost they turn grey (stale); steps whose tag cannot be read get a dashed outline.
+ * green (done, when Done is shown: blue); when the connection is lost they turn grey (stale); steps whose tag cannot be read get a dashed outline.
  */
 function plcMonitorApplyMarks(): void {
   const banner = document.getElementById('pm-banner');
   const layer = document.getElementById('el-layer');
   if (!layer) return;
-  layer.querySelectorAll('.gf-step.plc-on, .gf-step.plc-stale, .gf-step.plc-unknown')
+  layer.querySelectorAll(PM_STEP_CLASSES.map(cls => '.gf-step.' + cls).join(', '))
     .forEach(el => PM_STEP_CLASSES.forEach(cls => el.classList.remove(cls)));
   if (!pm.active || !activeDiagramId) {
     if (banner) banner.classList.add('is-hidden');
@@ -252,12 +273,13 @@ function plcMonitorApplyMarks(): void {
   const diagram = (project.diagrams || []).find(d => d.id === activeDiagramId);
   if (!api || !diagram) return;
   const watch = GrafcetStudioPlcMonitor.api.buildWatchPlan(
-    { ...(project as GrafcetStudioProject.Project), diagrams: [diagram] } as GrafcetStudioProject.Project, api, pmStepsOf).diagrams[0];
+    { ...(project as GrafcetStudioProject.Project), diagrams: [diagram] } as GrafcetStudioProject.Project, api, pmStepsOf, pmSettings().show).diagrams[0];
   pm.openWatch = watch;
   pmEnsureWatched(watch);
   const reading = GrafcetStudioPlcMonitor.api.readDiagram(watch, pm.readings);
   const live = pmIsConnected();
-  reading.active.forEach(id => { const el = document.getElementById('el-' + id); if (el) el.classList.add(live ? 'plc-on' : 'plc-stale'); });
+  const onClass = watch.show === 'done' ? 'plc-done' : 'plc-on';
+  reading.active.forEach(id => { const el = document.getElementById('el-' + id); if (el) el.classList.add(live ? onClass : 'plc-stale'); });
   if (live) reading.unknown.forEach(id => { const el = document.getElementById('el-' + id); if (el) el.classList.add('plc-unknown'); });
   if (banner) pmRenderBanner(banner, watch, reading);
 }
@@ -271,7 +293,7 @@ function pmRenderBanner(banner: HTMLElement, watch: PmDiagramWatch, reading: Gra
     const numbers = watch.steps.filter(s => reading.active.indexOf(s.stepId) >= 0).map(s => s.number);
     const bad = watch.steps.filter(s => reading.unknown.indexOf(s.stepId) >= 0);
     const badReading = bad.length ? pm.readings[bad[0].tag] : undefined;
-    text = 'PLC: ' + (numbers.length ? 'đang chạy step ' + numbers.join(', ') : 'không step nào đang chạy');
+    text = 'PLC: ' + (numbers.length ? PM_SHOW_TEXT[watch.show] + ' step ' + numbers.join(', ') : 'không step nào ' + PM_SHOW_TEXT[watch.show]);
     if (bad.length) text += ' · ' + bad.length + ' step chưa đọc được' + (badReading && badReading.error ? ' (' + bad[0].tag + ': ' + badReading.error + ')' : '');
     const baseline = project.loadedBaseline;
     const marks = GrafcetStudioPlcMonitor.api.changedSinceMarked({ diagrams: [watch], tags: [] }, baseline ? baseline.stepSignatures : null);
@@ -290,13 +312,12 @@ function pmEnsureWatched(watch: PmDiagramWatch): void {
     if (!pm.active) return;
     const plan = pmBuildPlan();
     if (!plan) return;
-    pm.watched = new Set(plan.tags);
-    pmPost({ action: 'watch', tags: plan.tags });
+    pmWatch(plan);
   }, PM_WATCH_DEBOUNCE_MS);
 }
 
 /**
- * "● S3" on the tab and the project-tree item of every diagram with a running step, so flows that are not open can
+ * "● S3" (Done shown: "✓ S3") on the tab and the project-tree item of every diagram with such a step, so flows that are not open can
  * be followed too. Only while connected: stale or missing data shows no mark. renderTabs / renderTree call this
  * after they rebuild their items.
  */
@@ -307,22 +328,24 @@ function plcMonitorApplyListMarks(): void {
     ? { diagrams: pm.plan.diagrams.map(d => d.diagramId === pm.openWatch!.diagramId ? pm.openWatch! : d), tags: pm.plan.tags }
     : pm.plan;
   const running = GrafcetStudioPlcMonitor.api.runningSteps(plan, pm.readings);
-  const mark = (numbers: number[]): HTMLElement => {
+  const shown = new Map(plan.diagrams.map(d => [d.diagramId, d.show] as [string, PmShow]));
+  const mark = (id: string, numbers: number[]): HTMLElement => {
+    const show = shown.get(id) || 'active';
     const el = document.createElement('span');
-    el.className = 'pm-run';
-    el.textContent = '● ' + GrafcetStudioPlcMonitor.api.runningLabel(numbers);
-    el.title = 'PLC: đang chạy ' + numbers.map(n => 'step ' + n).join(', ');
+    el.className = show === 'done' ? 'pm-run pm-run-done' : 'pm-run';
+    el.textContent = (show === 'done' ? '✓ ' : '● ') + GrafcetStudioPlcMonitor.api.runningLabel(numbers);
+    el.title = 'PLC: ' + PM_SHOW_TEXT[show] + ' ' + numbers.map(n => 'step ' + n).join(', ');
     return el;
   };
   document.querySelectorAll<HTMLElement>('#tabs-bar .tab[data-id]').forEach(tab => {
     const numbers = running[tab.dataset.id || ''];
     const name = tab.querySelector('.tab-name');
-    if (numbers && name) name.after(mark(numbers));
+    if (numbers && name) name.after(mark(tab.dataset.id || '', numbers));
   });
   document.querySelectorAll<HTMLElement>('#tree-body .tree-item[data-type="diagram"]').forEach(item => {
     const numbers = running[item.dataset.id || ''];
     const name = item.querySelector('.tree-item-name');
-    if (numbers && name) name.after(mark(numbers));
+    if (numbers && name) name.after(mark(item.dataset.id || '', numbers));
   });
 }
 

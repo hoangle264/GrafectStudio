@@ -525,6 +525,10 @@
                 </select></label>
                 <label class="pm-field">User<input type="text" id="pm-user" class="dlg-input" placeholder="Anonymous" autocomplete="off" spellcheck="false"></label>
                 <label class="pm-field">Mật khẩu<input type="password" id="pm-password" class="dlg-input" placeholder="không lưu" autocomplete="off"></label>
+                <label class="pm-field" title="Tô sáng step đang chạy (Active) hoặc step đã xong (Done). Đổi được khi đang kết nối. Sơ đồ Numeric không có Done, luôn hiện step đang chạy">Hiện step<select id="pm-show" class="dlg-input" onchange="pmSetShow(this.value)">
+                    <option value="active">Đang chạy (Active)</option>
+                    <option value="done">Đã xong (Done)</option>
+                </select></label>
             </div>
             <div class="pm-bar">
                 <div class="pm-status" id="pm-status"></div>
