@@ -32,10 +32,17 @@ namespace GrafcetStudioPlcMonitor {
     value?: number;
   }
 
+  /** Which step state is shown: active (ActiveWord / exec bit / StepNo) or done (CompleteWord / done bit). */
+  export type StepShow = 'active' | 'done';
+
   export interface DiagramWatch {
     diagramId: string;
     name: string;
     mode: string;
+    /** State the steps are read for. Numeric mode has no Done state, so it stays 'active' whatever was asked. */
+    show: StepShow;
+    /** See stepSignature: always from the active addresses, so the choice of `show` never looks like an edit. */
+    signature: string;
     /** Empty when the diagram can be watched; else why not (shown instead of highlights). */
     reason: string;
     steps: StepWatch[];
@@ -50,7 +57,7 @@ namespace GrafcetStudioPlcMonitor {
   export interface TagReading { value: unknown; good: boolean; error?: string; }
 
   export interface DiagramReading {
-    /** Steps whose tag says they run. */
+    /** Steps whose tag says they are in the state shown (running, or done). */
     active: string[];
     /** Steps whose tag has no good value yet (not found, bad quality, not received). */
     unknown: string[];
@@ -73,17 +80,20 @@ namespace GrafcetStudioPlcMonitor {
    * The watch plan of every diagram of the project. stepsOf gives a diagram's steps (the live canvas state for the
    * open diagram, the stored data for the others).
    */
-  export function buildWatchPlan(project: Project, api: StepAddressApi, stepsOf: (diagramId: string) => Step[]): WatchPlan {
+  export function buildWatchPlan(project: Project, api: StepAddressApi, stepsOf: (diagramId: string) => Step[], show: StepShow = 'active'): WatchPlan {
     const diagrams = (project && Array.isArray(project.diagrams) ? project.diagrams : [])
-      .map(diagram => buildDiagramWatch(project, api, diagram, stepsOf(diagram.id) || []));
+      .map(diagram => buildDiagramWatch(project, api, diagram, stepsOf(diagram.id) || [], show));
     const tags = new Set<string>();
     diagrams.forEach(d => { if (!d.reason) d.steps.forEach(s => tags.add(s.tag)); });
     return { diagrams, tags: Array.from(tags).sort() };
   }
 
-  export function buildDiagramWatch(project: Project, api: StepAddressApi, diagram: DiagramMeta, steps: Step[]): DiagramWatch {
+  export function buildDiagramWatch(project: Project, api: StepAddressApi, diagram: DiagramMeta, steps: Step[], show: StepShow = 'active'): DiagramWatch {
     const mode = String(diagram.addressMode || 'bool').toLowerCase();
-    const watch: DiagramWatch = { diagramId: diagram.id, name: diagram.name || diagram.id, mode, reason: '', steps: [] };
+    const watch: DiagramWatch = {
+      diagramId: diagram.id, name: diagram.name || diagram.id, mode,
+      show: mode === 'numeric' ? 'active' : show, signature: '', reason: '', steps: []
+    };
     if (api.isExcludedFromCodegen(diagram)) {
       watch.reason = 'Excluded from code generation, so not in the PLC.';
       return watch;
@@ -94,16 +104,18 @@ namespace GrafcetStudioPlcMonitor {
         const tag = flowVariable ? api.flowMemberTag(flowVariable, 'StepNo') : '';
         if (!tag) throw new Error('No flow variable: add this diagram to the Flows sheet of the workbook, then Sync.');
         watch.steps = steps.map(step => ({ stepId: step.id, number: Number(step.number), kind: 'value' as const, tag, value: api.resolveStepValue(step) }));
+        watch.signature = stepSignature(mode, watch.steps);
         return watch;
       }
+      const active: StepWatch[] = [];
+      const done: StepWatch[] = [];
       steps.forEach(step => {
-        const address = api.resolveStepAddress(step, diagram, undefined, flowVariable).execAddress;
-        if (!address) return;
-        const parsed = parseStepAddress(address);
-        watch.steps.push(parsed.bit === undefined
-          ? { stepId: step.id, number: Number(step.number), kind: 'bool', tag: parsed.tag }
-          : { stepId: step.id, number: Number(step.number), kind: 'bit', tag: parsed.tag, bit: parsed.bit });
+        const address = api.resolveStepAddress(step, diagram, undefined, flowVariable);
+        if (address.execAddress) active.push(bitWatch(step, address.execAddress));
+        if (address.doneAddress) done.push(bitWatch(step, address.doneAddress));
       });
+      watch.steps = watch.show === 'done' ? done : active;
+      watch.signature = stepSignature(mode, active);
     } catch (err) {
       watch.steps = [];
       watch.reason = err instanceof Error ? err.message : String(err);
@@ -111,7 +123,14 @@ namespace GrafcetStudioPlcMonitor {
     return watch;
   }
 
-  /** Which steps of a diagram run, for the readings received so far. */
+  function bitWatch(step: Step, address: string): StepWatch {
+    const parsed = parseStepAddress(address);
+    return parsed.bit === undefined
+      ? { stepId: step.id, number: Number(step.number), kind: 'bool', tag: parsed.tag }
+      : { stepId: step.id, number: Number(step.number), kind: 'bit', tag: parsed.tag, bit: parsed.bit };
+  }
+
+  /** Which steps of a diagram are in the state shown, for the readings received so far. */
   export function readDiagram(watch: DiagramWatch, readings: Record<string, TagReading | undefined>): DiagramReading {
     const result: DiagramReading = { active: [], unknown: [] };
     if (watch.reason) return result;
@@ -131,7 +150,7 @@ namespace GrafcetStudioPlcMonitor {
   }
 
   /**
-   * Running step numbers of every watchable diagram that has at least one (for the marks on tabs and the project
+   * Numbers of the steps in the state shown, for every watchable diagram that has at least one (for the marks on tabs and the project
    * tree), keyed by diagram id, numbers ascending. A diagram whose tags are not read yet is left out.
    */
   export function runningSteps(plan: WatchPlan, readings: Record<string, TagReading | undefined>): Record<string, number[]> {
@@ -154,8 +173,8 @@ namespace GrafcetStudioPlcMonitor {
    * What the highlights of a diagram depend on: step ids, the tag and bit or value of each. Stored with
    * "Đánh dấu đã nạp"; a diagram whose signature differs from the stored one may not match the PLC.
    */
-  export function stepSignature(watch: DiagramWatch): string {
-    return watch.mode + '|' + watch.steps
+  function stepSignature(mode: string, steps: StepWatch[]): string {
+    return mode + '|' + steps
       .map(s => s.stepId + ':' + s.kind + ':' + s.tag + (s.kind === 'bit' ? '.' + s.bit : s.kind === 'value' ? '=' + s.value : ''))
       .sort()
       .join(',');
@@ -164,7 +183,7 @@ namespace GrafcetStudioPlcMonitor {
   /** Signatures of every watchable diagram, keyed by diagram id. */
   export function stepSignatures(plan: WatchPlan): Record<string, string> {
     const result: Record<string, string> = {};
-    plan.diagrams.forEach(d => { if (!d.reason) result[d.diagramId] = stepSignature(d); });
+    plan.diagrams.forEach(d => { if (!d.reason) result[d.diagramId] = d.signature; });
     return result;
   }
 
@@ -178,7 +197,7 @@ namespace GrafcetStudioPlcMonitor {
       if (d.reason || !d.steps.length) return;
       const stored = marked ? marked[d.diagramId] : undefined;
       if (stored === undefined) result.unmarked.push(d);
-      else if (stored !== stepSignature(d)) result.changed.push(d);
+      else if (stored !== d.signature) result.changed.push(d);
     });
     return result;
   }
@@ -201,10 +220,9 @@ namespace GrafcetStudioPlcMonitor {
     readDiagram: typeof readDiagram;
     runningSteps: typeof runningSteps;
     runningLabel: typeof runningLabel;
-    stepSignature: typeof stepSignature;
     stepSignatures: typeof stepSignatures;
     changedSinceMarked: typeof changedSinceMarked;
   }
 
-  export const api: PlcMonitorApi = { parseStepAddress, buildWatchPlan, readDiagram, runningSteps, runningLabel, stepSignature, stepSignatures, changedSinceMarked };
+  export const api: PlcMonitorApi = { parseStepAddress, buildWatchPlan, readDiagram, runningSteps, runningLabel, stepSignatures, changedSinceMarked };
 }

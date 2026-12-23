@@ -139,3 +139,80 @@ run('running steps per diagram for the tab and tree marks: only diagrams with a 
 run('running label stays short on a tab',
   () => [M.runningLabel([3]), M.runningLabel([3, 5]), M.runningLabel([3, 5, 8, 9])].join(' | '),
   'OK S3 | S3, S5 | S3, S5 +2');
+
+run('Done shown: word mode reads CompleteWord, bool mode the done bit, numeric mode stays on StepNo',
+  () => {
+    const proj = project([diagram('d1', 'Transfer Shaft', 'word'), diagram('d2', 'Cell', 'numeric'), diagram('d3', 'Old', 'bool')]);
+    const steps = { d1: [step('a', 1), step('b', 17)], d2: [step('x', 1)], d3: [step('m', 1), step('n', 2)] };
+    const p = M.buildWatchPlan(proj, P, id => steps[id] || [], 'done');
+    return p.diagrams.map(d => d.show + ' ' + describe(d)).join(' | ') + ' | tags=' + p.tags.join(',');
+  },
+  'OK done 1:bit:TransferShaft.CompleteWord.0 17:bit:TransferShaft.CompleteWord.16 | active 1:value:Cell.StepNo=10'
+    + ' | done 1:bool:MR101 2:bool:MR103 | tags=Cell.StepNo,MR101,MR103,TransferShaft.CompleteWord');
+
+run('Done shown: a step with a manual address is read from its manual done address',
+  () => describe(M.buildWatchPlan(project([diagram('d1', 'Transfer Shaft', 'word')]), P,
+    () => [step('a', 1, { addressManual: true, execAddress: 'Cell.Run', doneAddress: 'Cell.Done' })], 'done').diagrams[0]),
+  'OK 1:bool:Cell.Done');
+
+run('switching between Active and Done is not a changed diagram',
+  () => {
+    const proj = project([diagram('d1', 'Transfer Shaft', 'word')]);
+    const marked = M.stepSignatures(plan(proj, { d1: wordSteps }));
+    const done = M.buildWatchPlan(proj, P, () => wordSteps, 'done');
+    return M.changedSinceMarked(done, marked).changed.length + ' ' + (M.stepSignatures(done).d1 === marked.d1);
+  },
+  'OK 0 true');
+
+// ---- Dialog (plc-monitor-ui.ts) on a minimal DOM ----
+function dialog() {
+  const elements = {}, sent = [];
+  const element = () => {
+    const classes = new Set();
+    return {
+      value: '', innerHTML: '', textContent: '', className: '',
+      classList: { add: c => classes.add(c), remove: c => classes.delete(c), contains: c => classes.has(c), toggle: (c, on) => { on ? classes.add(c) : classes.delete(c); } },
+      querySelectorAll: () => []
+    };
+  };
+  const document = { readyState: 'complete', getElementById: id => elements[id] || (elements[id] = element()), querySelectorAll: () => [] };
+  const window = { GrafcetStudio: { codegenPayload: P }, setTimeout, chrome: { webview: { postMessage: m => sent.push(m.payload) } } };
+  const ui = {
+    console, document, window, GrafcetStudioPlcMonitor: { api: M }, activeDiagramId: 'd1', state: { steps: [step('a', 1), step('b', 2)] },
+    project: project([diagram('d1', 'Transfer Shaft', 'word')]), saveProject() {}, toast() {}, esc: String, esc2: String, loadDiagramData: () => null
+  };
+  vm.createContext(ui);
+  vm.runInContext(fs.readFileSync(path.join(repo, 'src/web/js/editor/plc-monitor-ui.js'), 'utf8'), ui);
+  ui.showPlcMonitor();
+  elements['pm-url'].value = 'opc.tcp://plc:4840';
+  ui.pmConnect();
+  ui.receivePlcMonitor({ kind: 'status', state: 'connected', message: '', securityMode: 'None', certificate: null });
+  const value = (tag, v) => ui.receivePlcMonitor({ kind: 'values', values: [{ tag, value: v, good: true, error: '' }] });
+  const shown = () => (/Step [\d, ]+/.exec(elements['pm-table'].innerHTML) || ['none'])[0];
+  return { ui, elements, sent, value, shown };
+}
+
+run('dialog: the table follows every value while open, and shows the current value when opened again',
+  () => {
+    const d = dialog(), seen = [];
+    d.value('TransferShaft.ActiveWord', 1); seen.push(d.shown());
+    d.value('TransferShaft.ActiveWord', 2); seen.push(d.shown());
+    d.elements['modal-plc-monitor'].classList.remove('show');
+    d.value('TransferShaft.ActiveWord', 1);
+    d.ui.showPlcMonitor(); seen.push(d.shown());
+    return seen.join(' | ');
+  },
+  'OK Step 1 | Step 2 | Step 1');
+
+run('dialog: choosing Done while connected watches the done tags, drops the old values and is kept on reconnect',
+  () => {
+    const d = dialog();
+    d.value('TransferShaft.ActiveWord', 1);
+    d.ui.pmSetShow('done');
+    const waiting = d.shown(), tags = d.sent[d.sent.length - 1].tags.join(',');
+    d.value('TransferShaft.CompleteWord', 2);
+    const done = d.shown();
+    d.ui.pmConnect();
+    return [waiting, tags, done, d.ui.project.plcMonitor.show].join(' | ');
+  },
+  'OK none | TransferShaft.CompleteWord | Step 2 | done');

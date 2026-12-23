@@ -146,6 +146,10 @@ Tag không tìm thấy hoặc chất lượng xấu được trả về `good = 
 Cách đọc từng chế độ:
 - Địa chỉ step dạng `<tag>.<n>` (n ≤ 31) → bit n của tag; dạng khác → tag là bit của step.
 - Numeric → `StepNo` = giá trị step.
+- **Hiện step** (hộp thoại, lưu ở `project.plcMonitor.show`, đổi được khi đang kết nối): *Đang chạy (Active)* đọc như
+  trên, tô xanh lá, dấu "● S3"; *Đã xong (Done)* đọc `CompleteWord` / địa chỉ done của step, tô xanh dương, dấu "✓ S3".
+  Numeric không có Done nên luôn hiện step đang chạy. Chỉ đăng ký tag của lựa chọn hiện tại. Chữ ký step luôn tính
+  theo địa chỉ Active, nên đổi lựa chọn không làm sơ đồ bị báo "đã đổi".
 - Tag chưa đọc được → step viền đứt; mất kết nối → step đang chạy chuyển xám.
 
 Sơ đồ đang mở được tô sáng trên canvas. Các sơ đồ khác: tab và mục trong cây Project của sơ đồ nào có step chạy
@@ -176,7 +180,7 @@ Chỉ đổi action thì không tính, vì không ảnh hưởng step nào sáng
   Objects → DeviceSet → KV-X520 → GlobalVars): đọc member theo tên, nhận giá trị khi đổi, None bị từ chối khi PLC chỉ
   cho mã hoá, chứng chỉ lạ chờ người dùng rồi kết nối SignAndEncrypt, mất kết nối rồi tự nối lại.
 - `tests/web/plc-monitor.test.js`: Word / Numeric / Bool, member đã gán, DM100 sang DM101, địa chỉ tay, thiếu biến
-  flow, sơ đồ bỏ khỏi codegen, tag lỗi, chữ ký step.
+  flow, sơ đồ bỏ khỏi codegen, tag lỗi, chữ ký step, Active / Done; hộp thoại vẽ giá trị mới khi mở lại và khi có giá trị đến.
 
 ## 7. Giai đoạn
 
