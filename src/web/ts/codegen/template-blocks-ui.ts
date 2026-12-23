@@ -63,11 +63,6 @@ namespace GrafcetStudioTemplateBlocksUi {
 
   // ---------- fields in scope ----------
 
-  function findChild(node: VarNode, name: string): VarNode | null {
-    const lower = name.toLowerCase();
-    return node.children.find(child => child.name.toLowerCase() === lower) || null;
-  }
-
   /** A Handlebars path against the scope stack; UNKNOWN inside a list that was not found (nothing to check). */
   function resolve(path: string, scopes: VarNode[]): VarNode | null {
     let rest = path.trim();
@@ -77,12 +72,11 @@ namespace GrafcetStudioTemplateBlocksUi {
     if (rest === '@root' || rest.startsWith('@root.')) { base = scopes[0]; rest = rest.slice(6); }
     if (!base) return null;
     let node: VarNode | null = base;
-    for (const part of rest.split('.').filter(Boolean)) {
+    for (const part of L().pathSegments(rest)) {
       if (node === UNKNOWN) return UNKNOWN;
       if (!node) return null;
-      if (part === 'this' || /^\[.*\]$/.test(part)) continue;
       if (part.startsWith('@')) return UNKNOWN;
-      node = findChild(node, part);
+      node = L().fieldStep(node, part);
     }
     return node;
   }
@@ -189,7 +183,7 @@ namespace GrafcetStudioTemplateBlocksUi {
 
   function shortName(path: string): string {
     const bare = path.replace(/^(\.\.\/)+/, '').replace(/^@root\./, '');
-    return bare.split('.').pop() || bare;
+    return (L().pathSegments(bare).pop() || bare).replace(/^\[(.*)\]$/, '$1');
   }
 
   function sampleOf(info: FieldInfo): string {
@@ -691,8 +685,9 @@ namespace GrafcetStudioTemplateBlocksUi {
     const walk = (nodes: VarNode[], prefix: string, depth: number): void => {
       for (const node of nodes) {
         if (out.length >= 400) return;
-        out.push(prefix + node.name);
-        if (node.kind === 'object' && depth < 3) walk(node.children, prefix + node.name + '.', depth + 1);
+        const path = prefix + L().pathSegment(node.name);
+        out.push(path);
+        if (node.kind === 'object' && depth < 3) walk(node.children, path + '.', depth + 1);
       }
     };
     for (let level = ctx.scopes.length - 1; level >= 0; level--) {
@@ -796,7 +791,7 @@ namespace GrafcetStudioTemplateBlocksUi {
 
   function fieldTree(nodes: VarNode[], prefix: string, level: number, chain: string[], depth: number): string {
     return nodes.slice(0, 200).map(node => {
-      const path = prefix + node.name;
+      const path = prefix + L().pathSegment(node.name);
       const kind = node.kind === 'list' ? 'list' : node.kind === 'object' ? 'obj' : 'val';
       const data = esc(JSON.stringify({ path, level, chain, kind: node.kind } as FieldDrag));
       const title = esc(node.kind + (node.sample ? ': ' + node.sample : '') + (node.kind === 'list' ? ' - drop to make FOR EACH' : ''));
