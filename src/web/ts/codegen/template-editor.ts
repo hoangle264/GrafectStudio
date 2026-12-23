@@ -727,17 +727,11 @@ namespace GrafcetStudioTemplateEditor {
     };
   }
 
-  function findChild(node: VarNode, name: string): VarNode | null {
-    const lower = name.toLowerCase();
-    return node.children.find(child => child.name.toLowerCase() === lower) || null;
-  }
-
   function descend(base: VarNode | null, parts: string[]): VarNode | null {
     let node = base;
     for (const part of parts) {
       if (!node) return null;
-      if (!part || part === 'this') continue;
-      node = findChild(node, part);
+      node = GrafcetStudioLadderExpr.api.fieldStep(node, part);
     }
     return node;
   }
@@ -756,7 +750,7 @@ namespace GrafcetStudioTemplateEditor {
       rest = rest.slice(6);
     }
     if (!base) return null;
-    return descend(base, rest.split('.').filter(Boolean));
+    return descend(base, GrafcetStudioLadderExpr.api.pathSegments(rest));
   }
 
   // `{{#if (eq type "Alarm")}}` inside a list scope whose items are told apart by `type`: returns the
@@ -845,28 +839,36 @@ namespace GrafcetStudioTemplateEditor {
       up++;
       afterUp = afterUp.slice(3);
     }
-    const dot = afterUp.lastIndexOf('.');
-    const prefix = afterUp.slice(dot + 1);
-    const parentPath = dot >= 0 ? afterUp.slice(0, dot) : '';
-    const base: VarNode | null = parentPath
-      ? resolveVarPath('../'.repeat(up) + parentPath, scope.scopes)
-      : scope.scopes[scope.scopes.length - 1 - up] || null;
+    // The longest parent that exists: with a field named "Cmd.Lock", "signalAddresses.Cmd.Lo" is
+    // signalAddresses + "Cmd.Lo", and picking it writes signalAddresses.[Cmd.Lock].
+    let prefix = '';
+    let parentPath = '';
+    let base: VarNode | null = null;
+    for (const split of GrafcetStudioLadderExpr.api.typedSplits(afterUp)) {
+      prefix = split.prefix;
+      parentPath = split.parent;
+      base = parentPath
+        ? resolveVarPath('../'.repeat(up) + parentPath, scope.scopes)
+        : scope.scopes[scope.scopes.length - 1 - up] || null;
+      if (base) break;
+    }
     if (!base) return [];
 
-    const lowerPrefix = prefix.toLowerCase();
+    const lowerPrefix = prefix.replace(/^\[/, '').replace(/\]$/, '').toLowerCase();
     const matches = (name: string): number => {
       const lower = name.toLowerCase();
       return !lowerPrefix || lower.startsWith(lowerPrefix) ? 0 : lower.includes(lowerPrefix) ? 1 : -1;
     };
     const range = { start: cursor - prefix.length, end: cursor };
-    const trailing = /^[\w$]*/.exec(input.value.slice(cursor));
+    const inBrackets = prefix.startsWith('[') && !prefix.endsWith(']');
+    const trailing = (inBrackets ? /^[^\]{}\r\n]*\]|^[\w$]*/ : /^[\w$]*/).exec(input.value.slice(cursor));
     if (trailing) range.end += trailing[0].length;
 
     const found: { rank: number; suggestion: Suggestion }[] = [];
     for (const child of base.children) {
       const rank = matches(child.name);
       if (rank < 0) continue;
-      found.push({ rank, suggestion: { label: child.name, insert: child.name + (child.kind === 'object' ? '.' : ''), detail: kindDetail(child), range } });
+      found.push({ rank, suggestion: { label: child.name, insert: GrafcetStudioLadderExpr.api.pathSegment(child.name) + (child.kind === 'object' ? '.' : ''), detail: kindDetail(child), range } });
     }
     if (!parentPath && up === 0) {
       const specials = ['this'];

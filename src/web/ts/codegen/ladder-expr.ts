@@ -34,13 +34,50 @@ namespace GrafcetStudioLadderExpr {
 
   const INSTRS: Instr[] = ['OUT', 'SET', 'RES', 'RST', 'MOV'];
   const CMP_OPS: CmpOp[] = ['<=', '>=', '<>', '=', '<', '>'];
-  /** A Handlebars path: this, name.sub, ../name, @root.name, @key, list.[0].name. */
-  const PATH = /^(?:\.\.\/)*(?:this|@?[A-Za-z_][\w@]*(?:\.(?:[\w@]+|\[[^\]{}]+\]))*)$/;
+  /** A Handlebars path: this, name.sub, ../name, @root.name, @key, list.[0].name, signalAddresses.[Cmd.Lock]. */
+  const PATH = /^(?:\.\.\/)*(?:this|(?:@?[A-Za-z_][\w@]*|\[[^\]{}]+\])(?:\.(?:[\w@]+|\[[^\]{}]+\]))*)$/;
   /** An operand: address characters and {{path}} chips, e.g. MR100, T#2S, #{{StepValue}}, {{Cyl.Out}}. */
   const OPERAND = /^(?:[A-Za-z0-9_.@#$]|\{\{(?![\s#/!>~])[^{}]+\}\})+/;
 
   export function isPath(text: string): boolean {
     return PATH.test(text.trim());
+  }
+
+  /** The shape of a template variable node the path helpers walk. */
+  export interface FieldNode<T> { name: string; children: T[] }
+
+  /** A field name as one path segment: a name with a dot ("Cmd.Lock") needs brackets, else Handlebars splits it. */
+  export function pathSegment(name: string): string {
+    return /^[\w@$]+$/.test(name) || /[\]{}]/.test(name) ? name : `[${name}]`;
+  }
+
+  /** The segments of a path (without ../); dots inside [ ] do not split, brackets are kept. */
+  export function pathSegments(path: string): string[] {
+    return path.match(/\[[^\]]*\]|[^.]+/g) || [];
+  }
+
+  /** The node one segment leads to. A list node holds its items' fields, so [0] stays on it. */
+  export function fieldStep<T extends FieldNode<T>>(node: T, segment: string): T | null {
+    if (segment === 'this') return node;
+    const bracket = segment.match(/^\[(.*)\]$/);
+    const name = (bracket ? bracket[1] : segment).toLowerCase();
+    return node.children.find(child => child.name.toLowerCase() === name)
+      || (bracket && /^\d+$/.test(name) ? node : null);
+  }
+
+  /**
+   * Where a path being typed (without ../) can be cut into a parent and the name typed so far, longest parent
+   * first: "a.Cmd.Lo" -> a.Cmd + Lo, a + Cmd.Lo, (none) + a.Cmd.Lo. Dots inside [ ] do not cut.
+   */
+  export function typedSplits(typed: string): { parent: string; prefix: string }[] {
+    const out = [{ parent: '', prefix: typed }];
+    let inside = false;
+    for (let i = 0; i < typed.length; i++) {
+      if (typed[i] === '[') inside = true;
+      else if (typed[i] === ']') inside = false;
+      else if (typed[i] === '.' && !inside) out.unshift({ parent: typed.slice(0, i), prefix: typed.slice(i + 1) });
+    }
+    return out;
   }
 
   /** True when every {{...}} inside the operand is a plain path. */
@@ -537,6 +574,10 @@ namespace GrafcetStudioLadderExpr {
     printRung(rung: Rung): string;
     printCondition(series: Elem[]): string;
     isPath(text: string): boolean;
+    pathSegment(name: string): string;
+    pathSegments(path: string): string[];
+    fieldStep<T extends FieldNode<T>>(node: T, segment: string): T | null;
+    typedSplits(typed: string): { parent: string; prefix: string }[];
     isOperand(text: string): boolean;
     cmpField(op: string): string | null;
     pathKey(path: ElPath): string;
@@ -551,7 +592,7 @@ namespace GrafcetStudioLadderExpr {
   }
 
   export const api: LadderExprApi = {
-    FB_END, parseRung, printRung, printCondition, isPath, isOperand, cmpField, pathKey, parsePath, listAt, elemAt, branchAt,
+    FB_END, parseRung, printRung, printCondition, isPath, pathSegment, pathSegments, fieldStep, typedSplits, isOperand, cmpField, pathKey, parsePath, listAt, elemAt, branchAt,
     loopLists, editRung, newContact, cloneRung
   };
 }

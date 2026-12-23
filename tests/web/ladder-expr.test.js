@@ -150,3 +150,24 @@ for (const [name, line, expect] of [
   ['{{{field}}} as a contact', 'A & {{{x}}} -> OUT Y', /only for the compare of CMP/],
   ['{{field}} as the compare', 'CMP(A, B, {{compare}}) -> OUT Y', /compare operator/]
 ]) run('refused: ' + name, () => refuse(line), new RegExp('^OK .*' + expect.source));
+
+// ---- field names with a dot: signalAddresses.[Cmd.Lock] ----
+const node = (name, ...children) => ({ name, children });
+const flat = node('', node('signalAddresses', node('Skip'), node('Cmd.Lock')), node('Steps', node('Name')));
+const nested = node('', node('signalAddresses', node('Cmd.Lock'), node('Cmd', node('Lock'))));
+const find = (root, text) => {
+  let at = root;
+  for (const part of L.pathSegments(text)) at = at && L.fieldStep(at, part);
+  return at ? at.name || '(root)' : 'null';
+};
+run('segment: only names Handlebars would split get brackets', () => ['Skip', 'Cmd.Lock', '@key', 'my-name'].map(L.pathSegment).join(' '), 'OK Skip [Cmd.Lock] @key [my-name]');
+run('segments: dots inside brackets do not split', () => L.pathSegments('a.[Cmd.Lock].b').join(' | '), 'OK a | [Cmd.Lock] | b');
+run('bracketed name is found on a flat map', () => find(flat, 'signalAddresses.[Cmd.Lock]'), 'OK Cmd.Lock');
+run('without brackets it is not found on a flat map', () => find(flat, 'signalAddresses.Cmd.Lock'), 'OK null');
+run('both forms are found on a nested map', () => find(nested, 'signalAddresses.[cmd.lock]') + ' ' + find(nested, 'signalAddresses.Cmd.Lock'), 'OK Cmd.Lock Lock');
+run('a wrong bracketed name is not found', () => find(flat, 'signalAddresses.[Cmd.Nope]'), 'OK null');
+run('list index stays on the list', () => find(flat, 'Steps.[0].Name'), 'OK Name');
+run('typed path: cuts, longest parent first', () => L.typedSplits('a.Cmd.Lo').map(s => s.parent + '+' + s.prefix).join(' '), 'OK a.Cmd+Lo a+Cmd.Lo +a.Cmd.Lo');
+run('typed path: open bracket is not cut', () => L.typedSplits('a.[Cmd.Lo').map(s => s.parent + '+' + s.prefix).join(' '), 'OK a+[Cmd.Lo +a.[Cmd.Lo');
+run('bracketed paths are fields', () => ['a.[Cmd.Lock]', '../[Cmd.Lock]', '[Cmd.Lock]'].map(L.isPath).join(), 'OK true,true,true');
+run('bracketed operand round trip', () => roundTrip('{{a.[Cmd.Lock]}}{{#if [Cmd.Skip]}} & !{{[Cmd.Skip]}}{{/if}} -> OUT {{../b.[Cmd.Out]}}'), 'OK same');
