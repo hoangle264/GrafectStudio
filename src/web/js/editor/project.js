@@ -34,6 +34,8 @@ function showMainView(view) {
   if(panels.codegen) panels.codegen.style.display = view === 'codegen' ? 'flex' : 'none';
   if(panels.canvas) panels.canvas.style.display = view === 'canvas' ? '' : 'none';
   if(panels.vartable) panels.vartable.style.display = view === 'canvas' ? '' : 'none';
+  const timeline = document.getElementById('flow-timeline');
+  if(timeline) timeline.style.display = view === 'canvas' ? '' : 'none';
   // Properties show the Template Editor's selection while its tab is open
   document.getElementById('props-area')?.classList.toggle('is-template', view === 'template');
 }

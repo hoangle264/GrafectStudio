@@ -184,7 +184,8 @@ function dialog() {
   vm.createContext(ui);
   vm.runInContext(fs.readFileSync(path.join(repo, 'src/web/js/editor/plc-monitor-ui.js'), 'utf8'), ui);
   // The flow status table has its own test (flow-status.test.js).
-  Object.assign(ui, { flowStatusPlanChanged() {}, flowStatusReset() {}, flowStatusConnected() {}, flowStatusUpdate() {}, flowStatusApplyToCanvas() {}, flowStatusTags: () => [], flowStatusWaitText: () => '' });
+  Object.assign(ui, { flowStatusPlanChanged() {}, flowStatusReset() {}, flowStatusConnected() {}, flowStatusUpdate() {}, flowStatusApplyToCanvas() {}, flowStatusTags: () => [], flowStatusWaitText: () => '',
+    flowTimelineUpdate() {}, flowTimelineConnection() {}, flowTimelineRecorder: () => () => {} });
   ui.showPlcMonitor();
   elements['pm-url'].value = 'opc.tcp://plc:4840';
   ui.pmConnect();

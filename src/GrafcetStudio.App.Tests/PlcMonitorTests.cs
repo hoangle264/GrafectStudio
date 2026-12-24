@@ -119,6 +119,20 @@ public class PlcMonitorTests
         Assert.Null(OpcUaTagReader.ToPlain(null));
     }
 
+    [Fact]
+    public void Sample_time_is_on_this_pcs_clock_and_uses_the_plc_clock_only_for_the_delay()
+    {
+        var received = new DateTime(2026, 12, 24, 8, 0, 0, DateTimeKind.Utc);
+        var plc = new DateTime(2001, 1, 1, 0, 0, 0, DateTimeKind.Utc);   // a PLC with a wrong date
+        DateTime At(DateTime source, DateTime server, DateTime published) => OpcUaTagReader.SampleTime(source, server, published, received);
+        Assert.Equal(received.AddMilliseconds(-150), At(plc, plc.AddMilliseconds(50), plc.AddMilliseconds(150)));
+        Assert.Equal(received.AddMilliseconds(-100), At(DateTime.MinValue, plc.AddMilliseconds(50), plc.AddMilliseconds(150)));
+        Assert.Equal(received, At(DateTime.MinValue, DateTime.MinValue, plc));
+        Assert.Equal(received, At(plc, plc, DateTime.MinValue));
+        Assert.Equal(received, At(plc.AddSeconds(5), plc, plc));          // sampled "after" it was sent
+        Assert.Equal(received, At(plc.AddHours(-1), plc, plc));           // first value: unchanged for an hour
+    }
+
     // ---- PlcMonitorService ----------------------------------------------------------------------------------
 
     private sealed class FakeReader : ITagReader
@@ -217,18 +231,24 @@ public class PlcMonitorTests
     }
 
     [Fact]
-    public async Task Values_are_batched_into_one_message_with_the_latest_value_per_tag()
+    public async Task Values_are_batched_into_one_message_with_every_change_in_order_and_its_time()
     {
         using var h = new Harness();
         h.Post(new { action = "connect", url = "opc.tcp://plc:4840" });
         var reader = h.Readers.Single();
-        reader.Push(new TagValue("F.StepNo", 10L, true));
-        reader.Push(new TagValue("F.StepNo", 20L, true), new TagValue("G.ActiveWord", 4L, true));
+        var sampled = new DateTime(2026, 12, 24, 8, 0, 0, 250, DateTimeKind.Utc);
+        reader.Push(new TagValue("F.StepNo", 10L, true, null, sampled));
+        reader.Push(new TagValue("F.StepNo", 20L, true, null, sampled.AddMilliseconds(100)), new TagValue("G.ActiveWord", 4L, true));
         reader.Push(new TagValue("MR100", null, false, "\"MR100\" not found under Objects"));
 
-        var batch = Assert.Single(await h.WaitFor("values", 1)).GetProperty("values").EnumerateArray()
-            .ToDictionary(v => v.GetProperty("tag").GetString()!, v => v);
-        Assert.Equal(20, batch["F.StepNo"].GetProperty("value").GetInt64());
+        var values = Assert.Single(await h.WaitFor("values", 1)).GetProperty("values").EnumerateArray().ToList();
+        var steps = values.Where(v => v.GetProperty("tag").GetString() == "F.StepNo").ToList();
+        Assert.Equal(new long[] { 10, 20 }, steps.Select(v => v.GetProperty("value").GetInt64()));
+        var start = new DateTimeOffset(sampled).ToUnixTimeMilliseconds();
+        Assert.Equal(new[] { start, start + 100 }, steps.Select(v => v.GetProperty("time").GetInt64()));
+        var batch = values.Where(v => v.GetProperty("tag").GetString() != "F.StepNo").ToDictionary(v => v.GetProperty("tag").GetString()!, v => v);
+        // No time from the PLC: the time it arrived.
+        Assert.InRange(batch["G.ActiveWord"].GetProperty("time").GetInt64(), DateTimeOffset.UtcNow.AddMinutes(-1).ToUnixTimeMilliseconds(), DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
         Assert.Equal(4, batch["G.ActiveWord"].GetProperty("value").GetInt64());
         Assert.False(batch["MR100"].GetProperty("good").GetBoolean());
         Assert.Contains("not found", batch["MR100"].GetProperty("error").GetString());
