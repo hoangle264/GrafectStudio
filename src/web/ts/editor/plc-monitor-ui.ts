@@ -11,7 +11,7 @@ type PmShow = GrafcetStudioPlcMonitor.StepShow;
 
 interface PmCertificate { thumbprint: string; subject: string; notAfter: string; }
 interface PmStatusMessage { kind: 'status'; state: string; message: string; securityMode: string; certificate: PmCertificate | null; }
-interface PmValuesMessage { kind: 'values'; values: { tag: string; value: unknown; good: boolean; error: string }[]; }
+interface PmValuesMessage { kind: 'values'; values: { tag: string; value: unknown; good: boolean; error: string; time?: number }[]; }
 type PmMessage = PmStatusMessage | PmValuesMessage;
 
 /** Connection settings kept with the project (no password: that one lives only in the dialog). */
@@ -20,6 +20,10 @@ interface PmSettings {
   /** Flow status table: seconds after which a standing step is too long; per diagram id when it differs. */
   slowSec: number;
   slowByFlow: Record<string, number>;
+  /** Flow timeline: diagram ids the user chose; undefined: never chosen, the flows of the open unit are shown. */
+  timelineFlows?: string[];
+  /** Steps drawn thin (true, waiting: never too long) or normal (false), by diagram and step id; others: thin when initial. */
+  thinSteps: Record<string, Record<string, boolean>>;
 }
 
 const PM_MODAL_ID = 'modal-plc-monitor';
@@ -87,7 +91,8 @@ function pmSettings(): PmSettings {
   const stored = (project as { plcMonitor?: Partial<PmSettings> }).plcMonitor || {};
   return {
     url: stored.url || 'opc.tcp://192.168.0.10:4840', security: stored.security || 'auto', user: stored.user || '', show: stored.show === 'done' ? 'done' : 'active',
-    slowSec: Number(stored.slowSec) > 0 ? Number(stored.slowSec) : PM_SLOW_SEC, slowByFlow: stored.slowByFlow || {}
+    slowSec: Number(stored.slowSec) > 0 ? Number(stored.slowSec) : PM_SLOW_SEC, slowByFlow: stored.slowByFlow || {},
+    timelineFlows: Array.isArray(stored.timelineFlows) ? stored.timelineFlows : undefined, thinSteps: stored.thinSteps || {}
   };
 }
 
@@ -375,6 +380,7 @@ function plcMonitorApplyListMarks(): void {
 function pmRefresh(): void {
   pmRenderStatusBar();
   flowStatusUpdate();
+  flowTimelineUpdate();
   plcMonitorApplyMarks();
   plcMonitorApplyListMarks();
   pmRenderDialog();
@@ -384,12 +390,19 @@ function pmRefresh(): void {
 function receivePlcMonitor(message: PmMessage): void {
   if (!message) return;
   if (message.kind === 'status') {
+    const wasConnected = pmIsConnected();
     // A new session sends every value again; until then the old ones would pass for running steps.
-    if (message.state === 'connected' && !pmIsConnected()) { pm.readings = {}; flowStatusConnected(); }
+    if (message.state === 'connected' && !wasConnected) { pm.readings = {}; flowStatusConnected(); }
     pm.status = message;
+    if (pmIsConnected() !== wasConnected) flowTimelineConnection(!wasConnected);
     if (message.state === 'disconnected' && !pm.active) pm.readings = {};
   } else if (message.kind === 'values' && pm.active) {
-    message.values.forEach(v => { pm.readings[v.tag] = { value: v.value, good: v.good, error: v.error || undefined }; });
+    // Every change in order: the readings end at the last one, the flow timeline keeps them all.
+    const record = flowTimelineRecorder();
+    message.values.forEach(v => {
+      pm.readings[v.tag] = { value: v.value, good: v.good, error: v.error || undefined };
+      record(v.tag, v.time);
+    });
   }
   pmRefresh();
 }

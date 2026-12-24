@@ -14,10 +14,12 @@ declare let dragging: boolean;
 declare let panning: boolean;
 declare let connecting: boolean;
 declare let resizingBar: unknown;
+declare function selectEl(id: string | null, type: string | null, e?: MouseEvent): void;
 
 const FS = GrafcetStudioFlowStatus;
 const FS_COLLAPSED_KEY = 'gf2-flow-status-collapsed';
 const FS_TICK_MS = 200;
+const FS_READING = 'Đang đọc điều kiện…';
 /** Conditions are read from the diagram again after this long, so an edit shows without a reconnect. */
 const FS_WAITS_MS = 3000;
 const FS_LIBRARY_REQUEST = 'plc-monitor-library-';
@@ -97,6 +99,29 @@ function fsLimitMs(id: string): number {
   return (own > 0 ? own : settings.slowSec) * 1000;
 }
 
+/** Steps the user set to "Mảnh" (waiting) in the flow timeline, and the initial steps unless set otherwise. */
+function fsIsWaiting(id: string, step: FsStep): boolean {
+  const own = (pmSettings().thinSteps[id] || {})[step.id];
+  return own === undefined ? !!step.initial : own;
+}
+
+function fsWaitingIds(id: string): string[] { return fsStepsOf(id).filter(s => fsIsWaiting(id, s)).map(s => s.id); }
+
+function fsUnitOf(id: string): GrafcetStudioProject.Unit | undefined {
+  const diagram = (project.diagrams || []).find(d => d.id === id);
+  return diagram ? (project.units || []).find(u => u.id === diagram.unitId) : undefined;
+}
+
+/** The flows in the order of the project: by unit, project order inside a unit. */
+function fsSortedPlan(): PmDiagramWatch[] {
+  const order = (project.units || []).map(u => u.id as string | undefined);
+  const rank = new Map(fsPlan().map(d => {
+    const unit = fsUnitOf(d.diagramId);
+    return [d, unit ? order.indexOf(unit.id) : order.length] as [PmDiagramWatch, number];
+  }));
+  return Array.from(rank.keys()).sort((a, b) => rank.get(a)! - rank.get(b)!);
+}
+
 function fsStepName(id: string, stepId: string): string {
   const step = fsStepsOf(id).find(s => s.id === stepId);
   return 'S' + (step ? step.number : '?');
@@ -154,6 +179,7 @@ function flowStatusUpdate(): void {
 /** A step passes the limit without any new value, so the marks on the canvas may change on a tick too. */
 function fsTick(): void {
   flowStatusUpdate();
+  flowTimelineUpdate();
   const slow = activeDiagramId && fs.rows[activeDiagramId] ? fs.rows[activeDiagramId] : null;
   const key = slow ? slow.status.slowStepIds.join() + '|' + slow.text : '';
   if (key !== fs.slowKey) { fs.slowKey = key; plcMonitorApplyMarks(); }
@@ -172,7 +198,7 @@ function fsRow(watch: PmDiagramWatch, now: number): FsRow {
     fs.clocks[id] = FS.trackActive(fs.clocks[id], reading.active, now);
   }
   const clock = fs.clocks[id] || {};
-  const status = FS.flowStatus(clock, fsStepsOf(id).filter(s => s.initial).map(s => s.id), fsLimitMs(id), now);
+  const status = FS.flowStatus(clock, fsWaitingIds(id), fsLimitMs(id), now);
   if (status.state !== 'slow' || !pmIsConnected()) return { status, text: '', missing: null };
   return Object.assign({ status }, fsMissing(id, status.slowStepIds, Object.keys(clock)));
 }
@@ -201,7 +227,7 @@ function fsMissing(id: string, slow: string[], active: string[]): { text: string
     texts.push((slow.length > 1 ? fsStepName(id, stepId) + ': ' : '') + FS.missingText(one, !!fs.library));
   });
   // Tags just asked for: say so instead of calling them unreadable.
-  return pending ? { text: 'Đang đọc điều kiện…', missing: null } : { text: texts.join(' · '), missing };
+  return pending ? { text: FS_READING, missing: null } : { text: texts.join(' · '), missing };
 }
 
 /** Conditions and variables exactly as code generation sends them, for one diagram. */
@@ -248,23 +274,20 @@ function fsRender(shown: boolean): void {
   if (panel.classList.contains('is-hidden') === shown) {
     panel.classList.toggle('is-hidden', !shown);
     if (shown) fsApplyCollapsed();
-    else fs.layout = '';
+    else {
+      fs.layout = '';
+      document.getElementById('fs-follow')?.classList.add('is-hidden');
+    }
     drawGrid();
   }
   if (!shown) return;
-  const flows = fsPlan();
-  const units = project.units || [];
-  const diagrams = new Map((project.diagrams || []).map(d => [d.id, d] as [string, GrafcetStudioProject.DiagramMeta]));
-  const unitOf = (id: string) => { const d = diagrams.get(id); return d ? units.find(u => u.id === d.unitId) : undefined; };
-  const order = units.map(u => u.id as string | undefined);
-  const rank = (id: string) => { const unit = unitOf(id); return unit ? order.indexOf(unit.id) : order.length; };
-  flows.sort((a, b) => rank(a.diagramId) - rank(b.diagramId));   // stable: project order inside a unit
+  const flows = fsSortedPlan();
 
   // The rows are built again only when the list changes: a limit being typed keeps its focus.
-  const layout = JSON.stringify(flows.map(d => [d.diagramId, d.name, rank(d.diagramId)]));
+  const layout = JSON.stringify(flows.map(d => { const unit = fsUnitOf(d.diagramId); return [d.diagramId, d.name, unit ? unit.id : '', unit ? unit.name : '']; }));
   if (layout !== fs.layout) {
     fs.layout = layout;
-    fsBuildRows(flows, unitOf);
+    fsBuildRows(flows);
   }
   const live = pmIsConnected();
   const now = fsNow();
@@ -289,20 +312,20 @@ function fsRender(shown: boolean): void {
   });
   const sum = document.getElementById('fs-sum')!;
   const text = live
-    ? count.run + ' đang chạy · ' + count.slow + ' đứng quá lâu · ' + count.idle + ' chưa chạy' + (count.unread ? ' · ' + count.unread + ' chưa đọc được' : '')
+    ? count.run + ' đang chạy · ' + count.slow + ' đứng quá lâu · ' + count.idle + ' chờ / chưa chạy' + (count.unread ? ' · ' + count.unread + ' chưa đọc được' : '')
     : 'Mất kết nối, đang thử lại. Giá trị cũ';
   if (sum.textContent !== text) sum.textContent = text;
   const open = document.getElementById('fs-open')!;
   open.classList.toggle('fs-has-slow', live && count.slow > 0);
 }
 
-function fsBuildRows(flows: PmDiagramWatch[], unitOf: (id: string) => GrafcetStudioProject.Unit | undefined): void {
+function fsBuildRows(flows: PmDiagramWatch[]): void {
   const settings = pmSettings();
   (document.getElementById('fs-limit') as HTMLInputElement).value = String(settings.slowSec);
-  const grouped = new Set(flows.map(d => { const unit = unitOf(d.diagramId); return unit ? unit.id : ''; })).size > 1;
+  const grouped = new Set(flows.map(d => { const unit = fsUnitOf(d.diagramId); return unit ? unit.id : ''; })).size > 1;
   let last: string | null = null;
   document.getElementById('fs-rows')!.innerHTML = flows.map(d => {
-    const unit = unitOf(d.diagramId);
+    const unit = fsUnitOf(d.diagramId);
     const unitId = unit ? String(unit.id) : '';
     const head = grouped && unitId !== last ? '<div class="fs-unit">' + esc(unit ? unit.name : 'Không thuộc unit') + '</div>' : '';
     last = unitId;
@@ -415,6 +438,19 @@ function flowStatusOpen(id: string): void {
   fsFollow(true);
 }
 
+/** Flow timeline: opens the diagram and brings one step to the middle; following stops, or the view would leave it. */
+function flowStatusShowStep(id: string, stepId: string): void {
+  fs.follow = false;
+  if (activeDiagramId !== id) openTab(id);
+  const step = state.steps.find(s => s.id === stepId);
+  if (step) {
+    selectEl(stepId, 'step');
+    fs.wantedScale = viewScale < FS_READABLE_SCALE ? FS_OPEN_SCALE : viewScale;
+    fsCenterOn([step as FsStep]);
+  }
+  flowStatusApplyToCanvas();
+}
+
 /** Moves the view to the running steps when they change (or `force`); zoom and scroll stay the user's in between. */
 function fsFollow(force: boolean): void {
   const id = activeDiagramId;
@@ -423,11 +459,16 @@ function fsFollow(force: boolean): void {
   const steps = clock ? fsStepsOf(id).filter(s => clock[s.id]) : [];
   const key = id + '|' + steps.map(s => s.id).join();
   if (!steps.length || (!force && key === fs.followKey)) return;
-  const wrap = document.getElementById('canvas-wrap');
-  if (!wrap || !wrap.clientWidth) return;
+  if (!document.getElementById('canvas-wrap')?.clientWidth) return;
   fs.followKey = key;
   // Another zoom than the last one set here (and no move under way): the user or another diagram chose it.
   if (!fs.wantedScale || (!fs.animation && viewScale !== fs.setScale)) fs.wantedScale = viewScale;
+  fsCenterOn(steps);
+}
+
+function fsCenterOn(steps: FsStep[]): void {
+  const wrap = document.getElementById('canvas-wrap');
+  if (!wrap || !wrap.clientWidth) return;
   const xs = steps.map(s => s.x || 0), ys = steps.map(s => s.y || 0);
   const left = Math.min(...xs), width = Math.max(...xs) - left + SW + FS_ACTION_W;
   const top = Math.min(...ys), height = Math.max(...ys) - top + SH;

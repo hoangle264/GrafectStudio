@@ -218,6 +218,31 @@
             <section id="template-main-panel" class="virtual-panel is-hidden" aria-label="Template Editor"></section>
             <!-- Generate Code tab: filled by js/codegen/modal.js -->
             <section id="codegen-main-panel" class="virtual-panel is-hidden" aria-label="Generate Code"></section>
+            <!-- Flow timeline (flow-timeline-ui.ts): under the canvas while the PLC monitor is connected, and after it until closed -->
+            <section class="flow-timeline is-hidden" id="flow-timeline" aria-label="Biểu đồ thời gian">
+                <div class="tl-pop is-hidden" id="tl-pop">
+                    <div class="tl-pop-head"><span>Chọn flow hiện trên biểu đồ. Nên từ 5 đến 10 để dễ nhìn.</span><button type="button" class="btn" onclick="flowTimelineClearFlows()">Bỏ chọn hết</button><button type="button" class="btn a" onclick="flowTimelinePicker(false)">Xong</button></div>
+                    <div class="tl-units" id="tl-units"></div>
+                </div>
+                <div class="tl-grip" id="tl-grip" role="separator" aria-orientation="horizontal" aria-label="Kéo để đổi chiều cao biểu đồ" tabindex="0"></div>
+                <div class="tl-head">
+                    <b>Biểu đồ thời gian</b>
+                    <button type="button" class="tl-btn" id="tl-live" onclick="flowTimelineToggleLive()"></button>
+                    <div class="tl-group" id="tl-span" role="group" aria-label="Khoảng thời gian hiển thị"></div>
+                    <button type="button" class="tl-btn" id="tl-pick" aria-expanded="false" aria-controls="tl-pop" onclick="flowTimelinePicker()">Chọn flow</button>
+                    <div class="tl-step is-hidden" id="tl-step"><span id="tl-step-name"></span>
+                        <div class="tl-group" role="group" aria-label="Cách vẽ step"><button type="button" id="tl-normal" onclick="flowTimelineSetThin(false)" title="Báo vàng khi đứng quá lâu">Bình thường</button><button type="button" id="tl-thin" onclick="flowTimelineSetThin(true)" title="Step chờ: vẽ vạch mảnh, không báo vàng">Mảnh</button></div>
+                    </div>
+                    <span class="tl-fill"></span>
+                    <button type="button" class="tl-btn is-hidden" id="tl-close" onclick="flowTimelineClose()" title="Đóng và xoá dữ liệu đã ghi">Đóng</button>
+                    <button type="button" class="tl-btn" id="tl-fold" onclick="flowTimelineCollapse()">Thu gọn</button>
+                </div>
+                <div class="tl-body" id="tl-body"><div class="tl-in">
+                    <div class="tl-names" id="tl-names"></div>
+                    <div class="tl-plot"><canvas id="tl-canvas" tabindex="0" role="img" aria-label="Mỗi hàng là một flow, mỗi đoạn là một step. Mũi tên trái phải để dịch, cộng trừ để zoom, End để về hiện tại."></canvas></div>
+                </div></div>
+                <div class="tl-key"><span><i class="tl-k-run"></i>Step đang chạy</span><span><i class="tl-k-late"></i>Phần quá giới hạn</span><span><i class="tl-k-thin"></i>Step chờ</span><span><i class="tl-k-gap"></i>Không có dữ liệu</span></div>
+            </section>
         </section> <!-- Flow status table (flow-status-ui.ts): shown while the PLC monitor is connected -->
         <aside class="flow-status is-hidden" id="flow-status" aria-label="Trạng thái flow">
             <button type="button" class="fs-open" id="fs-open" onclick="flowStatusCollapse(false)" title="Mở bảng trạng thái flow">Trạng thái flow</button>
@@ -633,8 +658,11 @@
     <script src="js/editor/mcp-proposals.js"></script>
     <script src="js/editor/plc-monitor.js"></script>
     <script src="js/editor/flow-status.js"></script>
+    <script src="js/editor/flow-timeline.js"></script>
     <script src="js/editor/plc-monitor-ui.js"></script>
     <script src="js/editor/flow-status-ui.js"></script>
+    <script src="js/editor/flow-timeline-ui.js"></script>
+    <div class="tl-tip is-hidden" id="tl-tip"></div>
 </body>
 
 </html>

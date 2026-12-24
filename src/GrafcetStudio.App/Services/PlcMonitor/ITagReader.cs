@@ -39,8 +39,11 @@ public sealed record PlcStatus(
     string? SecurityMode = null,
     PlcCertificateInfo? Certificate = null);
 
-/** One tag value. Good is false when the tag was not found or the PLC reports a bad quality; Error says why. */
-public sealed record TagValue(string Tag, object? Value, bool Good, string? Error = null);
+/**
+ * One tag value. Good is false when the tag was not found or the PLC reports a bad quality; Error says why.
+ * At: when the PLC sampled it, in UTC of this PC's clock (the PLC's own clock may be off); null when not known.
+ */
+public sealed record TagValue(string Tag, object? Value, bool Good, string? Error = null, DateTime? At = null);
 
 /**
  * Reads tags from one PLC. There is deliberately no Write: the monitor is read-only by construction.
@@ -50,10 +53,13 @@ public interface ITagReader : IAsyncDisposable
 {
     PlcStatus Status { get; }
     event Action<PlcStatus>? StatusChanged;
-    /** Only the tags whose value changed (or could not be read). */
+    /** Only the tags whose value changed (or could not be read); every change of a tag, in order. */
     event Action<IReadOnlyList<TagValue>>? ValuesChanged;
     Task ConnectAsync(PlcEndpoint endpoint, CancellationToken ct = default);
-    /** Replaces the whole watch list. May be called before or after connecting; kept across reconnects. */
+    /**
+     * Replaces the whole watch list. May be called before or after connecting; kept across reconnects.
+     * Tags already watched go on without a break: their value is not sent again.
+     */
     Task WatchAsync(IReadOnlyList<string> tags, CancellationToken ct = default);
     Task DisconnectAsync();
 }

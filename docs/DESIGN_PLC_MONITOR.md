@@ -129,10 +129,10 @@ là "OPC Foundation MIT License 1.00". Khi nâng app lên net10 thì có thể c
 | File | Việc |
 |---|---|
 | `ITagReader.cs` | Interface đọc tag: `ConnectAsync`, `WatchAsync` (thay cả danh sách), `DisconnectAsync`, sự kiện `StatusChanged` / `ValuesChanged`. **Không có Write**: chỉ đọc theo cấu trúc, không chỉ theo quy ước |
-| `OpcUaTagReader.cs` | Bản OPC UA: chọn endpoint theo mức bảo mật, tự tạo chứng chỉ app, hỏi tin chứng chỉ PLC lần đầu, một subscription (sampling 100 ms, publishing 200 ms), tự kết nối lại sau 3 s khi mất keep-alive |
+| `OpcUaTagReader.cs` | Bản OPC UA: chọn endpoint theo mức bảo mật, tự tạo chứng chỉ app, hỏi tin chứng chỉ PLC lần đầu, một subscription (sampling 100 ms, publishing 200 ms, PLC giữ tối đa 20 lần đổi mỗi tag giữa hai lần gửi); đổi danh sách tag thì chỉ thêm / bớt, tag cũ không bị ngắt; giờ lấy mẫu quy về đồng hồ PC (`SampleTime`); tự kết nối lại sau 3 s khi mất keep-alive |
 | `TagNodeResolver.cs` | Tìm node theo tên: tầng đầu tìm theo chiều rộng dưới Objects (sâu tối đa 4 tầng, bỏ namespace 0), các tầng sau là node con; `arr[3]` là con `[3]` hoặc `3` của `arr`; tag dạng `ns=…;s=…` dùng nguyên NodeId |
 | `PlcTrustStore.cs` | Danh sách thumbprint đã tin |
-| `PlcMonitorService.cs` | Nhận `PLC_MONITOR` từ trang, giữ một reader, gom giá trị gửi trang tối đa ~10 lần/giây, trạng thái gửi ngay |
+| `PlcMonitorService.cs` | Nhận `PLC_MONITOR` từ trang, giữ một reader, gom giá trị gửi trang tối đa ~10 lần/giây, giữ **mọi** lần đổi theo thứ tự; trạng thái gửi ngay |
 
 Tag không tìm thấy hoặc chất lượng xấu được trả về `good = false` kèm lý do, không làm hỏng các tag khác.
 
@@ -143,6 +143,8 @@ Tag không tìm thấy hoặc chất lượng xấu được trả về `good = 
 | `ts/editor/plc-monitor-ui.ts` | Hộp thoại Tools › PLC Monitor, mục "PLC:" trên thanh trạng thái, dải thông báo góc dưới canvas, tô sáng step |
 | `ts/editor/flow-status.ts` | Logic thuần của bảng trạng thái flow: đọc điều kiện, tín hiệu còn thiếu, thời gian đứng, trạng thái |
 | `ts/editor/flow-status-ui.ts` | Bảng bên phải canvas, tô vàng step đứng quá lâu, tự chạy theo step |
+| `ts/editor/flow-timeline.ts` | Logic thuần của biểu đồ thời gian: ghi đoạn step, đoạn mất kết nối, quá giới hạn, chia hàng cho nhánh AND |
+| `ts/editor/flow-timeline-ui.ts` | Biểu đồ dưới canvas: vẽ, chọn flow, step mảnh, zoom / kéo |
 | `js/editor/canvas.js` | Gọi `plcMonitorApplyMarks()` sau mỗi lần vẽ |
 
 Cách đọc từng chế độ:
@@ -164,8 +166,8 @@ Sửa sơ đồ trong lúc theo dõi: tag mới được gửi lại cho host (d
 Nằm bên phải canvas, chỉ hiện khi đã kết nối (mất kết nối: bảng xám, thời gian dừng lại). Mỗi flow một dòng, nhóm theo unit;
 flow bị loại khỏi codegen không có dòng.
 
-- **Trạng thái:** xanh = đang chạy; vàng = có step đứng quá giới hạn; xám = chưa chạy (chỉ step khởi đầu đang bật, hoặc
-  không step nào) hoặc chưa đọc được. Flow chờ Start vì vậy không bị báo vàng.
+- **Trạng thái:** xanh = đang chạy; vàng = có step đứng quá giới hạn; xám = chờ / chưa chạy (chỉ step chờ đang bật, mặc định là
+  step khởi đầu, xem "Step mảnh" ở biểu đồ dưới đây; hoặc không step nào) hoặc chưa đọc được. Flow chờ Start vì vậy không bị báo vàng.
 - **Giới hạn:** `project.plcMonitor.slowSec` (mặc định 10 giây), riêng từng flow ở `slowByFlow[diagramId]`.
 - **Thời gian đứng:** tính lúc app thấy step bật. Step đã bật sẵn khi vừa kết nối (lại) thì ghi "≥".
 - **Đang chờ gì** (chỉ khi đứng quá lâu): theo rung app sinh ra trong `unit.hbs`, tức tín hiệu hoàn thành của action
@@ -179,6 +181,24 @@ flow bị loại khỏi codegen không có dòng.
   Flow Numeric không có Done nên giữ dòng như khi chọn Active.
 - **Tự chạy theo step:** bấm một dòng thì mở sơ đồ, phóng tới mức dễ đọc và cuộn tới step đang chạy. View chỉ di chuyển khi
   step đổi. Kéo canvas bằng tay thì tự tắt; nút ở góc dưới canvas bật / tắt.
+
+### Biểu đồ thời gian flow (2026-12-24)
+Panel dưới canvas, hiện khi kết nối. Mỗi flow một hàng, mỗi step một đoạn; ưu tiên dễ hiểu, chỉ để quan sát
+(người dùng chốt: không cần đo chi tiết, không lưu file).
+
+- **Chọn flow:** `project.plcMonitor.timelineFlows` (id sơ đồ), nên 5–10. Chưa chọn lần nào: các flow cùng unit với sơ đồ
+  đang mở, tối đa 10. App ghi **mọi** flow, nên flow chọn thêm có luôn phần đã qua.
+- **Step mảnh:** step chờ, vẽ vạch mảnh và không bao giờ báo vàng, cả ở bảng trạng thái và trên canvas. Mặc định là step
+  khởi đầu; chọn một step rồi bấm *Bình thường / Mảnh*, lưu ở `project.plcMonitor.thinSteps[diagramId][stepId]`
+  (chỉ lưu khi khác mặc định). Không đụng tới sơ đồ và code sinh ra.
+- **Màu:** xanh = đang chạy; vàng = phần vượt giới hạn (cùng giới hạn với bảng); gạch chéo = mất kết nối.
+  Nhánh AND chia đôi hàng theo cấu trúc sơ đồ (`stepLanes`).
+- **Thao tác:** rê chuột xem tên step, thời gian, tín hiệu đang chờ, và cột tên hiện step của mọi flow tại thời điểm đó; bấm đoạn mở sơ đồ và
+  chọn step (tắt tự chạy theo step); cuộn = cuộn hàng, Ctrl + cuộn = zoom, Shift + cuộn hoặc kéo = dịch thời gian.
+- **Dữ liệu:** trong RAM, 1 giờ gần nhất. Ngắt kết nối vẫn xem lại được, nút *Đóng* xoá đi. Đổi project thì xoá.
+- **Độ chính xác:** khoảng ±100 ms (chu kỳ lấy mẫu); step ngắn hơn 100 ms có thể không thấy. "≥" = step đã chạy trước khi
+  kết nối hoặc còn chạy khi mất kết nối. Mất cáp chỉ được biết khi hết keep-alive, nên vùng gạch chéo có thể bắt đầu trễ vài giây.
+- Luôn theo Active, kể cả khi "Hiện step" = Done.
 
 ### Kiểm tra sơ đồ khác PLC
 Khi bấm "Đánh dấu đã nạp", app lưu **chữ ký step** (chế độ, step id, tag, bit/giá trị) của các sơ đồ có rung trong
@@ -194,7 +214,7 @@ Chỉ đổi action thì không tính, vì không ảnh hưởng step nào sáng
 | web → host | `PLC_MONITOR` | `{ action: 'disconnect' }` (trang cũng gửi lệnh này khi tải lại) |
 | web → host | `PLC_MONITOR` | `{ action: 'trust', thumbprint }` → lưu rồi kết nối lại |
 | host → web | `receivePlcMonitor` | `{ kind: 'status', state, message, securityMode, certificate }`; state: disconnected, connecting, connected, reconnecting, untrusted, error |
-| host → web | `receivePlcMonitor` | `{ kind: 'values', values: [{ tag, value, good, error }] }` |
+| host → web | `receivePlcMonitor` | `{ kind: 'values', values: [{ tag, value, good, error, time }] }`; time = lúc PLC lấy mẫu (ms, đồng hồ PC); một tag có thể có nhiều giá trị, theo thứ tự |
 
 ### Test
 - `PlcMonitorTests.cs`: tìm node trên cây giả, service với reader giả, trust store, đọc payload.
@@ -202,6 +222,7 @@ Chỉ đổi action thì không tính, vì không ảnh hưởng step nào sáng
   Objects → DeviceSet → KV-X520 → GlobalVars): đọc member theo tên, nhận giá trị khi đổi, None bị từ chối khi PLC chỉ
   cho mã hoá, chứng chỉ lạ chờ người dùng rồi kết nối SignAndEncrypt, mất kết nối rồi tự nối lại.
 - `tests/web/flow-status.test.js`: đọc điều kiện, tín hiệu còn thiếu, tín hiệu hoàn thành của action, thời gian đứng, trạng thái.
+- `tests/web/flow-timeline.test.js`: ghi đoạn step, mất kết nối, đổi project, chọn flow, step mảnh, chia hàng nhánh AND.
 - `tests/web/plc-monitor.test.js`: Word / Numeric / Bool, member đã gán, DM100 sang DM101, địa chỉ tay, thiếu biến
   flow, sơ đồ bỏ khỏi codegen, tag lỗi, chữ ký step, Active / Done; hộp thoại vẽ giá trị mới khi mở lại và khi có giá trị đến.
 

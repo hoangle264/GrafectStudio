@@ -266,10 +266,10 @@ namespace GrafcetStudioFlowStatus {
     slowStepIds: string[];
   }
 
-  /** Only initial steps active (or none) = idle: a flow waiting for its Start is not late. */
-  export function flowStatus(clock: FlowClock, initialIds: string[], limitMs: number, now: number): FlowStatus {
-    const ids = Object.keys(clock);
-    if (ids.every(id => initialIds.indexOf(id) >= 0)) return { state: 'idle', longest: null, slowStepIds: [] };
+  /** Only waiting steps active (or none) = idle: a flow waiting for its Start is not late. Waiting steps are never slow. */
+  export function flowStatus(clock: FlowClock, waitingIds: string[], limitMs: number, now: number): FlowStatus {
+    const ids = Object.keys(clock).filter(id => waitingIds.indexOf(id) < 0);
+    if (!ids.length) return { state: 'idle', longest: null, slowStepIds: [] };
     const longest = ids.map(id => clock[id]).reduce((a, b) => (b.since < a.since ? b : a));
     const slowStepIds = ids.filter(id => now - clock[id].since > limitMs);
     return { state: slowStepIds.length ? 'slow' : 'run', longest, slowStepIds };

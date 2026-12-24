@@ -12,7 +12,8 @@ namespace GrafcetStudio.App.Services.PlcMonitor;
 /**
  * Answers the page's PLC_MONITOR messages (docs/DESIGN_PLC_MONITOR.md): holds one reader, keeps the watch list across
  * reconnects, and hands status and values back to the page. Values are batched (at most one message per flush
- * interval) so a busy machine does not flood the page; status changes go at once.
+ * interval) so a busy machine does not flood the page, but every change is kept, in order, for the flow timeline;
+ * status changes go at once.
  */
 public sealed class PlcMonitorService
 {
@@ -27,7 +28,7 @@ public sealed class PlcMonitorService
     private readonly Action<Func<Task>> _post;
     private readonly TimeSpan _flushInterval;
     private readonly object _lock = new();
-    private readonly Dictionary<string, TagValue> _pending = new(StringComparer.Ordinal);
+    private readonly List<TagValue> _pending = new();
     private bool _flushScheduled;
     private ITagReader? _reader;
     private PlcEndpoint? _endpoint;
@@ -131,9 +132,10 @@ public sealed class PlcMonitorService
 
     private void OnValuesChanged(IReadOnlyList<TagValue> values)
     {
+        var now = DateTime.UtcNow;
         lock (_lock)
         {
-            foreach (var value in values) _pending[value.Tag] = value;
+            _pending.AddRange(values.Select(v => v.At is null ? v with { At = now } : v));
             if (_flushScheduled) return;
             _flushScheduled = true;
         }
@@ -145,7 +147,7 @@ public sealed class PlcMonitorService
         List<TagValue> batch;
         lock (_lock)
         {
-            batch = _pending.Values.ToList();
+            batch = _pending.ToList();
             _pending.Clear();
             _flushScheduled = false;
         }
@@ -153,7 +155,11 @@ public sealed class PlcMonitorService
         var message = JsonSerializer.Serialize(new
         {
             kind = "values",
-            values = batch.Select(v => new { tag = v.Tag, value = v.Value, good = v.Good, error = v.Error ?? string.Empty })
+            values = batch.Select(v => new
+            {
+                tag = v.Tag, value = v.Value, good = v.Good, error = v.Error ?? string.Empty,
+                time = new DateTimeOffset(DateTime.SpecifyKind(v.At ?? DateTime.UtcNow, DateTimeKind.Utc)).ToUnixTimeMilliseconds()
+            })
         }, Json);
         return _send(message);
     }

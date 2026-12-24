@@ -39,11 +39,12 @@ public sealed class PlcMonitorOpcUaTests : IAsyncLifetime
     {
         public readonly ConcurrentQueue<PlcStatus> Statuses = new();
         public readonly ConcurrentDictionary<string, TagValue> Values = new();
+        public readonly ConcurrentQueue<TagValue> All = new();
 
         public Recorder(ITagReader reader)
         {
             reader.StatusChanged += Statuses.Enqueue;
-            reader.ValuesChanged += values => { foreach (var v in values) Values[v.Tag] = v; };
+            reader.ValuesChanged += values => { foreach (var v in values) { Values[v.Tag] = v; All.Enqueue(v); } };
         }
 
         public async Task<PlcStatus> WaitState(PlcConnectionState state)
@@ -105,13 +106,42 @@ public sealed class PlcMonitorOpcUaTests : IAsyncLifetime
         await log.WaitValue("TransferShaft.ActiveWord", v => Equals(v.Value, 0x10001L));
         await log.WaitValue("Cell.StepNo", v => Equals(v.Value, 20L));
 
-        // A new watch list replaces the old one on the live session.
+        // A new watch list replaces the old one on the live session; a tag that stays goes on without a new first value.
         log.Values.Clear();
         await reader.WatchAsync(new[] { "Cell.StepNo" });
-        await log.WaitValue("Cell.StepNo", v => Equals(v.Value, 20L));
         server.Nodes.Set("ActiveWord", 7u);
         await Task.Delay(800);
-        Assert.False(log.Values.ContainsKey("TransferShaft.ActiveWord"));
+        Assert.Empty(log.Values);
+        server.Nodes.Set("StepNo", 30);
+        await log.WaitValue("Cell.StepNo", v => Equals(v.Value, 30L));
+
+        // Back again: its first value is sent, and a tag not found is reported again.
+        await reader.WatchAsync(new[] { "Cell.StepNo", "TransferShaft.ActiveWord", "Nope.Member" });
+        await log.WaitValue("TransferShaft.ActiveWord", v => v.Good && Equals(v.Value, 7L));
+        await log.WaitValue("Nope.Member", v => !v.Good);
+    }
+
+    [Fact]
+    public async Task Changes_faster_than_the_publishing_interval_all_arrive_in_order_with_their_times()
+    {
+        var server = await StartServer(offerNone: true);
+        var reader = NewReader();
+        var log = new Recorder(reader);
+        await reader.WatchAsync(new[] { "Cell.StepNo" });
+        await reader.ConnectAsync(new PlcEndpoint(server.Url, PlcSecurityChoice.Auto));
+        await log.WaitValue("Cell.StepNo", v => v.Good && Equals(v.Value, 10L));
+
+        for (var step = 1; step <= 6; step++)
+        {
+            server.Nodes.Set("StepNo", step);
+            await Task.Delay(130);
+        }
+        await log.WaitValue("Cell.StepNo", v => Equals(v.Value, 6L));
+
+        var seen = log.All.Where(v => !Equals(v.Value, 10L)).ToList();
+        Assert.Equal(new object?[] { 1L, 2L, 3L, 4L, 5L, 6L }, seen.Select(v => v.Value));
+        var gaps = seen.Zip(seen.Skip(1), (a, b) => (b.At!.Value - a.At!.Value).TotalMilliseconds).ToList();
+        Assert.All(gaps, ms => Assert.InRange(ms, 1, 600));
     }
 
     [Fact]

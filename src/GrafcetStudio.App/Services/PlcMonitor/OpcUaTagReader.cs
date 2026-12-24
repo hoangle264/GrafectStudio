@@ -21,6 +21,10 @@ public sealed class OpcUaTagReader : ITagReader
 {
     public const int SamplingIntervalMs = 100;
     public const int PublishingIntervalMs = 200;
+    /** Changes of one tag the PLC keeps until it sends them, so a step shorter than the publishing interval is not lost. */
+    public const uint QueueSize = 20;
+    /** A sample older than this is a value that did not change for a while (first value of a tag), not one that waited to be sent. */
+    public static readonly TimeSpan MaxSampleAge = TimeSpan.FromSeconds(10);
     public static readonly TimeSpan DefaultReconnectDelay = TimeSpan.FromSeconds(3);
     private const int OperationTimeoutMs = 15000;
     private const uint SessionTimeoutMs = 60000;
@@ -258,23 +262,43 @@ public sealed class OpcUaTagReader : ITagReader
 
     // ---- Watch list ------------------------------------------------------------------------------------------
 
-    /** Caller holds the gate. Rebuilds the subscription for the current tags; tags not found are reported bad. */
+    /**
+     * Caller holds the gate. Brings the subscription to the current tags; tags not found are reported bad. Tags watched
+     * before stay subscribed: a new subscription would lose their changes meanwhile.
+     */
     private async Task ApplyWatchAsync(CancellationToken ct)
+    {
+        try
+        {
+            await UpdateSubscriptionAsync(ct).ConfigureAwait(false);
+        }
+        catch (ServiceResultException) when (_subscription is not null)
+        {
+            // The server dropped the subscription or refused the change: start over with a new one.
+            var old = _subscription;
+            _subscription = null;
+            try { if (_session is { } session) await session.RemoveSubscriptionAsync(old, ct).ConfigureAwait(false); }
+            catch (ServiceResultException) { /* the server dropped it already */ }
+            await UpdateSubscriptionAsync(ct).ConfigureAwait(false);
+        }
+    }
+
+    private async Task UpdateSubscriptionAsync(CancellationToken ct)
     {
         var session = _session;
         var resolver = _resolver;
         if (session is null || resolver is null) return;
-        if (_subscription is not null)
-        {
-            var old = _subscription;
-            _subscription = null;
-            try { await session.RemoveSubscriptionAsync(old, ct).ConfigureAwait(false); }
-            catch (ServiceResultException) { /* the server dropped it already */ }
-        }
+        var current = _subscription;
+        var wanted = new HashSet<string>(_tags, StringComparer.Ordinal);
+        // An item the server refused is asked for again, like a tag that was not found.
+        var watched = current?.MonitoredItems.ToList() ?? new List<MonitoredItem>();
+        var gone = watched.Where(i => i.Handle is not string tag || !wanted.Contains(tag) || !i.Status.Created).ToList();
+        var kept = watched.Except(gone).Select(i => (string)i.Handle).ToHashSet(StringComparer.Ordinal);
+        foreach (var item in gone) item.Notification -= OnNotification;
 
         var bad = new List<TagValue>();
         var items = new List<MonitoredItem>();
-        foreach (var tag in _tags)
+        foreach (var tag in _tags.Where(t => !kept.Contains(t)))
         {
             try
             {
@@ -286,7 +310,7 @@ public sealed class OpcUaTagReader : ITagReader
                     DisplayName = tag,
                     MonitoringMode = MonitoringMode.Reporting,
                     SamplingInterval = SamplingIntervalMs,
-                    QueueSize = 1,
+                    QueueSize = QueueSize,
                     DiscardOldest = true,
                     Handle = tag
                 };
@@ -299,7 +323,13 @@ public sealed class OpcUaTagReader : ITagReader
             }
         }
 
-        if (items.Count > 0)
+        if (current is not null)
+        {
+            if (gone.Count > 0) current.RemoveItems(gone);
+            if (items.Count > 0) current.AddItems(items);
+            if (gone.Count > 0 || items.Count > 0) await current.ApplyChangesAsync(ct).ConfigureAwait(false);
+        }
+        else if (items.Count > 0)
         {
             var subscription = new Subscription(session.DefaultSubscription)
             {
@@ -311,11 +341,11 @@ public sealed class OpcUaTagReader : ITagReader
             session.AddSubscription(subscription);
             await subscription.CreateAsync(ct).ConfigureAwait(false);
             _subscription = subscription;
-            foreach (var item in items)
-            {
-                if (item.Status.Error is { } error && ServiceResult.IsBad(error) && item.Handle is string tag)
-                    bad.Add(new TagValue(tag, null, false, Describe(error)));
-            }
+        }
+        foreach (var item in items)
+        {
+            if (item.Status.Error is { } error && ServiceResult.IsBad(error) && item.Handle is string tag)
+                bad.Add(new TagValue(tag, null, false, Describe(error)));
         }
 
         if (bad.Count > 0) ValuesChanged?.Invoke(bad);
@@ -326,7 +356,20 @@ public sealed class OpcUaTagReader : ITagReader
         if (e.NotificationValue is not MonitoredItemNotification notification || item.Handle is not string tag) return;
         var value = notification.Value;
         var good = StatusCode.IsGood(value.StatusCode);
-        ValuesChanged?.Invoke(new[] { new TagValue(tag, good ? ToPlain(value.Value) : null, good, good ? null : value.StatusCode.ToString()) });
+        var at = SampleTime(value.SourceTimestamp, value.ServerTimestamp, notification.Message?.PublishTime ?? DateTime.MinValue, DateTime.UtcNow);
+        ValuesChanged?.Invoke(new[] { new TagValue(tag, good ? ToPlain(value.Value) : null, good, good ? null : value.StatusCode.ToString(), at) });
+    }
+
+    /**
+     * When a value was sampled, on this PC's clock: the PLC's clock is only used for how long the value waited before it
+     * was sent, so a PLC with a wrong date still gives right times.
+     */
+    public static DateTime SampleTime(DateTime source, DateTime server, DateTime published, DateTime received)
+    {
+        var sampled = source != DateTime.MinValue ? source : server;
+        if (sampled == DateTime.MinValue || published == DateTime.MinValue) return received;
+        var age = published - sampled;
+        return age > TimeSpan.Zero && age <= MaxSampleAge ? received - age : received;
     }
 
     /** A value the page can read from JSON: bool, number or text. */

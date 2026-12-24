@@ -78,6 +78,9 @@ run('state: initial step only = idle however long; too long only past the limit,
   () => [status({}, 99999), status({ s1: at(0) }, 99999), status({ s2: at(0) }, 10000), status({ s2: at(0) }, 10001), status({ s2: at(0), s3: at(9000) }, 12000)].join(' '),
   'OK idle: idle: run: slow:s2 slow:s2');
 
+run('state: a waiting step beside a working one is never too long, and does not count as the standing time',
+  () => { const s = S.flowStatus({ s1: at(0), s2: at(9000) }, ['s1'], 5000, 12000); return s.state + ':' + s.slowStepIds.join() + ':' + s.longest.since; },
+  'OK run::9000');
 run('time text', () => [0, 4260, 9999, 35400, 67000, 3725000].map(S.durationText).join(' | '), 'OK 0,0 s | 4,2 s | 9,9 s | 35 s | 1:07 | 1:02:05');
 run('tag values: bool, number, bit of a word; bad or missing is null',
   () => { const r = { A: { value: true, good: true }, W: { value: 8, good: true }, B: { value: 1, good: false } };
