@@ -149,7 +149,7 @@ Cách đọc từng chế độ:
 - Địa chỉ step dạng `<tag>.<n>` (n ≤ 31) → bit n của tag; dạng khác → tag là bit của step.
 - Numeric → `StepNo` = giá trị step.
 - **Hiện step** (hộp thoại, lưu ở `project.plcMonitor.show`, đổi được khi đang kết nối): *Đang chạy (Active)* đọc như
-  trên, tô xanh lá, dấu "● S3"; *Đã xong (Done)* đọc `CompleteWord` / địa chỉ done của step, tô xanh dương, dấu "✓ S3".
+  trên, tô xanh lá, dấu "● S3"; *Đã xong (Done)* đọc `CompleteWord` / địa chỉ done của step, tô xanh dương sáng, dấu "✓ S3".
   Numeric không có Done nên luôn hiện step đang chạy. Chỉ đăng ký tag của lựa chọn hiện tại. Chữ ký step luôn tính
   theo địa chỉ Active, nên đổi lựa chọn không làm sơ đồ bị báo "đã đổi".
 - Tag chưa đọc được → step viền đứt; mất kết nối → step đang chạy chuyển xám.
@@ -174,7 +174,9 @@ flow bị loại khỏi codegen không có dòng.
   phần điều kiện đó. Template sửa khác `unit.hbs` thì phần này có thể không khớp.
 - **Tag của điều kiện** chỉ đăng ký khi flow đứng quá lâu, rồi giữ tới khi ngắt: không tốn mục theo dõi cho mọi điều kiện.
   Các biến này cũng phải có quyền OUT phía PLC.
-- **Bảng luôn đọc theo Active**, kể cả khi "Hiện step" là Done (lúc đó cả hai tag được đăng ký).
+- **"Hiện step" = Done** (2026-12-24): dòng step hiện "Xong: S1 · S2" (chữ xanh dương), ẩn thời gian đứng và phần đang chờ.
+  Chấm màu, giới hạn và tự chạy theo step vẫn tính theo Active (cả hai tag được đăng ký), nên flow bị kẹt vẫn báo vàng.
+  Flow Numeric không có Done nên giữ dòng như khi chọn Active.
 - **Tự chạy theo step:** bấm một dòng thì mở sơ đồ, phóng tới mức dễ đọc và cuộn tới step đang chạy. View chỉ di chuyển khi
   step đổi. Kéo canvas bằng tay thì tự tắt; nút ở góc dưới canvas bật / tắt.
 

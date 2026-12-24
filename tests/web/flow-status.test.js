@@ -83,3 +83,30 @@ run('tag values: bool, number, bit of a word; bad or missing is null',
   () => { const r = { A: { value: true, good: true }, W: { value: 8, good: true }, B: { value: 1, good: false } };
     return ['A', 'W', 'W.3', 'W.2', 'B', 'C'].map(t => S.readTag(t, r)).join(','); },
   'OK 1,8,1,0,,');
+
+// ---- Table with "Hiện step" = Done (flow-status-ui.ts) ----
+const bits = (diagramId, show, tag, numbers) => ({ diagramId, name: diagramId, mode: 'word', show, signature: '', reason: '',
+  steps: numbers.map(n => ({ stepId: 's' + n, number: n, kind: 'bit', tag, bit: n - 1 })) });
+function table(diagrams, openWatch, readings) {
+  const ui = { console, document: { getElementById: () => null }, pm: { plan: { diagrams, tags: [] }, openWatch: openWatch || null, readings: readings || {} } };
+  vm.createContext(ui);
+  for (const file of ['plc-monitor', 'flow-status', 'flow-status-ui']) {
+    vm.runInContext(fs.readFileSync(path.join(repo, 'src/web/js/editor/' + file + '.js'), 'utf8'), ui);
+  }
+  return id => String(ui.fsDoneText(id));
+}
+const good = value => ({ value, good: true });
+run('Done shown: the row lists the done steps, or says none is done',
+  () => { const plan = [bits('d', 'done', 'F.CompleteWord', [3, 1, 2])];
+    return [5, 0].map(v => table(plan, null, { 'F.CompleteWord': good(v) })('d')).join(' | '); },
+  'OK Xong: S1 · S3 | Chưa có step nào xong');
+run('Done shown: a done tag not received or not readable is not "none done"',
+  () => { const plan = [bits('d', 'done', 'F.CompleteWord', [1])];
+    return [table(plan)('d'), table(plan, null, { 'F.CompleteWord': { value: null, good: false, error: 'not found' } })('d')].join(' | '); },
+  'OK Chờ giá trị… | Chưa đọc được F.CompleteWord: not found');
+run('Active shown, or a Numeric flow while Done is chosen: the row keeps its running steps',
+  () => table([bits('d', 'active', 'F.StepNo', [1])], null, { 'F.StepNo': good(1) })('d'), 'OK null');
+run('Done shown: the open diagram counts as edited, but not its watch from before the change to Done',
+  () => { const plan = [bits('d', 'done', 'F.CompleteWord', [1])], values = { 'F.CompleteWord': good(3), 'F.ActiveWord': good(4) };
+    return [bits('d', 'done', 'F.CompleteWord', [1, 2]), bits('d', 'active', 'F.ActiveWord', [3])].map(w => table(plan, w, values)('d')).join(' | '); },
+  'OK Xong: S1 · S2 | Xong: S1');
