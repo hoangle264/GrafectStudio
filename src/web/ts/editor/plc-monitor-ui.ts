@@ -394,7 +394,7 @@ function receivePlcMonitor(message: PmMessage): void {
     // A new session sends every value again; until then the old ones would pass for running steps.
     if (message.state === 'connected' && !wasConnected) { pm.readings = {}; flowStatusConnected(); }
     pm.status = message;
-    if (pmIsConnected() !== wasConnected) flowTimelineConnection(!wasConnected);
+    if (pmIsConnected() !== wasConnected) flowTimelineConnection();
     if (message.state === 'disconnected' && !pm.active) pm.readings = {};
   } else if (message.kind === 'values' && pm.active) {
     // Every change in order: the readings end at the last one, the flow timeline keeps them all.

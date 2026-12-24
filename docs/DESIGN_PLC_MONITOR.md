@@ -187,7 +187,7 @@ Panel dưới canvas, hiện khi kết nối. Mỗi flow một hàng, mỗi step
 (người dùng chốt: không cần đo chi tiết, không lưu file).
 
 - **Chọn flow:** `project.plcMonitor.timelineFlows` (id sơ đồ), nên 5–10. Chưa chọn lần nào: các flow cùng unit với sơ đồ
-  đang mở, tối đa 10. App ghi **mọi** flow, nên flow chọn thêm có luôn phần đã qua.
+  đang mở, tối đa 10. Khi bật, app ghi **mọi** flow, nên flow chọn thêm có luôn phần đã qua.
 - **Step mảnh:** step chờ, vẽ vạch mảnh và không bao giờ báo vàng, cả ở bảng trạng thái và trên canvas. Mặc định là step
   khởi đầu; chọn một step rồi bấm *Bình thường / Mảnh*, lưu ở `project.plcMonitor.thinSteps[diagramId][stepId]`
   (chỉ lưu khi khác mặc định). Không đụng tới sơ đồ và code sinh ra.
@@ -195,7 +195,9 @@ Panel dưới canvas, hiện khi kết nối. Mỗi flow một hàng, mỗi step
   Nhánh AND chia đôi hàng theo cấu trúc sơ đồ (`stepLanes`).
 - **Thao tác:** rê chuột xem tên step, thời gian, tín hiệu đang chờ, và cột tên hiện step của mọi flow tại thời điểm đó; bấm đoạn mở sơ đồ và
   chọn step (tắt tự chạy theo step); cuộn = cuộn hàng, Ctrl + cuộn = zoom, Shift + cuộn hoặc kéo = dịch thời gian.
-- **Dữ liệu:** trong RAM, 1 giờ gần nhất. Ngắt kết nối vẫn xem lại được, nút *Đóng* xoá đi. Đổi project thì xoá.
+- **Dữ liệu:** trong RAM, 10 phút gần nhất. Ngắt kết nối vẫn xem lại được, nút *Đóng* xoá đi. Đổi project thì xoá.
+- **Tắt / Bật** (app nhớ lựa chọn): tắt thì chỉ còn thanh tiêu đề và **ngừng ghi**; bật lại thì ghi tiếp, khoảng đã tắt là vùng
+  gạch chéo. Bảng trạng thái flow và tô sáng step không bị ảnh hưởng.
 - **Độ chính xác:** khoảng ±100 ms (chu kỳ lấy mẫu); step ngắn hơn 100 ms có thể không thấy. "≥" = step đã chạy trước khi
   kết nối hoặc còn chạy khi mất kết nối. Mất cáp chỉ được biết khi hết keep-alive, nên vùng gạch chéo có thể bắt đầu trễ vài giây.
 - Luôn theo Active, kể cả khi "Hiện step" = Done.
