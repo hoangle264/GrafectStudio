@@ -56,6 +56,28 @@ function fsPlan(): GrafcetStudioPlcMonitor.DiagramWatch[] {
     .filter(d => known.has(d.diagramId) && (d.steps.length > 0 || !!d.reason) && !fsExcluded(d.diagramId));
 }
 
+/**
+ * "Hiện step" = Done: the done steps of a flow, as the table shows them. Null when the row shows its running steps:
+ * Active chosen, or a flow without a Done state (Numeric). Dot, limit and follow stay on the running steps either way.
+ */
+function fsDoneText(id: string): string | null {
+  const planned = pm.plan ? pm.plan.diagrams.find(d => d.diagramId === id) : undefined;
+  if (!planned || planned.show !== 'done' || planned.reason) return null;
+  // The open diagram may have been edited since the plan; right after a change of "Hiện step" its watch is still the old one.
+  const watch = pm.openWatch && pm.openWatch.diagramId === id && pm.openWatch.show === 'done' ? pm.openWatch : planned;
+  if (!watch.steps.length) return null;
+  const reading = GrafcetStudioPlcMonitor.api.readDiagram(watch, pm.readings);
+  if (reading.unknown.length === watch.steps.length) return fsUnreadText(watch);
+  const numbers = watch.steps.filter(s => reading.active.indexOf(s.stepId) >= 0).map(s => s.number).sort((a, b) => a - b);
+  return numbers.length ? 'Xong: ' + numbers.map(n => 'S' + n).join(' · ') : 'Chưa có step nào xong';
+}
+
+/** No step of the flow has a value: not received yet, or why it cannot be read. */
+function fsUnreadText(watch: PmDiagramWatch): string {
+  const bad = pm.readings[watch.steps[0].tag];
+  return bad ? 'Chưa đọc được ' + watch.steps[0].tag + (bad.error ? ': ' + bad.error : '') : 'Chờ giá trị…';
+}
+
 /** Excluded from code generation = not in the PLC: no row. */
 function fsExcluded(id: string): boolean {
   const api = pmApi();
@@ -145,8 +167,7 @@ function fsRow(watch: PmDiagramWatch, now: number): FsRow {
   if (pmIsConnected()) {
     if (reading.unknown.length === watch.steps.length) {
       delete fs.clocks[id];
-      const bad = pm.readings[watch.steps[0].tag];
-      return unread(bad ? 'Chưa đọc được ' + watch.steps[0].tag + (bad.error ? ': ' + bad.error : '') : 'Chờ giá trị…');
+      return unread(fsUnreadText(watch));
     }
     fs.clocks[id] = FS.trackActive(fs.clocks[id], reading.active, now);
   }
@@ -254,15 +275,17 @@ function fsRender(shown: boolean): void {
     if (!row) return;
     const { status } = row;
     count[status.state]++;
-    el.className = 'fs-row fs-' + status.state + (id === activeDiagramId ? ' fs-current' : '') + (live ? '' : ' fs-old');
+    const done = fsDoneText(id);
+    el.className = 'fs-row fs-' + status.state + (done !== null ? ' fs-show-done' : '') + (id === activeDiagramId ? ' fs-current' : '') + (live ? '' : ' fs-old');
     const steps = fsStepsOf(id).filter(s => fs.clocks[id] && fs.clocks[id][s.id]);
     const cell = (name: string, text: string) => {
       const target = el.querySelector<HTMLElement>('.fs-' + name);
       if (target && target.textContent !== text) { target.textContent = text; target.title = text; }
     };
-    cell('steps', steps.map(s => 'S' + s.number + (s.label ? ' ' + s.label : '')).join(' · ') || (status.state === 'unread' ? '' : 'Không có step nào chạy'));
-    cell('time', status.longest ? (status.longest.partial ? '≥ ' : '') + FS.durationText(now - status.longest.since) : '–');
-    cell('wait', row.text);
+    cell('steps', done !== null ? done : steps.map(s => 'S' + s.number + (s.label ? ' ' + s.label : '')).join(' · ') || (status.state === 'unread' ? '' : 'Không có step nào chạy'));
+    // Standing time and what a step waits for belong to the running step, not to the done ones.
+    cell('time', done !== null ? '' : status.longest ? (status.longest.partial ? '≥ ' : '') + FS.durationText(now - status.longest.since) : '–');
+    cell('wait', done !== null && status.state !== 'unread' ? '' : row.text);
   });
   const sum = document.getElementById('fs-sum')!;
   const text = live
