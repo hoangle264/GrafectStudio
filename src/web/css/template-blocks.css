@@ -108,7 +108,9 @@
 /* gaps between blocks: a drag picks the nearest one, and only that one opens */
 .tb-drop{height:3px;border-radius:3px;margin:-1px 0;}
 .tb-drop-empty{height:auto;margin:0;padding:12px 6px;border:1px dashed var(--border2);color:var(--text3);font-size:var(--fs-xs);text-align:center;}
-.tb-drop.is-over:not(.tb-drop-empty){box-sizing:border-box;height:30px;border:2px solid var(--cyan);background:rgba(34,211,238,.22);}
+.tb-drop.is-over:not(.tb-drop-empty){box-sizing:border-box;height:20px;border:2px solid var(--cyan);background:rgba(34,211,238,.22);}
+/* a dragged field may be aimed at a chip: mark the gap over the blocks, opening it would move the chip away from the pointer */
+.tb-dragging-field .tb-drop.is-over:not(.tb-drop-empty){margin:-10px 0 -9px;position:relative;z-index:3;pointer-events:none;}
 .tb-drop-empty.is-over{border-color:var(--cyan);background:rgba(34,211,238,.15);color:var(--text);}
 .tb-block.is-drag-source{opacity:.45;}
 .tb-slot.is-over,.tb-text.is-over,.tb-props .is-over{outline:2px solid var(--cyan);border-radius:3px;}

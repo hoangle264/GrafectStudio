@@ -1383,8 +1383,8 @@ namespace GrafcetStudioTemplateBlocksUi {
 
   /** This close (px) to the bottom edge of an IF / FOR EACH, a drop goes after the block, not into it. */
   const AFTER_EDGE = 8;
-  /** How far (px) from a chip in a block's header a dragged field still counts as on the chip. */
-  const CHIP_REACH = 48;
+  /** How far (px) from a chip in a block's header a dragged field still counts as on the chip: covers the "FOR EACH" label. */
+  const CHIP_REACH = 80;
   /** Auto-scroll: height of the band at the top / bottom of the canvas, and the speed at its edge (px per second). */
   const SCROLL_BAND = 110;
   const SCROLL_SPEED = 2600;
