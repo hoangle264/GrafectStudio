@@ -1,18 +1,19 @@
 "use strict";
 
 // Flow timeline (docs/DESIGN_PLC_MONITOR.md): chart under the canvas while the PLC monitor is on, one row per chosen
-// flow, one bar per step over time. All flows are recorded, so a flow chosen later shows its past too. It stays after
-// a disconnect until closed; nothing is saved to a file. The logic is flow-timeline.ts.
+// flow, one bar per step over time. All flows are recorded, so a flow chosen later shows its past too; turned off (only
+// its header left) nothing is recorded. It stays after a disconnect until closed; nothing is saved to a file. The logic
+// is flow-timeline.ts.
 
 interface TlRow { id: string; name: string; y: number; h: number; }
 interface TlBox { id: string; segment: GrafcetStudioFlowTimeline.Segment; x: number; y: number; w: number; h: number; }
 
 const FT = GrafcetStudioFlowTimeline;
-const TL_COLLAPSED_KEY = 'gf2-flow-timeline-collapsed';
+const TL_OFF_KEY = 'gf2-flow-timeline-collapsed';
 const TL_HEIGHT_KEY = 'gf2-flow-timeline-height';
 const TL_SPAN_KEY = 'gf2-flow-timeline-span';
 const TL_SPANS: [number, string][] = [[30, '30 s'], [60, '1 phút'], [120, '2 phút'], [300, '5 phút']];
-const TL_KEEP_MS = 3600 * 1000;
+const TL_KEEP_MS = 10 * 60 * 1000;
 const TL_MIN_SPAN_MS = 4000;
 /** With no choice made: the flows of the open unit, at most this many. */
 const TL_DEFAULT_FLOWS = 10;
@@ -60,10 +61,24 @@ function tlStore(key: string, value: string): void {
 // ---- Recording (called by plc-monitor-ui.ts) ---------------------------------------------------------------
 
 /** Connected, or no longer. */
-function flowTimelineConnection(connected: boolean): void {
+function flowTimelineConnection(): void {
   tlCheckProject();
-  if (connected) FT.connected(tl.data, Date.now());
-  else FT.lost(tl.data, Date.now());
+  tlSyncRecording();
+}
+
+/** Records while connected and turned on; the time between is a gap. */
+function tlSyncRecording(): void {
+  const wanted = pmIsConnected() && !tlIsOff(), now = Date.now();
+  if (wanted === FT.isRecording(tl.data)) return;
+  if (!wanted) { FT.lost(tl.data, now); return; }
+  FT.connected(tl.data, now);
+  // The PLC only sends changes: a step that stands already is known from the last values.
+  fsPlan().forEach(watch => { if (!watch.reason) tlRecord(watch, now); });
+}
+
+function tlRecord(watch: PmDiagramWatch, at: number): void {
+  const reading = GrafcetStudioPlcMonitor.api.readDiagram(watch, pm.readings);
+  FT.record(tl.data, watch.diagramId, reading.unknown.length === watch.steps.length ? null : reading.active, at);
 }
 
 /** For one batch of values: call the result after each value is put into the readings, in order. */
@@ -76,20 +91,15 @@ function flowTimelineRecorder(): (tag: string, time?: number) => void {
       new Set(watch.steps.map(s => s.tag)).forEach(tag => byTag.set(tag, (byTag.get(tag) || []).concat(watch)));
     });
   }
-  return (tag, time) => (byTag.get(tag) || []).forEach(watch => {
-    const reading = GrafcetStudioPlcMonitor.api.readDiagram(watch, pm.readings);
-    const unread = reading.unknown.length === watch.steps.length;
-    FT.record(tl.data, watch.diagramId, unread ? null : reading.active, time || Date.now());
-  });
+  return (tag, time) => (byTag.get(tag) || []).forEach(watch => tlRecord(watch, time || Date.now()));
 }
 
 /** Another project was opened: its flows have nothing to do with what was recorded. */
 function tlCheckProject(): void {
   if (tl.projectId === project.id) return;
-  const recording = FT.isRecording(tl.data);
   tl.projectId = project.id;
   tl.data = FT.create();
-  if (recording) FT.connected(tl.data, Date.now());
+  tlSyncRecording();
 }
 
 /** What a slow step waits for is known while it stands; kept with it, to be read later. */
@@ -111,7 +121,7 @@ function flowTimelineUpdate(): void {
   tlKeepWaits();
   const now = Date.now();
   if (now - tl.trimmedAt > 10000) { tl.trimmedAt = now; FT.forget(tl.data, now - TL_KEEP_MS); }
-  const shown = tl.data.start > 0;
+  const shown = tl.data.start > 0 || pmIsConnected();
   if (panel.classList.contains('is-hidden') === shown) {
     panel.classList.toggle('is-hidden', !shown);
     if (shown) { tl.live = true; tlApplySize(); }
@@ -124,15 +134,18 @@ function flowTimelineUpdate(): void {
 /** The diagram canvas got another size. */
 function tlCanvasResized(): void { drawGrid(); miniMap(); }
 
-function tlIsCollapsed(): boolean { return tlEl('flow-timeline').classList.contains('tl-collapsed'); }
+/** Turned off: only the header is left, nothing is recorded. */
+function tlIsOff(): boolean { return tlStored(TL_OFF_KEY) === '1'; }
 
 function tlApplySize(): void {
   const panel = tlEl('flow-timeline');
-  panel.classList.toggle('tl-collapsed', tlStored(TL_COLLAPSED_KEY) === '1');
-  tlEl('tl-fold').textContent = tlIsCollapsed() ? 'Mở' : 'Thu gọn';
+  const off = tlIsOff(), button = tlEl('tl-fold');
+  panel.classList.toggle('tl-collapsed', off);
+  button.textContent = off ? 'Bật' : 'Tắt';
+  button.title = off ? 'Bật biểu đồ và bắt đầu ghi' : 'Tắt biểu đồ, ngừng ghi';
   const room = panel.parentElement!.clientHeight;
   const wanted = Number(tlStored(TL_HEIGHT_KEY)) || room * .42;
-  panel.style.height = tlIsCollapsed() ? '' : Math.round(Math.max(TL_MIN_HEIGHT, Math.min(room - TL_MIN_CANVAS, wanted))) + 'px';
+  panel.style.height = off ? '' : Math.round(Math.max(TL_MIN_HEIGHT, Math.min(room - TL_MIN_CANVAS, wanted))) + 'px';
 }
 
 function tlSetHeight(px: number): void {
@@ -142,8 +155,10 @@ function tlSetHeight(px: number): void {
   tlCanvasResized();
 }
 
-function flowTimelineCollapse(): void {
-  tlStore(TL_COLLAPSED_KEY, tlIsCollapsed() ? '0' : '1');
+function flowTimelineToggle(): void {
+  tlStore(TL_OFF_KEY, tlIsOff() ? '0' : '1');
+  tlSyncRecording();
+  tl.live = true;
   flowTimelinePicker(false);
   tlApplySize();
   tlCanvasResized();
@@ -272,13 +287,13 @@ function tlFrame(at: number): void {
   tl.frame = requestAnimationFrame(tlFrame);
   if (at - tl.drawnAt < TL_FRAME_MS || !panel.clientHeight) return;   // no height: another tab than a diagram is open
   tl.drawnAt = at;
-  const collapsed = tlIsCollapsed();
-  if (!collapsed) {
+  const off = tlIsOff();
+  if (!off) {
     tlLayout();
     tlDraw();
     if (tl.hover && !tl.drag) { tl.hover.box = tlHit(tl.hover.x, tl.hover.y); tlTip(); }
   }
-  if (at - tl.paintedAt > 100) { tl.paintedAt = at; tlPaintHead(); if (!collapsed) tlPaintNames(); }
+  if (at - tl.paintedAt > 100) { tl.paintedAt = at; tlPaintHead(); if (!off) tlPaintNames(); }
 }
 
 /** Lanes of the AND branches; read from the diagram again now and then, so an edit shows. */

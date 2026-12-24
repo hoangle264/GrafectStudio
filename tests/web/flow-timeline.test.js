@@ -95,8 +95,25 @@ run('lost and connected again, then another project: what was recorded is cut, t
     const before = text(p.data(), 'd1');
     p.ui.project = Object.assign({}, p.ui.project, { id: 'p2' });
     p.get('flowTimelineRecorder()');
-    return before + ' | ' + Object.keys(p.data().tracks).length + ' ' + p.data().start; },
-  'OK d1s1:1100-2000* d1s1:3100-3200* | 0 3000');
+    return before + ' | ' + text(p.data(), 'd1') + ' ' + p.data().start; },
+  'OK d1s1:1100-2000* d1s1:3100-3200* |  3000');
+run('turned off: nothing is recorded; turned on again: a gap, then the steps that stand, without waiting for a change',
+  () => { const p = page(), stored = {};
+    p.ui.localStorage = { getItem: k => stored[k] || null, setItem: (k, v) => { stored[k] = v; } };
+    const turn = off => { stored['gf2-flow-timeline-collapsed'] = off ? '1' : '0'; p.get('tlSyncRecording()'); };
+    p.ui.receivePlcMonitor(status('connected'));
+    p.ui.receivePlcMonitor(values([['d1.ActiveWord', 1, 1100]]));
+    p.ui.clock = 2000; turn(true);
+    p.ui.receivePlcMonitor(values([['d1.ActiveWord', 2, 2100], ['d1.ActiveWord', 4, 2200]]));
+    p.ui.clock = 3000; turn(false);
+    return text(p.data(), 'd1') + ' | ' + JSON.stringify(p.data().gaps); },
+  'OK d1s1:1100-2000* d1s3:3000-* | [{"from":2000,"to":3000}]');
+run('off when connecting: nothing is recorded until it is turned on',
+  () => { const p = page(), stored = { 'gf2-flow-timeline-collapsed': '1' };
+    p.ui.localStorage = { getItem: k => stored[k] || null, setItem() {} };
+    p.ui.receivePlcMonitor(status('connected'));
+    p.ui.receivePlcMonitor(values([['d1.ActiveWord', 1, 1100]]));
+    return p.data().start + ' ' + Object.keys(p.data().tracks).length; }, 'OK 0 0');
 run('flows shown: the chosen ones in project order; never chosen: those of the open unit',
   () => { const ids = p => p.get('tlFlows().map(d => d.diagramId).join()');
     const open = page(); open.ui.activeDiagramId = 'd1'; open.ui.state = open.ui.loadDiagramData('d1').state;
