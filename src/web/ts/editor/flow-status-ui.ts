@@ -307,7 +307,7 @@ function fsRender(shown: boolean): void {
       if (target && target.textContent !== text) { target.textContent = text; target.title = text; }
     };
     const names = steps.map(s => 'S' + s.number + (s.label ? ' ' + s.label : '')).join(' · ');
-    cell('steps', showsDone ? (names ? 'Xong: ' + names : '') : names || (status.state === 'unread' ? '' : 'Không có step nào chạy'));
+    cell('steps', names || (showsDone || status.state === 'unread' ? '' : 'Không có step nào chạy'));
     cell('time', status.longest ? (status.longest.partial ? '≥ ' : '') + FS.durationText(now - status.longest.since) : '–');
     cell('wait', row.text);
   });

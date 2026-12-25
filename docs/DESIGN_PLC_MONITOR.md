@@ -179,7 +179,7 @@ flow bị loại khỏi codegen không có dòng.
   phần điều kiện đó. Template sửa khác `unit.hbs` thì phần này có thể không khớp.
 - **Tag của điều kiện** chỉ đăng ký khi flow đứng quá lâu, rồi giữ tới khi ngắt: không tốn mục theo dõi cho mọi điều kiện.
   Các biến này cũng phải có quyền OUT phía PLC.
-- **"Hiện step" = Done** (2026-12-25, thay cách của 2026-12-24): cả dòng tính theo bit Done: "Xong: S1 · S2" (chữ xanh
+- **"Hiện step" = Done** (2026-12-25, thay cách của 2026-12-24): cả dòng tính theo bit Done: "S3 Kẹp · S5" (số và tên step, chữ xanh
   dương, để trống khi chưa có step xong), thời gian đứng, giới hạn, phần đang chờ và tự chạy theo step. Lý do: rung sinh ra là
   `Done_n & hoàn thành & điều kiện -> Exec_(n+1)`, nên bit Done giữ suốt lúc step chờ. Flow Numeric không có Done nên giữ
   dòng như khi chọn Active. Đổi lựa chọn khi đang kết nối: thời gian đứng tính lại từ đầu ("≥").

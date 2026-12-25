@@ -1778,9 +1778,10 @@ button.fr-finding:hover{border-color:var(--text3);}
 .fs-part>summary{position:sticky;top:0;z-index:1;display:flex;align-items:center;gap:8px;height:30px;padding:0 12px 0 9px;background:var(--s2);border-left:3px solid var(--green);border-bottom:1px solid var(--border);color:var(--text3);cursor:pointer;list-style:none;}
 .fs-part-origin>summary{border-left-color:var(--amber);}
 .fs-part>summary::-webkit-details-marker{display:none;}
-.fs-part>summary::before{content:'▸';}
-.fs-part[open]>summary::before{content:'▾';}
+.fs-part>summary::before{content:'';flex-shrink:0;width:9px;height:9px;margin:0 5px 0 2px;border:solid var(--text);border-width:0 2px 2px 0;transform:rotate(-45deg);}
+.fs-part[open]>summary::before{transform:translateY(-2px) rotate(45deg);}
 .fs-part>summary:hover{background:var(--ide-hover);}
+.fs-part>summary:hover::before{border-color:#fff;}
 .fs-part>summary:focus-visible{outline:1px solid var(--blue);outline-offset:-1px;}
 .fs-part>summary b{color:#fff;}
 .fs-part-sum{margin-left:auto;color:var(--text2);}

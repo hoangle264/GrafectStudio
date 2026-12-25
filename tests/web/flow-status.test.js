@@ -118,7 +118,7 @@ const good = value => ({ value, good: true });
 run('Done shown: the row counts how long the done step stands, and turns slow past the limit',
   () => { const update = table(bits('d', 'done', 'F.CompleteWord', [1, 2, 3])), word = v => ({ 'F.CompleteWord': good(v), 'F.ActiveWord': good(1) });
     return [update(word(1), 1000), update(word(4), 2000), update(word(4), 6200), update(word(4), 13000)].join(' ; '); },
-  'OK idle+done | Xong: S1 | – |  ; run+done | Xong: S3 Kẹp | 0,0 s |  ; run+done | Xong: S3 Kẹp | 4,2 s |  ; slow+done | Xong: S3 Kẹp | 11 s | ');
+  'OK idle+done | S1 | – |  ; run+done | S3 Kẹp | 0,0 s |  ; run+done | S3 Kẹp | 4,2 s |  ; slow+done | S3 Kẹp | 11 s | ');
 run('Done shown: nothing done leaves the steps empty; a tag not received or not readable says so',
   () => { const update = table(bits('d', 'done', 'F.CompleteWord', [1, 2]));
     return [update({ 'F.CompleteWord': good(0) }, 1000), update({}, 1100), update({ 'F.CompleteWord': { value: null, good: false, error: 'not found' } }, 1200)].join(' ; '); },
@@ -129,7 +129,7 @@ run('Active shown (and a Numeric flow always): the running step',
   'OK run | S2 | ≥ 0,0 s |  ; idle | Không có step nào chạy | – | ');
 run('the open diagram counts as edited: a step added since the plan is read too',
   () => table(bits('d', 'done', 'F.CompleteWord', [1]), bits('d', 'done', 'F.CompleteWord', [1, 2]))({ 'F.CompleteWord': good(2) }, 1000),
-  'OK run+done | Xong: S2 | ≥ 0,0 s | ');
+  'OK run+done | S2 | ≥ 0,0 s | ');
 
 // ---- Two parts: Origin, then Auto ----
 function parts(diagrams, stored) {
