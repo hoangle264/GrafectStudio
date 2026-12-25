@@ -1705,7 +1705,7 @@ button.fr-finding:hover{border-color:var(--text3);}
 
 /* PLC Monitor (plc-monitor-ui.ts, docs/DESIGN_PLC_MONITOR.md) */
 .gf-step.plc-on .s-body{fill:rgba(57,211,83,.22);stroke:var(--green);stroke-width:2.5px;filter:drop-shadow(0 0 6px rgba(57,211,83,.55));}
-.gf-step.plc-on.plc-slow .s-body{fill:rgba(245,166,35,.28);stroke:var(--amber);filter:drop-shadow(0 0 6px rgba(245,166,35,.55));}
+.gf-step.plc-on.plc-slow .s-body,.gf-step.plc-done.plc-slow .s-body{fill:rgba(245,166,35,.28);stroke:var(--amber);filter:drop-shadow(0 0 6px rgba(245,166,35,.55));}
 .gf-trans .t-cond .fs-miss{fill:var(--amber);font-weight:700;}
 .gf-step.plc-done .s-body{fill:rgba(77,184,255,.3);stroke:#4db8ff;stroke-width:2.5px;filter:drop-shadow(0 0 6px rgba(77,184,255,.6));}
 .gf-step.plc-stale .s-body{fill:rgba(139,139,139,.22);stroke:var(--text3);stroke-width:2.5px;}
@@ -1775,7 +1775,17 @@ button.fr-finding:hover{border-color:var(--text3);}
 .flow-status input{width:56px;height:24px;background:var(--bg);border:1px solid var(--border2);border-radius:var(--radius-sm);color:var(--text);font:var(--fs-sm) var(--font-ui);text-align:right;padding:0 4px;outline:none;}
 .flow-status input:focus{border-color:var(--blue);}
 .fs-rows{flex:1;overflow-y:auto;}
-.fs-unit{padding:6px 12px 4px;color:var(--text3);font-weight:600;background:var(--s2);}
+.fs-part>summary{position:sticky;top:0;z-index:1;display:flex;align-items:center;gap:8px;height:30px;padding:0 12px 0 9px;background:var(--s2);border-left:3px solid var(--green);border-bottom:1px solid var(--border);color:var(--text3);cursor:pointer;list-style:none;}
+.fs-part-origin>summary{border-left-color:var(--amber);}
+.fs-part>summary::-webkit-details-marker{display:none;}
+.fs-part>summary::before{content:'▸';}
+.fs-part[open]>summary::before{content:'▾';}
+.fs-part>summary:hover{background:var(--ide-hover);}
+.fs-part>summary:focus-visible{outline:1px solid var(--blue);outline-offset:-1px;}
+.fs-part>summary b{color:#fff;}
+.fs-part-sum{margin-left:auto;color:var(--text2);}
+.fs-part.fs-has-slow .fs-part-sum{color:var(--amber);}
+.fs-unit{padding:6px 12px 4px;color:var(--text3);font-weight:600;}
 .fs-row{display:grid;grid-template-columns:10px minmax(0,1fr) auto 56px;gap:2px 10px;align-items:center;padding:6px 12px;border-bottom:1px solid rgba(255,255,255,.05);cursor:pointer;}
 .fs-row:hover{background:var(--ide-hover);}
 .fs-row:focus-visible{outline:1px solid var(--blue);outline-offset:-1px;}
@@ -1834,7 +1844,9 @@ button.fr-finding:hover{border-color:var(--text3);}
 #tl-canvas:focus-visible{outline:1px solid var(--blue);outline-offset:-1px;}
 .tl-key{display:flex;flex-wrap:wrap;gap:2px 16px;padding:3px 12px;border-top:1px solid var(--border);color:var(--text2);}
 .tl-key i{display:inline-block;width:18px;height:10px;margin-right:6px;}
+.tl-key .is-hidden{display:none;}
 .tl-k-run{background:#2b6e3a;}
+.tl-k-done{background:#1f6394;}
 .tl-k-late{background:var(--amber);}
 .tl-key .tl-k-thin{height:3px;vertical-align:3px;background:#66666e;}
 .tl-k-gap{background:repeating-linear-gradient(135deg,#777 0 1px,#232323 1px 5px);}

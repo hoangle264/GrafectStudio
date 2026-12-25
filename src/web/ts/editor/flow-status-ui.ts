@@ -1,12 +1,13 @@
 "use strict";
 
 // Flow status table (docs/DESIGN_PLC_MONITOR.md): right of the canvas while the PLC monitor is on, one row per flow:
-// running steps, how long they stand, what they wait for. A click opens the diagram, which then follows the running
-// step. Reads the state of plc-monitor-ui.ts (`pm`); the logic is flow-status.ts.
+// running steps (or the done ones, by "Hiện step"), how long they stand, what they wait for. A click opens the diagram,
+// which then follows those steps. Reads the state of plc-monitor-ui.ts (`pm`); the logic is flow-status.ts.
 
 type FsStep = GrafcetStudioProject.Step;
 type FsConnection = GrafcetStudioProject.Connection;
 type FsDiagramData = { steps?: FsStep[]; transitions?: GrafcetStudioProject.Transition[]; connections?: FsConnection[]; parallels?: GraphUtilsParallelBar[] };
+type FsPart = 'origin' | 'auto';
 interface FsRow { status: GrafcetStudioFlowStatus.FlowStatus; text: string; missing: GrafcetStudioFlowStatus.Missing | null; }
 interface FsWaits { builtAt: number; variables: GrafcetStudioFlowStatus.Variable[]; byStep: Record<string, GrafcetStudioFlowStatus.StepWait>; }
 
@@ -18,6 +19,9 @@ declare function selectEl(id: string | null, type: string | null, e?: MouseEvent
 
 const FS = GrafcetStudioFlowStatus;
 const FS_COLLAPSED_KEY = 'gf2-flow-status-collapsed';
+/** Parts of the table the user closed: "origin", "auto" or both. */
+const FS_CLOSED_KEY = 'gf2-flow-status-closed-parts';
+const FS_PARTS: [FsPart, string][] = [['origin', 'Origin'], ['auto', 'Auto']];
 const FS_TICK_MS = 200;
 const FS_READING = 'Đang đọc điều kiện…';
 /** Conditions are read from the diagram again after this long, so an edit shows without a reconnect. */
@@ -51,27 +55,12 @@ const fs = {
   animation: 0
 };
 
+/** The flows as "Hiện step" reads them: running or done steps (Numeric has no Done, so always its running step). */
 function fsPlan(): GrafcetStudioPlcMonitor.DiagramWatch[] {
   const known = new Set((project.diagrams || []).map(d => d.id));
-  return (pm.flowPlan ? pm.flowPlan.diagrams : [])
-    .map(d => (pm.openFlowWatch && pm.openFlowWatch.diagramId === d.diagramId ? pm.openFlowWatch : d))
+  return (pm.plan ? pm.plan.diagrams : [])
+    .map(d => (pm.openWatch && pm.openWatch.diagramId === d.diagramId ? pm.openWatch : d))
     .filter(d => known.has(d.diagramId) && (d.steps.length > 0 || !!d.reason) && !fsExcluded(d.diagramId));
-}
-
-/**
- * "Hiện step" = Done: the done steps of a flow, as the table shows them. Null when the row shows its running steps:
- * Active chosen, or a flow without a Done state (Numeric). Dot, limit and follow stay on the running steps either way.
- */
-function fsDoneText(id: string): string | null {
-  const planned = pm.plan ? pm.plan.diagrams.find(d => d.diagramId === id) : undefined;
-  if (!planned || planned.show !== 'done' || planned.reason) return null;
-  // The open diagram may have been edited since the plan; right after a change of "Hiện step" its watch is still the old one.
-  const watch = pm.openWatch && pm.openWatch.diagramId === id && pm.openWatch.show === 'done' ? pm.openWatch : planned;
-  if (!watch.steps.length) return null;
-  const reading = GrafcetStudioPlcMonitor.api.readDiagram(watch, pm.readings);
-  if (reading.unknown.length === watch.steps.length) return fsUnreadText(watch);
-  const numbers = watch.steps.filter(s => reading.active.indexOf(s.stepId) >= 0).map(s => s.number).sort((a, b) => a - b);
-  return numbers.length ? 'Xong: ' + numbers.map(n => 'S' + n).join(' · ') : 'Chưa có step nào xong';
 }
 
 /** No step of the flow has a value: not received yet, or why it cannot be read. */
@@ -110,6 +99,12 @@ function fsWaitingIds(id: string): string[] { return fsStepsOf(id).filter(s => f
 function fsUnitOf(id: string): GrafcetStudioProject.Unit | undefined {
   const diagram = (project.diagrams || []).find(d => d.id === id);
   return diagram ? (project.units || []).find(u => u.id === diagram.unitId) : undefined;
+}
+
+/** Part of the table a flow belongs to; as in code generation, every mode but Origin counts as Auto. */
+function fsPartOf(id: string): FsPart {
+  const diagram = (project.diagrams || []).find(d => d.id === id);
+  return String((diagram && diagram.mode) || '').trim().toLowerCase() === 'origin' ? 'origin' : 'auto';
 }
 
 /** The flows in the order of the project: by unit, project order inside a unit. */
@@ -157,8 +152,11 @@ function flowStatusReceiveLibrary(message: { requestId?: string; ok?: boolean; l
   return true;
 }
 
-/** Connected (again): how long a step stood while nobody watched is not known, so every clock starts new. */
-function flowStatusConnected(): void { fs.clocks = {}; fs.frozenAt = 0; }
+/**
+ * Connected (again), or the other step state is shown: how long a step stood while nobody watched is not known, so
+ * every clock starts new.
+ */
+function flowStatusRestart(): void { fs.clocks = {}; fs.frozenAt = 0; }
 
 /** New values, a new state, or a tick: clocks, rows, then the panel. */
 function flowStatusUpdate(): void {
@@ -284,31 +282,41 @@ function fsRender(shown: boolean): void {
   const flows = fsSortedPlan();
 
   // The rows are built again only when the list changes: a limit being typed keeps its focus.
-  const layout = JSON.stringify(flows.map(d => { const unit = fsUnitOf(d.diagramId); return [d.diagramId, d.name, unit ? unit.id : '', unit ? unit.name : '']; }));
+  const layout = JSON.stringify(flows.map(d => { const unit = fsUnitOf(d.diagramId); return [d.diagramId, d.name, unit ? unit.id : '', unit ? unit.name : '', fsPartOf(d.diagramId)]; }));
   if (layout !== fs.layout) {
     fs.layout = layout;
     fsBuildRows(flows);
   }
+  const done = new Set(flows.filter(d => d.show === 'done').map(d => d.diagramId));
   const live = pmIsConnected();
   const now = fsNow();
   const count = { run: 0, slow: 0, idle: 0, unread: 0 };
+  const parts = { origin: { run: 0, slow: 0 }, auto: { run: 0, slow: 0 } };
   document.querySelectorAll<HTMLElement>('#fs-rows .fs-row').forEach(el => {
     const id = el.dataset.id || '';
     const row = fs.rows[id];
     if (!row) return;
     const { status } = row;
     count[status.state]++;
-    const done = fsDoneText(id);
-    el.className = 'fs-row fs-' + status.state + (done !== null ? ' fs-show-done' : '') + (id === activeDiagramId ? ' fs-current' : '') + (live ? '' : ' fs-old');
+    if (status.state === 'run' || status.state === 'slow') parts[fsPartOf(id)][status.state]++;
+    const showsDone = done.has(id);
+    el.className = 'fs-row fs-' + status.state + (showsDone ? ' fs-show-done' : '') + (id === activeDiagramId ? ' fs-current' : '') + (live ? '' : ' fs-old');
     const steps = fsStepsOf(id).filter(s => fs.clocks[id] && fs.clocks[id][s.id]);
     const cell = (name: string, text: string) => {
       const target = el.querySelector<HTMLElement>('.fs-' + name);
       if (target && target.textContent !== text) { target.textContent = text; target.title = text; }
     };
-    cell('steps', done !== null ? done : steps.map(s => 'S' + s.number + (s.label ? ' ' + s.label : '')).join(' · ') || (status.state === 'unread' ? '' : 'Không có step nào chạy'));
-    // Standing time and what a step waits for belong to the running step, not to the done ones.
-    cell('time', done !== null ? '' : status.longest ? (status.longest.partial ? '≥ ' : '') + FS.durationText(now - status.longest.since) : '–');
-    cell('wait', done !== null && status.state !== 'unread' ? '' : row.text);
+    const names = steps.map(s => 'S' + s.number + (s.label ? ' ' + s.label : '')).join(' · ');
+    cell('steps', showsDone ? (names ? 'Xong: ' + names : '') : names || (status.state === 'unread' ? '' : 'Không có step nào chạy'));
+    cell('time', status.longest ? (status.longest.partial ? '≥ ' : '') + FS.durationText(now - status.longest.since) : '–');
+    cell('wait', row.text);
+  });
+  // In the heading of each part, so a closed one still tells that a flow in it stands too long.
+  document.querySelectorAll<HTMLElement>('#fs-rows .fs-part').forEach(el => {
+    const own = parts[el.dataset.part as FsPart], cell = el.querySelector<HTMLElement>('.fs-part-sum')!;
+    const part = live ? [own.run ? own.run + ' đang chạy' : '', own.slow ? own.slow + ' đứng quá lâu' : ''].filter(Boolean).join(' · ') : '';
+    if (cell.textContent !== part) cell.textContent = part;
+    el.classList.toggle('fs-has-slow', live && own.slow > 0);
   });
   const sum = document.getElementById('fs-sum')!;
   const text = live
@@ -324,7 +332,7 @@ function fsBuildRows(flows: PmDiagramWatch[]): void {
   (document.getElementById('fs-limit') as HTMLInputElement).value = String(settings.slowSec);
   const grouped = new Set(flows.map(d => { const unit = fsUnitOf(d.diagramId); return unit ? unit.id : ''; })).size > 1;
   let last: string | null = null;
-  document.getElementById('fs-rows')!.innerHTML = flows.map(d => {
+  const rowHtml = (d: PmDiagramWatch): string => {
     const unit = fsUnitOf(d.diagramId);
     const unitId = unit ? String(unit.id) : '';
     const head = grouped && unitId !== last ? '<div class="fs-unit">' + esc(unit ? unit.name : 'Không thuộc unit') + '</div>' : '';
@@ -334,7 +342,23 @@ function fsBuildRows(flows: PmDiagramWatch[]): void {
       + '<input class="fs-own" type="number" min="1" max="99999" value="' + esc2(String(settings.slowByFlow[d.diagramId] || '')) + '" placeholder="' + settings.slowSec
       + '" title="Quá lâu sau (giây), riêng flow này. Để trống: dùng giá trị chung" aria-label="Giới hạn của ' + esc2(d.name) + ' (giây)">'
       + '<span class="fs-steps"></span><span class="fs-wait"></span></div>';
+  };
+  const closed = fsClosedParts();
+  document.getElementById('fs-rows')!.innerHTML = FS_PARTS.map(([part, title]) => {
+    const own = flows.filter(d => fsPartOf(d.diagramId) === part);
+    last = null;
+    return own.length ? '<details class="fs-part fs-part-' + part + '" data-part="' + part + '"' + (closed.indexOf(part) < 0 ? ' open' : '') + '><summary><b>' + title
+      + '</b> <span>' + own.length + ' flow</span><span class="fs-part-sum"></span></summary>' + own.map(rowHtml).join('') + '</details>' : '';
   }).join('') || '<div class="fs-empty">Project chưa có flow nào theo dõi được.</div>';
+}
+
+function fsClosedParts(): string[] {
+  try { return (localStorage.getItem(FS_CLOSED_KEY) || '').split(',').filter(Boolean); } catch (_) { return []; }
+}
+
+function fsRememberPart(part: string, open: boolean): void {
+  const closed = fsClosedParts().filter(p => p !== part).concat(open ? [] : [part]);
+  try { localStorage.setItem(FS_CLOSED_KEY, closed.join(',')); } catch (_) { /* storage unavailable */ }
 }
 
 function fsSaveSettings(change: Partial<PmSettings>): void {
@@ -392,9 +416,7 @@ function flowStatusApplyToCanvas(): void {
     button.textContent = 'Tự chạy theo step: ' + (fs.follow ? 'bật' : 'tắt');
   }
   if (!live || !row) return;
-  if (pmSettings().show === 'active' || (pm.openWatch && pm.openWatch.show === 'active')) {
-    row.status.slowStepIds.forEach(stepId => document.getElementById('el-' + stepId)?.classList.add('plc-slow'));
-  }
+  row.status.slowStepIds.forEach(stepId => document.getElementById('el-' + stepId)?.classList.add('plc-slow'));
   const waits = row.missing && row.missing.signals.length ? fs.waits[id] : null;
   if (waits) {
     const ways = new Set<string>();
@@ -523,6 +545,11 @@ function flowStatusViewMoved(panned: boolean): void {
     e.stopPropagation();
     flowStatusOpen(id);
   });
+  // "toggle" does not bubble.
+  rows.addEventListener('toggle', e => {
+    const part = e.target as HTMLDetailsElement;
+    if (part.dataset.part) fsRememberPart(part.dataset.part, part.open);
+  }, true);
   rows.addEventListener('change', e => {
     const input = e.target as HTMLInputElement;
     const row = input.closest<HTMLElement>('.fs-row');

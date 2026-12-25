@@ -35,17 +35,13 @@ const pm = {
   status: { kind: 'status', state: 'disconnected', message: '', securityMode: '', certificate: null } as PmStatusMessage,
   readings: {} as Record<string, PmReading>,
   plan: null as PmPlan | null,
-  /** The same plan read by Active, whatever "Hiện step" says: the flow status table needs the running steps. */
-  flowPlan: null as PmPlan | null,
   /** Tags last sent to the host. */
   watched: new Set<string>(),
   watchTimer: 0 as number,
   /** True from Connect until Disconnect: highlights are drawn only then. */
   active: false,
   /** Watch of the open diagram from its live canvas state (the plan may predate an edit). */
-  openWatch: null as PmDiagramWatch | null,
-  /** The same, read by Active. */
-  openFlowWatch: null as PmDiagramWatch | null
+  openWatch: null as PmDiagramWatch | null
 };
 
 function pmHost(): { postMessage(message: unknown): void } | null {
@@ -79,10 +75,7 @@ function pmStepsOf(diagramId: string): GrafcetStudioProject.Step[] {
 function pmBuildPlan(): PmPlan | null {
   const api = pmApi();
   if (!api) return null;
-  const build = (show: PmShow) => GrafcetStudioPlcMonitor.api.buildWatchPlan(project as GrafcetStudioProject.Project, api, pmStepsOf, show);
-  const show = pmSettings().show;
-  pm.plan = build(show);
-  pm.flowPlan = show === 'active' ? pm.plan : build('active');
+  pm.plan = GrafcetStudioPlcMonitor.api.buildWatchPlan(project as GrafcetStudioProject.Project, api, pmStepsOf, pmSettings().show);
   flowStatusPlanChanged();
   return pm.plan;
 }
@@ -112,10 +105,15 @@ function showPlcMonitor(): void {
   pmRenderDialog();
 }
 
-/** Steps shown by Active or by Done. Applies at once, also while connected: the other tags are then watched. */
+/**
+ * Steps shown by Active or by Done: highlights, flow status table and timeline alike. Applies at once, also while
+ * connected: the other tags are then watched, and the standing times start again.
+ */
 function pmSetShow(value: string): void {
   (project as { plcMonitor?: PmSettings }).plcMonitor = { ...pmSettings(), show: value === 'done' ? 'done' : 'active' };
   saveProject();
+  pm.openWatch = null;   // it still reads the other state
+  flowStatusRestart();
   const plan = pmBuildPlan();
   if (pm.active && plan) pmWatch(plan);
   pmRefresh();
@@ -123,7 +121,7 @@ function pmSetShow(value: string): void {
 
 /** Sends the plan's tags to the host; values of tags no longer watched are dropped, they would go stale unnoticed. */
 function pmWatch(plan: PmPlan): boolean {
-  pm.watched = new Set([...plan.tags, ...(pm.flowPlan ? pm.flowPlan.tags : []), ...flowStatusTags()]);
+  pm.watched = new Set([...plan.tags, ...flowStatusTags()]);
   Object.keys(pm.readings).forEach(tag => { if (!pm.watched.has(tag)) delete pm.readings[tag]; });
   return pmPost({ action: 'watch', tags: Array.from(pm.watched).sort() });
 }
@@ -298,8 +296,6 @@ function plcMonitorApplyMarks(): void {
   const watch = GrafcetStudioPlcMonitor.api.buildWatchPlan(
     { ...(project as GrafcetStudioProject.Project), diagrams: [diagram] } as GrafcetStudioProject.Project, api, pmStepsOf, pmSettings().show).diagrams[0];
   pm.openWatch = watch;
-  pm.openFlowWatch = watch.show === 'active' ? watch : GrafcetStudioPlcMonitor.api.buildWatchPlan(
-    { ...(project as GrafcetStudioProject.Project), diagrams: [diagram] } as GrafcetStudioProject.Project, api, pmStepsOf, 'active').diagrams[0];
   pmEnsureWatched(watch);
   const reading = GrafcetStudioPlcMonitor.api.readDiagram(watch, pm.readings);
   const live = pmIsConnected();
@@ -392,7 +388,7 @@ function receivePlcMonitor(message: PmMessage): void {
   if (message.kind === 'status') {
     const wasConnected = pmIsConnected();
     // A new session sends every value again; until then the old ones would pass for running steps.
-    if (message.state === 'connected' && !wasConnected) { pm.readings = {}; flowStatusConnected(); }
+    if (message.state === 'connected' && !wasConnected) { pm.readings = {}; flowStatusRestart(); }
     pm.status = message;
     if (pmIsConnected() !== wasConnected) flowTimelineConnection();
     if (message.state === 'disconnected' && !pm.active) pm.readings = {};

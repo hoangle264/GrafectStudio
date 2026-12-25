@@ -241,7 +241,7 @@
                     <div class="tl-names" id="tl-names"></div>
                     <div class="tl-plot"><canvas id="tl-canvas" tabindex="0" role="img" aria-label="Mỗi hàng là một flow, mỗi đoạn là một step. Mũi tên trái phải để dịch, cộng trừ để zoom, End để về hiện tại."></canvas></div>
                 </div></div>
-                <div class="tl-key"><span><i class="tl-k-run"></i>Step đang chạy</span><span><i class="tl-k-late"></i>Phần quá giới hạn</span><span><i class="tl-k-thin"></i>Step chờ</span><span><i class="tl-k-gap"></i>Không có dữ liệu</span></div>
+                <div class="tl-key"><span id="tl-key-run"><i class="tl-k-run"></i>Step đang chạy</span><span id="tl-key-done" class="is-hidden"><i class="tl-k-done"></i>Step đã xong</span><span><i class="tl-k-late"></i>Phần quá giới hạn</span><span><i class="tl-k-thin"></i>Step chờ</span><span><i class="tl-k-gap"></i>Không có dữ liệu</span></div>
             </section>
         </section> <!-- Flow status table (flow-status-ui.ts): shown while the PLC monitor is connected -->
         <aside class="flow-status is-hidden" id="flow-status" aria-label="Trạng thái flow">

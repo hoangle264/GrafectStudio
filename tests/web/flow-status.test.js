@@ -87,29 +87,74 @@ run('tag values: bool, number, bit of a word; bad or missing is null',
     return ['A', 'W', 'W.3', 'W.2', 'B', 'C'].map(t => S.readTag(t, r)).join(','); },
   'OK 1,8,1,0,,');
 
-// ---- Table with "Hiện step" = Done (flow-status-ui.ts) ----
+// ---- Table drawn from the PLC values (flow-status-ui.ts), by "Hiện step" ----
 const bits = (diagramId, show, tag, numbers) => ({ diagramId, name: diagramId, mode: 'word', show, signature: '', reason: '',
   steps: numbers.map(n => ({ stepId: 's' + n, number: n, kind: 'bit', tag, bit: n - 1 })) });
-function table(diagrams, openWatch, readings) {
-  const ui = { console, document: { getElementById: () => null }, pm: { plan: { diagrams, tags: [] }, openWatch: openWatch || null, readings: readings || {} } };
+/** update(values, at): the cells "state | steps | time | wait" of the only row, after these values at this time. */
+function table(watch, openWatch) {
+  const cells = {}, cell = name => cells[name] || (cells[name] = { textContent: '', title: '' });
+  const row = { dataset: { id: 'd' }, className: '', querySelector: name => cell(name) };
+  const element = { value: '', textContent: '', innerHTML: '', classList: { contains: () => false, toggle() {} } };
+  const ui = { console, clock: 0, Date: { now: () => ui.clock }, esc: String, esc2: String, drawGrid() {}, activeDiagramId: null, state: {},
+    document: { readyState: 'complete', getElementById: id => (id === 'fs-rows' ? { innerHTML: '' } : element), querySelectorAll: q => (q === '#fs-rows .fs-row' ? [row] : []) },
+    window: { setInterval: () => 1, setTimeout: () => 1, clearInterval() {}, GrafcetStudio: { codegenPayload: { isExcludedFromCodegen: () => false } } },
+    cgGetPayloadApi: () => null,
+    project: { diagrams: [{ id: 'd', name: 'd' }], units: [] },
+    loadDiagramData: () => ({ state: { steps: [1, 2, 3].map(n => ({ id: 's' + n, number: n, initial: n === 1, label: n === 3 ? 'Kẹp' : '' })) } }) };
   vm.createContext(ui);
-  for (const file of ['plc-monitor', 'flow-status', 'flow-status-ui']) {
+  for (const file of ['plc-monitor', 'flow-status', 'plc-monitor-ui', 'flow-status-ui']) {
     vm.runInContext(fs.readFileSync(path.join(repo, 'src/web/js/editor/' + file + '.js'), 'utf8'), ui);
   }
-  return id => String(ui.fsDoneText(id));
+  Object.assign(ui, { watch, openWatch: openWatch || null });
+  vm.runInContext("pm.active = true; pm.status.state = 'connected'; pm.plan = { diagrams: [watch], tags: [] }; pm.openWatch = openWatch;", ui);
+  return (values, at) => {
+    ui.clock = at; ui.values = values;
+    vm.runInContext('pm.readings = values; flowStatusUpdate();', ui);
+    return [/fs-(run|slow|idle|unread)/.exec(row.className)[1] + (/fs-show-done/.test(row.className) ? '+done' : '')]
+      .concat(['.fs-steps', '.fs-time', '.fs-wait'].map(name => cell(name).textContent)).join(' | ');
+  };
 }
 const good = value => ({ value, good: true });
-run('Done shown: the row lists the done steps, or says none is done',
-  () => { const plan = [bits('d', 'done', 'F.CompleteWord', [3, 1, 2])];
-    return [5, 0].map(v => table(plan, null, { 'F.CompleteWord': good(v) })('d')).join(' | '); },
-  'OK Xong: S1 · S3 | Chưa có step nào xong');
-run('Done shown: a done tag not received or not readable is not "none done"',
-  () => { const plan = [bits('d', 'done', 'F.CompleteWord', [1])];
-    return [table(plan)('d'), table(plan, null, { 'F.CompleteWord': { value: null, good: false, error: 'not found' } })('d')].join(' | '); },
-  'OK Chờ giá trị… | Chưa đọc được F.CompleteWord: not found');
-run('Active shown, or a Numeric flow while Done is chosen: the row keeps its running steps',
-  () => table([bits('d', 'active', 'F.StepNo', [1])], null, { 'F.StepNo': good(1) })('d'), 'OK null');
-run('Done shown: the open diagram counts as edited, but not its watch from before the change to Done',
-  () => { const plan = [bits('d', 'done', 'F.CompleteWord', [1])], values = { 'F.CompleteWord': good(3), 'F.ActiveWord': good(4) };
-    return [bits('d', 'done', 'F.CompleteWord', [1, 2]), bits('d', 'active', 'F.ActiveWord', [3])].map(w => table(plan, w, values)('d')).join(' | '); },
-  'OK Xong: S1 · S2 | Xong: S1');
+run('Done shown: the row counts how long the done step stands, and turns slow past the limit',
+  () => { const update = table(bits('d', 'done', 'F.CompleteWord', [1, 2, 3])), word = v => ({ 'F.CompleteWord': good(v), 'F.ActiveWord': good(1) });
+    return [update(word(1), 1000), update(word(4), 2000), update(word(4), 6200), update(word(4), 13000)].join(' ; '); },
+  'OK idle+done | Xong: S1 | – |  ; run+done | Xong: S3 Kẹp | 0,0 s |  ; run+done | Xong: S3 Kẹp | 4,2 s |  ; slow+done | Xong: S3 Kẹp | 11 s | ');
+run('Done shown: nothing done leaves the steps empty; a tag not received or not readable says so',
+  () => { const update = table(bits('d', 'done', 'F.CompleteWord', [1, 2]));
+    return [update({ 'F.CompleteWord': good(0) }, 1000), update({}, 1100), update({ 'F.CompleteWord': { value: null, good: false, error: 'not found' } }, 1200)].join(' ; '); },
+  'OK idle+done |  | – |  ; unread+done |  | – | Chờ giá trị… ; unread+done |  | – | Chưa đọc được F.CompleteWord: not found');
+run('Active shown (and a Numeric flow always): the running step',
+  () => { const update = table(bits('d', 'active', 'F.ActiveWord', [1, 2]));
+    return [update({ 'F.ActiveWord': good(2) }, 1000), update({ 'F.ActiveWord': good(0) }, 1100)].join(' ; '); },
+  'OK run | S2 | ≥ 0,0 s |  ; idle | Không có step nào chạy | – | ');
+run('the open diagram counts as edited: a step added since the plan is read too',
+  () => table(bits('d', 'done', 'F.CompleteWord', [1]), bits('d', 'done', 'F.CompleteWord', [1, 2]))({ 'F.CompleteWord': good(2) }, 1000),
+  'OK run+done | Xong: S2 | ≥ 0,0 s | ');
+
+// ---- Two parts: Origin, then Auto ----
+function parts(diagrams, stored) {
+  const html = { innerHTML: '' }, input = {};
+  const ui = { console, esc: String, esc2: String, localStorage: { getItem: () => stored || null, setItem: (_, v) => { stored = ui.saved = v; } },
+    document: { readyState: 'complete', getElementById: id => (id === 'fs-rows' ? html : id === 'fs-limit' ? input : null), querySelectorAll: () => [] },
+    window: { setTimeout, GrafcetStudio: { codegenPayload: { isExcludedFromCodegen: () => false } } },
+    project: { units: [{ id: 'u1', name: 'U1' }, { id: 'u2', name: 'U2' }], diagrams } };
+  vm.createContext(ui);
+  for (const file of ['plc-monitor', 'flow-status', 'plc-monitor-ui', 'flow-status-ui']) {
+    vm.runInContext(fs.readFileSync(path.join(repo, 'src/web/js/editor/' + file + '.js'), 'utf8'), ui);
+  }
+  ui.watches = diagrams.map(d => bits(d.id, 'active', d.id + '.ActiveWord', [1]));
+  vm.runInContext('pm.plan = { diagrams: watches, tags: [] }; fsBuildRows(fsSortedPlan());', ui);
+  const found = html.innerHTML.match(/data-part="\w+"( open)?|class="fs-unit">\w+|data-id="\w+"/g) || [];
+  return { ui, text: found.map(t => t.replace(/data-part="(\w+)"/, '[$1]').replace('class="fs-unit">', '').replace(/data-id="(\w+)"/, '$1')).join(' ') };
+}
+const flow = (id, unitId, mode) => ({ id, name: id, unitId, mode });
+run('parts: Origin first, then Auto (also a flow without a mode), by unit inside each',
+  () => parts([flow('a2', 'u2', 'Auto'), flow('a1', 'u1'), flow('o2', 'u2', 'Origin'), flow('o1', 'u1', 'origin')]).text,
+  'OK [origin] open U1 o1 U2 o2 [auto] open U1 a1 U2 a2');
+run('parts: one without flows is left out; a closed one stays closed',
+  () => [parts([flow('a1', 'u1', 'Auto')]).text, parts([flow('a1', 'u1', 'Auto'), flow('o1', 'u1', 'Origin')], 'origin').text].join(' | '),
+  'OK [auto] open a1 | [origin] o1 [auto] open a1');
+run('parts: closing and opening is remembered',
+  () => { const { ui } = parts([flow('a1', 'u1', 'Auto')], 'origin'); const seen = [];
+    ui.fsRememberPart('auto', false); seen.push(ui.saved); ui.fsRememberPart('origin', true); seen.push(ui.saved); return seen.join(' | '); },
+  'OK origin,auto | auto');

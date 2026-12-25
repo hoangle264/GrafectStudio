@@ -184,7 +184,7 @@ function dialog() {
   vm.createContext(ui);
   vm.runInContext(fs.readFileSync(path.join(repo, 'src/web/js/editor/plc-monitor-ui.js'), 'utf8'), ui);
   // The flow status table has its own test (flow-status.test.js).
-  Object.assign(ui, { flowStatusPlanChanged() {}, flowStatusReset() {}, flowStatusConnected() {}, flowStatusUpdate() {}, flowStatusApplyToCanvas() {}, flowStatusTags: () => [], flowStatusWaitText: () => '',
+  Object.assign(ui, { flowStatusPlanChanged() {}, flowStatusReset() {}, flowStatusRestart() {}, flowStatusUpdate() {}, flowStatusApplyToCanvas() {}, flowStatusTags: () => [], flowStatusWaitText: () => '',
     flowTimelineUpdate() {}, flowTimelineConnection() {}, flowTimelineRecorder: () => () => {} });
   ui.showPlcMonitor();
   elements['pm-url'].value = 'opc.tcp://plc:4840';
@@ -207,7 +207,7 @@ run('dialog: the table follows every value while open, and shows the current val
   },
   'OK Step 1 | Step 2 | Step 1');
 
-run('dialog: choosing Done while connected watches the done tags beside the active ones (flow status table) and is kept on reconnect',
+run('dialog: choosing Done while connected watches the done tags instead of the active ones and is kept on reconnect',
   () => {
     const d = dialog();
     d.value('TransferShaft.ActiveWord', 1);
@@ -218,4 +218,4 @@ run('dialog: choosing Done while connected watches the done tags beside the acti
     d.ui.pmConnect();
     return [waiting, tags, done, d.ui.project.plcMonitor.show].join(' | ');
   },
-  'OK none | TransferShaft.ActiveWord,TransferShaft.CompleteWord | Step 2 | done');
+  'OK none | TransferShaft.CompleteWord | Step 2 | done');

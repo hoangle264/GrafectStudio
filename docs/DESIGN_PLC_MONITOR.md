@@ -163,9 +163,12 @@ Danh sách tag gửi cho host gồm **cả project** (mỗi flow Word/Numeric ch
 Sửa sơ đồ trong lúc theo dõi: tag mới được gửi lại cho host (debounce 400 ms).
 
 ### Bảng trạng thái flow (2026-12-23)
-Nằm bên phải canvas, chỉ hiện khi đã kết nối (mất kết nối: bảng xám, thời gian dừng lại). Mỗi flow một dòng, nhóm theo unit;
+Nằm bên phải canvas, chỉ hiện khi đã kết nối (mất kết nối: bảng xám, thời gian dừng lại). Mỗi flow một dòng;
 flow bị loại khỏi codegen không có dòng.
 
+- **Hai phần** (2026-12-25): *Origin* ở trên, *Auto* ở dưới, theo Mode của sơ đồ (như codegen: không phải Origin thì là Auto);
+  trong mỗi phần nhóm theo unit. Bấm tiêu đề để thu gọn, app nhớ lựa chọn; tiêu đề luôn ghi số flow đang chạy / đứng quá lâu.
+  Phần không có flow thì không hiện. Thứ tự trên biểu đồ thời gian không đổi.
 - **Trạng thái:** xanh = đang chạy; vàng = có step đứng quá giới hạn; xám = chờ / chưa chạy (chỉ step chờ đang bật, mặc định là
   step khởi đầu, xem "Step mảnh" ở biểu đồ dưới đây; hoặc không step nào) hoặc chưa đọc được. Flow chờ Start vì vậy không bị báo vàng.
 - **Giới hạn:** `project.plcMonitor.slowSec` (mặc định 10 giây), riêng từng flow ở `slowByFlow[diagramId]`.
@@ -176,9 +179,10 @@ flow bị loại khỏi codegen không có dòng.
   phần điều kiện đó. Template sửa khác `unit.hbs` thì phần này có thể không khớp.
 - **Tag của điều kiện** chỉ đăng ký khi flow đứng quá lâu, rồi giữ tới khi ngắt: không tốn mục theo dõi cho mọi điều kiện.
   Các biến này cũng phải có quyền OUT phía PLC.
-- **"Hiện step" = Done** (2026-12-24): dòng step hiện "Xong: S1 · S2" (chữ xanh dương), ẩn thời gian đứng và phần đang chờ.
-  Chấm màu, giới hạn và tự chạy theo step vẫn tính theo Active (cả hai tag được đăng ký), nên flow bị kẹt vẫn báo vàng.
-  Flow Numeric không có Done nên giữ dòng như khi chọn Active.
+- **"Hiện step" = Done** (2026-12-25, thay cách của 2026-12-24): cả dòng tính theo bit Done: "Xong: S1 · S2" (chữ xanh
+  dương, để trống khi chưa có step xong), thời gian đứng, giới hạn, phần đang chờ và tự chạy theo step. Lý do: rung sinh ra là
+  `Done_n & hoàn thành & điều kiện -> Exec_(n+1)`, nên bit Done giữ suốt lúc step chờ. Flow Numeric không có Done nên giữ
+  dòng như khi chọn Active. Đổi lựa chọn khi đang kết nối: thời gian đứng tính lại từ đầu ("≥").
 - **Tự chạy theo step:** bấm một dòng thì mở sơ đồ, phóng tới mức dễ đọc và cuộn tới step đang chạy. View chỉ di chuyển khi
   step đổi. Kéo canvas bằng tay thì tự tắt; nút ở góc dưới canvas bật / tắt.
 
@@ -200,7 +204,8 @@ Panel dưới canvas, hiện khi kết nối. Mỗi flow một hàng, mỗi step
   gạch chéo. Bảng trạng thái flow và tô sáng step không bị ảnh hưởng.
 - **Độ chính xác:** khoảng ±100 ms (chu kỳ lấy mẫu); step ngắn hơn 100 ms có thể không thấy. "≥" = step đã chạy trước khi
   kết nối hoặc còn chạy khi mất kết nối. Mất cáp chỉ được biết khi hết keep-alive, nên vùng gạch chéo có thể bắt đầu trễ vài giây.
-- Luôn theo Active, kể cả khi "Hiện step" = Done.
+- **Theo "Hiện step"** (2026-12-25): chọn Done thì ghi bit Done, đoạn màu xanh dương; flow Numeric vẫn là step đang chạy, xanh lá.
+  Đổi lựa chọn thì xoá phần đã ghi và ghi lại từ đầu, để một hàng không trộn hai loại step.
 
 ### Kiểm tra sơ đồ khác PLC
 Khi bấm "Đánh dấu đã nạp", app lưu **chữ ký step** (chế độ, step id, tag, bit/giá trị) của các sơ đồ có rung trong
