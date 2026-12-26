@@ -71,6 +71,9 @@ public static partial class VariableWorkbookWriter
         "   Cases: các trường hợp cần xử lý (khi nào xảy ra, máy phải làm gì).",
         "   Trong app: Tools > Flow Relations để xem lưu đồ từng flow và danh sách lỗi thiết kế.",
         "   Xuất lại từ app thì 3 sheet này được chép nguyên từ file cũ.",
+        "Points - Bảng điểm của trục servo (tuỳ chọn), chỉ để màn hình Giám sát vẽ đúng vị trí và hiện tên điểm; không sinh code.",
+        "   Variable = biến servo, PointNo = số điểm, Name = tên điểm, Position = vị trí, Unit = mm (trục thẳng) hoặc deg (bàn xoay).",
+        "   Xuất lại từ app thì sheet này được chép nguyên từ file cũ.",
         "",
         "*Quy tắc app sẽ kiểm tra khi đọc (sai thì chỉ cảnh báo, trừ khi file không đọc được)",
         "1. Không trùng khoá; Label không trùng nhau giữa Variables và các sheet struct, không trùng tên struct.",
@@ -148,6 +151,7 @@ public static partial class VariableWorkbookWriter
         foreach (var structSheet in structSheets) WriteStructSheet(workbook.AddWorksheet(structSheet.SheetName), structSheet);
         WriteIOMapping(workbook.AddWorksheet(WorkbookFormat.IOMappingSheet), model.PhysicalIOs);
         var newRelationSheets = WriteFlowRelationSheets(workbook, previous);
+        WritePoints(workbook, previous, model.Points);
         WriteLists(workbook.AddWorksheet(WorkbookFormat.ListsSheet));
 
         // Drop-downs refer to _Lists, so they are added once that sheet exists.
@@ -492,6 +496,29 @@ public static partial class VariableWorkbookWriter
             created.Add(name);
         }
         return created;
+    }
+
+    /// <summary>The Points sheet: copied from the file being replaced, else written from the project (just the header when it has none).</summary>
+    private static void WritePoints(XLWorkbook workbook, XLWorkbook? previous, IReadOnlyList<WorkbookPoint> points)
+    {
+        if (previous is not null && VariableWorkbookReader.HasPointsSheet(previous))
+        {
+            BorderDataRows(previous.Worksheet(WorkbookFormat.PointsSheet).CopyTo(workbook, WorkbookFormat.PointsSheet));
+            return;
+        }
+        var sheet = workbook.AddWorksheet(WorkbookFormat.PointsSheet);
+        Header(sheet, WorkbookFormat.PointsHeaders, keyColumns: 2);
+        Widths(sheet, 18, 10, 26, 12, 8);
+        Frame(sheet, WorkbookFormat.PointsHeaders.Count);
+        for (var i = 0; i < points.Count; i++)
+        {
+            sheet.Cell(i + 2, 1).SetValue(points[i].Variable);
+            sheet.Cell(i + 2, 2).SetValue(points[i].PointNo);
+            sheet.Cell(i + 2, 3).SetValue(points[i].Name);
+            if (points[i].Position is { } position) sheet.Cell(i + 2, 4).SetValue(position);
+            sheet.Cell(i + 2, 5).SetValue(points[i].Unit);
+        }
+        BorderDataRows(sheet);
     }
 
     /// <summary>An empty Flows / Relations / Cases sheet with its header row (also used when the app saves relations).</summary>

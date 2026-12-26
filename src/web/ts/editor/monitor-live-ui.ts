@@ -23,6 +23,8 @@ const ml = {
   clocks: {} as Record<string, GrafcetStudioFlowStatus.FlowClock>,
   tracks: new Map<string, MlTrack>(),
   limits: new Map<string, GrafcetStudioMonitorLive.Limit>(),
+  /** Turns of each table since Connect, by item id: it only ever turns one way. */
+  turns: new Map<string, number>(),
   alarms: [] as GrafcetStudioMonitorLive.Alarm[],
   /** Alarm sources read at least once since the connection. */
   known: new Set<string>(),
@@ -40,7 +42,8 @@ function mlShows(): boolean { return pm.active && ml.live; }
 /** Screen whose values are read: also with another tab in front, so its times go on. */
 function mlShownScreen(): string | null { return openTabs.some(t => t.id === MONITOR_TAB_ID) ? mon.screenId : null; }
 
-const mlTrackKey = (b: MlBound): string => b.item.type + ' ' + b.device!.label;
+/** Which signals a robot uses is set per item, so each has times of its own. */
+const mlTrackKey = (b: MlBound): string => b.item.type + ' ' + (b.item.type === 'robot' ? b.item.id : b.device!.label);
 const mlAlarmKey = (b: MlBound): string => (b.device ? 'device ' + b.device.label : 'item ' + b.item.id);
 
 function mlRead(tag: string | undefined): number | null { return tag ? FS.readTag(tag, pm.readings) : null; }
@@ -118,7 +121,7 @@ function mlEnsureWatched(): void { if (pm.active && !mon.design && mlTags().some
 
 /** Connect pressed: nothing of the last connection is true any more. */
 function monitorLiveReset(): void {
-  ml.tracks.clear(); ml.limits.clear(); ml.known.clear(); ml.clocks = {}; ml.alarms = [];
+  ml.tracks.clear(); ml.limits.clear(); ml.turns.clear(); ml.known.clear(); ml.clocks = {}; ml.alarms = [];
   ml.live = false; ml.lostAt = 0;
 }
 
@@ -259,13 +262,16 @@ function mlDrawItem(item: MonItem, now: number): void {
   } else if (b.roles) {
     const t = ml.tracks.get(mlTrackKey(b));
     if (!t) return;
-    const { state } = t, alarm = mlAlarmOf(b), [shown, info] = mlStateText(b, t, now);
-    const at = Math.round(LIVE.position(item.type, state, LIVE.stopsOf(mlUses(b))) * MON.travelOf(item));
-    const cls = alarm ? 'ms-err' : t.lost || state.tone === 'off' ? 'ms-off' : state.tone ? 'ms-' + state.tone : '';
-    write([shown, info, at, cls, Number(state.work), Number(state.home)], () => {
+    const { state } = t, alarm = mlAlarmOf(b), [shown, info] = mlStateText(b, t, now), light = LIVE.shownState(item, state, monStops(item)).tone;
+    let at = LIVE.position(item.type, state, monStops(item));
+    if (item.type === 'table') {
+      if (at !== null) ml.turns.set(item.id, LIVE.turnOn(ml.turns.get(item.id), at));
+      at = ml.turns.get(item.id) ?? null;
+    }
+    const cls = alarm ? 'ms-err' : t.lost || light === 'off' ? 'ms-off' : light ? 'ms-' + light : '';
+    write([shown, info, at === null ? '' : at.toFixed(4), cls, Number(state.work), Number(state.home)], () => {
       tone(cls);
-      const part = node.querySelector<SVGElement>('.ms-moves');
-      if (part) part.style.transform = `translate(${at}px,0)`;
+      if (at !== null) monMove(item, at);
       node.querySelector('.ms-lsh')?.classList.toggle('ms-lit', state.work);
       node.querySelector('.ms-lsl')?.classList.toggle('ms-lit', state.home);
       text(mon.labels.get(item.id), 'ms-state', shown);
@@ -277,7 +283,7 @@ function mlDrawItem(item: MonItem, now: number): void {
 /** Third and fourth line of a label. */
 function mlStateText(b: MlBound, t: MlTrack, now: number): [string, string] {
   const alarm = mlAlarmOf(b);
-  if (!alarm || t.lost) return [alarm ? 'LỖI' : t.state.text, LIVE.infoText(t, b.roles!, now)];
+  if (!alarm || t.lost) return [alarm ? 'LỖI' : LIVE.shownState(b.item, t.state, monStops(b.item)).text, LIVE.infoText(t, b.roles!, now)];
   return ['LỖI', alarm.text.split(':')[0] + ' · ' + LIVE.wholeText(now - alarm.since)];
 }
 
@@ -303,11 +309,13 @@ function mlFlowText(flowId: string, now: number): { step: string; waiting: strin
 function mlDrawBadges(): void {
   const layer = monEl<SVGGElement>('ms-badges');
   if (!layer) return;
+  const byId = new Map(monScreen().items.map(i => [i.id, i] as [string, MonItem]));
   const html = !ml.alarms.some(a => !a.end) ? '' : monScreen().items.map(item => {
     const alarm = mlAlarmOf(ml.byId.get(item.id));
     if (!alarm) return '';
-    const box = MON.extentOf({ ...item, props: { ...item.props, showLabel: false } });
-    return `<g transform="translate(${box.x + Math.min(box.w, MON.boxOf(item).w)} ${box.y})" class="ms-badge ms-level${alarm.level}${alarm.seen ? '' : ' ms-blink'}">${GrafcetStudioMonitorSymbols.badge(alarm.level)}</g>`;
+    // The mark goes along with a symbol that is carried by an axis.
+    const box = MON.bareExtentOf(item), now = MON.placeNow(item, id => byId.get(id), carrier => mon.motion.get(carrier.id) || { dx: 0, deg: 0 });
+    return `<g transform="translate(${Math.round(box.x + Math.min(box.w, MON.boxOf(item).w) + now.x - item.x)} ${Math.round(box.y + now.y - item.y)})" class="ms-badge ms-level${alarm.level}${alarm.seen ? '' : ' ms-blink'}">${GrafcetStudioMonitorSymbols.badge(alarm.level)}</g>`;
   }).join('');
   if (ml.drawn.get('badges') !== html) { ml.drawn.set('badges', html); layer.innerHTML = html; }
 }
@@ -374,7 +382,8 @@ function mlBuildPane(box: HTMLElement): void {
   const chip = (id: string): MlCell => () => {
     const b = ml.byId.get(id), t = b && b.roles && ml.tracks.get(mlTrackKey(b));
     if (!b || !t || !mlShows()) return [b ? '–' : MON_UNASSIGNED];
-    return mlAlarmOf(b) ? ['LỖI', 'ms-err'] : [t.state.text, t.lost || t.state.tone === 'off' ? 'ms-off' : t.state.tone ? 'ms-' + t.state.tone : ''];
+    const { text, tone } = LIVE.shownState(b.item, t.state, monStops(b.item));
+    return mlAlarmOf(b) ? ['LỖI', 'ms-err'] : [text, t.lost || tone === 'off' ? 'ms-off' : tone ? 'ms-' + tone : ''];
   };
   let html: string;
   if (!item) {
@@ -392,12 +401,17 @@ function mlBuildPane(box: HTMLElement): void {
     if (device && b.roles) {
       const roles = b.roles, state = (): MlTrack | undefined => (mlShows() ? ml.tracks.get(mlTrackKey(b)) : undefined);
       const took = (key: 'work' | 'home' | 'at'): MlCell => () => { const ms = state()?.took[key]; return [ms === undefined ? '–' : FS.durationText(ms)]; };
+      const kind = MON.kindOf(item.type), points = kind === 'servo' && mon.points.has(device.label.toLowerCase()) ? monStops(item) : [];
       const uses = mlUses(b), flows = new Set(uses.map(u => u.flowId));
       const running = (u: GrafcetStudioMonitorScreen.Use): MlCell => () => [mlShows() && ml.clocks[u.flowId]?.[u.stepId] ? 'đang chạy' : ''];
       html = `<div class="ms-face"><b>${esc2(device.label)}</b><small>${esc2(device.comment)}</small>${cell('ms-big', () => { const [text, cls] = chip(item.id)(); return [text, cls]; })}`
         + cell('ms-why', () => { const t = state(), alarm = mlAlarmOf(b); return [alarm ? alarm.text : t ? LIVE.infoText(t, roles, Date.now()) : '']; }) + '</div>'
         + monGroup('ms-live', 'Thông tin', row('Ở trạng thái này', () => { const t = state(); return [t && !t.lost && t.state.tone !== 'off' ? LIVE.lastingText(t, Date.now()) : '–']; })
-          + (item.type === 'servo' ? row('Đi điểm gần nhất', took('at')) : row('Đi ra gần nhất', took('work')) + row('Đi về gần nhất', took('home'))))
+          + (kind === 'servo' ? row('Đi điểm gần nhất', took('at')) : kind === 'robot' ? row('Lần chạy gần nhất', took('at')) : row('Đi ra gần nhất', took('work')) + row('Đi về gần nhất', took('home'))))
+        + (points.length ? monGroup('ms-points', 'Bảng điểm', points.map(p => row(p.point + (p.name ? ' ' + p.name : ''), () => {
+          const t = state(), here = !!t && !t.lost && t.state.point === p.point;
+          return [(p.position === null ? '–' : LIVE.numberText(p.position) + (p.unit ? ' ' + p.unit : '')) + (here ? (t!.state.key === 'go' ? ' ← đang tới' : ' ←') : ''), here ? 'ms-here' : ''];
+        })).join('')) : '')
         + monGroup('ms-signals', 'Tín hiệu', device.signals.map(s => mlSignalRow(s.name, s.comment, b.tags[s.name], device.label + '.' + s.name, cell)).join(''))
         + monGroup('ms-uses', 'Step điều khiển', uses.map(u => `<button type="button" class="ms-use" data-flow="${esc2(u.flowId)}" data-step="${esc2(u.stepId)}">`
           + `<span>${esc2((flows.size > 1 ? (project.diagrams || []).find(d => d.id === u.flowId)?.name + ' · ' : '') + 'S' + u.stepNumber + (u.stepLabel ? ' ' + u.stepLabel : '') + ': ' + u.signal + (u.value ? ' = ' + u.value : ''))}</span>`

@@ -51,7 +51,20 @@ namespace GrafcetStudioProject {
     codegenExport?: CodegenExportSettings;
     /** Screens drawn in the "Giám sát" tab (docs/DESIGN_MONITOR_SCREEN.md). */
     monitorScreens?: MonitorScreen[];
+    /** Points sheet of the workbook, taken over on Sync: names and positions for the monitoring screens only. */
+    servoPoints?: ServoPoint[];
     [key: string]: unknown;
+  }
+
+  export interface ServoPoint {
+    /** Label of the servo variable. */
+    variable: string;
+    pointNo: number;
+    name: string;
+    /** Null = not given; the point then only has a name. */
+    position: number | null;
+    /** "mm" for a linear axis, "deg" for a rotary one. */
+    unit: string;
   }
 
   export interface MonitorScreen { id: string; name: string; items: MonitorItem[]; }
@@ -60,6 +73,9 @@ namespace GrafcetStudioProject {
     id: string;
     /** Kind of symbol, a key of GrafcetStudioMonitorScreen.SPECS. */
     type: string;
+    /** Item that carries this one: it goes along when that one moves. x, y and angle stay those on the screen all the same. */
+    parentId?: string;
+    /** Place on the screen with every axis at its start. */
     x: number;
     y: number;
     /** Degrees, clockwise. */

@@ -48,13 +48,85 @@ public class VariableWorkbookWriterTests
         Assert.Equal(model.Meta.ProjectName, back.Workbook.Meta.ProjectName);
     }
 
+    private static readonly WorkbookPoint[] SomePoints =
+    {
+        new("CY_Lift", 1, "Chờ", 0, "mm", 2), new("CY_Lift", 2, "Gắp", 120.5, "mm", 3), new("CY_Lift", 3, "Dự phòng", null, "", 4)
+    };
+
+    [Fact]
+    public void Points_AreWrittenAndReadBack_AndParsedFromTheWebModel()
+    {
+        var model = Template() with { Points = SomePoints };
+
+        var back = RoundTrip(model);
+        Assert.True(back.Ok, string.Join("\n", back.Issues));
+        Assert.Equal(Json(SomePoints), Json(back.Workbook!.Points));
+        Assert.Empty(RoundTrip(Template()).Workbook!.Points);
+
+        var parsed = VariableWorkbookMessage.ParseModel("{\"points\":[{\"variable\":\"SV1\",\"pointNo\":2,\"position\":90}]}");
+        Assert.Equal(new WorkbookPoint("SV1", 2, "", 90, "", 0), Assert.Single(parsed.Points));
+    }
+
+    [Fact]
+    public void Points_OfTheFileBeingReplacedAreKept()
+    {
+        using var previous = VariableWorkbookWriter.Build(Template() with { Points = SomePoints });
+        previous.Worksheet("Points").Cell(5, 1).SetValue("CY_Lift");
+        previous.Worksheet("Points").Cell(5, 2).SetValue(9);
+
+        using var workbook = VariableWorkbookWriter.Build(Template(), previous);
+
+        Assert.Equal(new[] { 1, 2, 3, 9 }, VariableWorkbookReader.Read(workbook).Workbook!.Points.Select(p => p.PointNo));
+    }
+
+    [Fact]
+    public void Points_BrokenRowsWarnAndNeverStopTheRead()
+    {
+        using var workbook = VariableWorkbookWriter.Build(Template() with { Points = SomePoints });
+        var sheet = workbook.Worksheet("Points");
+        void Row(int row, params string[] cells) { for (var i = 0; i < cells.Length; i++) sheet.Cell(row, i + 1).SetValue(cells[i]); }
+        Row(5, "", "1");
+        Row(6, "CY_Lift", "1,5");
+        Row(7, "cy_lift", "2", "again");
+        Row(8, "NoSuch", "1", "x", "12,5", "deg");
+        Row(9, "CY_Lift", "4", "y", "abc");
+
+        var result = VariableWorkbookReader.Read(workbook);
+
+        Assert.True(result.Ok);
+        Assert.Equal(new[] { 5, 6, 7, 8, 9 }, result.Issues.Where(i => i.Sheet == "Points").Select(i => i.Row));
+        Assert.Equal(new[] { "CY_Lift 1 0", "CY_Lift 2 120.5", "CY_Lift 3 ", "NoSuch 1 12.5", "CY_Lift 4 " },
+            result.Workbook!.Points.Select(p => FormattableString.Invariant($"{p.Variable} {p.PointNo} {p.Position}")));
+
+        sheet.Cell(1, 2).SetValue("No");
+        result = VariableWorkbookReader.Read(workbook);
+        Assert.True(result.Ok);
+        Assert.Empty(result.Workbook!.Points);
+        Assert.Contains(result.Issues, i => i.Sheet == "Points" && i.Row == 1);
+    }
+
+    [Fact]
+    public void Points_AStructOfThatNameInAnOlderFileKeepsItsVariables()
+    {
+        using var workbook = VariableWorkbookWriter.Build(Template());
+        workbook.Worksheet("Points").Delete();
+        workbook.Worksheet("StructData").Cell(workbook.Worksheet("StructData").LastRowUsed()!.RowNumber() + 1, 1).InsertData(new[] { new[] { "Points", "P1", "Real", "Var" } });
+        workbook.AddWorksheet("Points").Cell(1, 1).InsertData(new[] { new[] { "Label", "Comment", "P1" }, new[] { "Table1", "", "DM500" } });
+
+        var result = VariableWorkbookReader.Read(workbook);
+
+        Assert.True(result.Ok, string.Join("\n", result.Issues));
+        Assert.Equal("DM500", result.Workbook!.Variables.Single(v => v.Label == "Table1").SignalAddresses["P1"]);
+        Assert.Empty(result.Workbook.Points);
+    }
+
     [Fact]
     public void WrittenWorkbook_HasTheTemplateLayout()
     {
         using var workbook = VariableWorkbookWriter.Build(Template());
 
         Assert.Equal(
-            new[] { "README", "Meta", "StructData", "StructView", "Variables", "Gripper", "CylUnit", "Motor", "Unit Station", "IOMapping", "Flows", "Relations", "Cases", "_Lists" },
+            new[] { "README", "Meta", "StructData", "StructView", "Variables", "Gripper", "CylUnit", "Motor", "Unit Station", "IOMapping", "Flows", "Relations", "Cases", "Points", "_Lists" },
             workbook.Worksheets.Select(s => s.Name));
         Assert.Equal(XLWorksheetVisibility.Hidden, workbook.Worksheet("_Lists").Visibility);
         Assert.True(workbook.Worksheet("StructData").DataValidations.Any());

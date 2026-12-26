@@ -29,7 +29,8 @@ const WS_SECTIONS: Array<[GrafcetStudioWorkbookSync.Section, string]> = [
   ['struct', 'STRUCT DATA'],
   ['variable', 'VARIABLES'],
   ['io', 'PHYSICAL IO'],
-  ['flow', 'FLOWS (Flows sheet: which diagram each flow variable drives)']
+  ['flow', 'FLOWS (Flows sheet: which diagram each flow variable drives)'],
+  ['point', 'SERVO POINTS (Points sheet: names and positions shown on the Giám sát tab)']
 ];
 
 function wsSyncContext(): GrafcetStudioWorkbookSync.SyncContext {

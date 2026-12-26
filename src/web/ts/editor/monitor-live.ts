@@ -21,6 +21,8 @@ namespace GrafcetStudioMonitorLive {
     point: string; inPosition: string;
     error: string; errorId: string;
     codes: FileErrorCode[];
+    /** Robots only. */
+    program?: string; busy?: string; done?: string; atHome?: string;
   }
 
   const same = (a: string | null | undefined, b: string | null | undefined): boolean => String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase();
@@ -53,9 +55,33 @@ namespace GrafcetStudioMonitorLive {
     };
   }
 
+  /** Names a robot's signals go by, best first, per setting of the item. No standard exists, so each can be picked by hand instead. */
+  const ROBOT_NAMES: Record<string, string[]> = {
+    sigProgram: ['ProgramNo', 'ProgNo', 'PrgNo', 'Program', 'JobNo', 'Job', 'PointNo', 'Point'],
+    sigBusy: ['Busy', 'Running', 'Run', 'Moving'], sigDone: ['Done', 'Complete', 'Completed', 'Finished', 'Finish', 'INP'],
+    sigHome: ['AtHome', 'InHome', 'HomePos', 'Home', 'Origin'], sigError: ['Error', 'Alarm', 'Fault', 'Err'], sigErrorId: ['ErrorID', 'ErrorCode', 'AlarmCode', 'AlarmNo']
+  };
+
+  /** The signal found by its name for a setting of a robot; '' = none. */
+  export function robotSignal(key: string, signals: string[]): string {
+    // A command says what is asked of the robot, not what it does: only the program number may be read from one.
+    const told = signals.filter(s => !/^cmd\./i.test(s));
+    for (const list of key === 'sigProgram' ? [told, signals] : [told])
+      for (const name of ROBOT_NAMES[key] || []) { const hit = list.find(s => same(lastPart(s), name)); if (hit) return hit; }
+    return '';
+  }
+
+  export function robotRoles(item: Item, signals: string[], roles: Roles): Roles {
+    const pick = (key: string): string => { const chosen = M.textOf(item, key); return chosen ? signals.find(s => same(s, chosen)) || '' : robotSignal(key, signals); };
+    return { ...roles, program: pick('sigProgram'), busy: pick('sigBusy'), done: pick('sigDone'), atHome: pick('sigHome'),
+      error: pick('sigError') || roles.error, errorId: pick('sigErrorId') || roles.errorId };
+  }
+
   /** The signals a symbol needs to show its state. */
   export function stateSignals(type: string, roles: Roles): string[] {
-    const own = type === 'cylinder' ? [roles.work, roles.home, roles.toWork, roles.toHome] : type === 'servo' ? [roles.point, roles.inPosition] : [];
+    const kind = M.kindOf(type);
+    const own = kind === 'cylinder' ? [roles.work, roles.home, roles.toWork, roles.toHome] : kind === 'servo' ? [roles.point, roles.inPosition]
+      : kind === 'robot' ? [roles.program || '', roles.busy || '', roles.done || '', roles.atHome || ''] : [];
     return own.concat(alarmSignals(roles)).filter(Boolean);
   }
 
@@ -67,7 +93,10 @@ namespace GrafcetStudioMonitorLive {
   export type Tone = '' | 'on' | 'go' | 'off';
 
   export interface DeviceState {
-    /** Changes exactly when the device gets into another state; the standing time starts again then. */
+    /**
+     * Changes exactly when the device gets into another state; the standing time starts again then. Its first word is
+     * the kind of state: go = under way, work / home / at = arrived, off = not read, none = signals missing.
+     */
     key: string;
     text: string;
     tone: Tone;
@@ -75,17 +104,30 @@ namespace GrafcetStudioMonitorLive {
     work: boolean; home: boolean;
     /** End a cylinder is told to go to. */
     toward: '' | 'work' | 'home';
-    /** Target of a servo; null when it could not be read. */
+    /** Target of a servo, program of a robot; null when it could not be read. */
     point: number | null;
   }
 
   const UNREAD = 'CHƯA ĐỌC ĐƯỢC';
+  const stateKind = (state: DeviceState): string => state.key.split(' ')[0];
 
   export function deviceState(type: string, roles: Roles, read: Read): DeviceState {
     const value = (name: string): number | null => (name ? read(name) : null);
     const state = (key: string, text: string, tone: Tone, more: Partial<DeviceState> = {}): DeviceState =>
       ({ key, text, tone, work: false, home: false, toward: '', point: null, ...more });
-    if (type === 'servo') {
+    const kind = M.kindOf(type);
+    if (kind === 'robot') {
+      const { busy, done, atHome } = roles, point = value(roles.program || '');
+      const main = busy || done || atHome;
+      if (!main) return state('none', 'THIẾU TÍN HIỆU', 'off');
+      const now = value(main);
+      if (now === null) return state('off', UNREAD, 'off');
+      // Without a busy bit the others can only say "not there yet", so that is what is shown.
+      if (busy ? now : !now) return state('go ' + point, busy ? 'ĐANG CHẠY' : done ? 'CHƯA XONG' : 'RỜI HOME', 'go', { point });
+      const parts = [value(done || '') ? 'XONG' : '', value(atHome || '') ? 'HOME' : ''].filter(Boolean);
+      return state((parts.length ? 'at ' : 'stop ') + point + ' ' + parts.join(), parts.join(' · ') || 'DỪNG', '', { point });
+    }
+    if (kind === 'servo') {
       if (!roles.inPosition) return state('none', 'THIẾU INP', 'off');
       const inPosition = value(roles.inPosition), point = value(roles.point);
       if (inPosition === null) return state('off', UNREAD, 'off');
@@ -101,6 +143,16 @@ namespace GrafcetStudioMonitorLive {
     if (work === null || home === null) return state('off', UNREAD, 'off', more);
     // No sensor and no command: it stands somewhere between, which is not "going".
     return toWork === 0 && toHome === 0 ? state('between', 'GIỮA HÀNH TRÌNH', 'go', more) : state('go', 'ĐANG ĐI', 'go', more);
+  }
+
+  const upper = (text: string, max: number): string => (text.length > max ? text.slice(0, max - 1) + '…' : text).toUpperCase();
+
+  /** The state in the words and the light of the symbol: a gripper is open or closed, a point can have a name. */
+  export function shownState(item: Item, state: DeviceState, stops: Stop[]): { text: string; tone: Tone } {
+    const kind = stateKind(state);
+    if (item.type === 'gripper' && (kind === 'work' || kind === 'home')) return kind === M.textOf(item, 'closed') ? { text: 'KẸP', tone: 'on' } : { text: 'MỞ', tone: '' };
+    const name = kind === 'at' && M.kindOf(item.type) === 'servo' ? stops.find(s => s.point === state.point)?.name : '';
+    return { text: name ? 'ĐIỂM ' + state.point + ' ' + upper(name, 11) : state.text, tone: state.tone };
   }
 
   /** The error of a device: null = could not be read, '' = none, else its text ("ExtendNG: Cylinder extend timeout"). */
@@ -129,7 +181,7 @@ namespace GrafcetStudioMonitorLive {
   }
 
   export function track(before: Track | undefined, state: DeviceState, now: number): Track {
-    const kind = state.key.split(' ')[0];
+    const kind = stateKind(state);
     const end = kind === 'work' || kind === 'home' ? kind : before ? before.end : '';
     if (!before) return { state, since: now, partial: true, end, took: {}, lost: 0 };
     if (kind === 'off' && before.state.key !== 'off') return before.lost ? before : { ...before, lost: now };
@@ -137,7 +189,7 @@ namespace GrafcetStudioMonitorLive {
     if (before.lost) return { state, since: now, partial: true, end, took: before.took, lost: 0 };
     if (before.state.key === state.key) return { ...before, state };
     const took = { ...before.took };
-    if (before.state.key === 'go' && !before.partial && (kind === 'work' || kind === 'home' || kind === 'at')) took[kind] = now - before.since;
+    if (stateKind(before.state) === 'go' && !before.partial && (kind === 'work' || kind === 'home' || kind === 'at')) took[kind] = now - before.since;
     return { state, since: now, partial: before.state.key === 'off', end, took, lost: 0 };
   }
 
@@ -145,7 +197,7 @@ namespace GrafcetStudioMonitorLive {
   export function wholeText(ms: number): string { return ms < 10000 ? Math.floor(Math.max(0, ms) / 1000) + ' s' : FS.durationText(ms); }
 
   export function lastingText(t: Track, now: number): string {
-    return (t.partial ? '≥ ' : '') + (t.state.key === 'go' ? FS.durationText(now - t.since) : wholeText(now - t.since));
+    return (t.partial ? '≥ ' : '') + (stateKind(t.state) === 'go' ? FS.durationText(now - t.since) : wholeText(now - t.since));
   }
 
   export function clockText(at: number): string {
@@ -156,15 +208,20 @@ namespace GrafcetStudioMonitorLive {
   /** Fourth line of a label. */
   export function infoText(t: Track, roles: Roles, now: number): string {
     if (t.lost) return 'Giá trị lúc ' + clockText(t.lost);
-    const { key, tone, toward, point } = t.state;
-    if (key === 'off' || key === 'none') return '';
-    if (key === 'go') {
+    const { key, tone, toward, point } = t.state, kind = stateKind(t.state);
+    if (kind === 'off' || kind === 'none') return '';
+    if (roles.program !== undefined) {
+      const took = kind === 'at' ? t.took.at : undefined;
+      return (point === null ? '' : (/point|pos/i.test(lastPart(roles.program)) ? 'Điểm ' : 'CT ') + point + ' · ')
+        + (kind === 'go' ? lastingText(t, now) : took !== undefined ? 'hết ' + FS.durationText(took) : 'đã ' + lastingText(t, now));
+    }
+    if (kind === 'go') {
       const goal = roles.inPosition && point !== null ? 'Tới điểm ' + point : headingFor(t, roles);
       return (goal ? goal + ' · ' : '') + lastingText(t, now);
     }
     // Sent the other way but still on its sensor: that is what one looks for when a cylinder does not start.
     if ((key === 'work' && toward === 'home') || (key === 'home' && toward === 'work')) return 'Có lệnh ' + (toward === 'work' ? 'Work' : 'Home') + ' · ' + lastingText(t, now);
-    const took = t.took[key.split(' ')[0] as 'work' | 'home' | 'at'];
+    const took = t.took[kind as 'work' | 'home' | 'at'];
     return tone !== 'go' && took !== undefined ? 'Đi hết ' + FS.durationText(took) : 'Đã ' + lastingText(t, now);
   }
 
@@ -175,22 +232,61 @@ namespace GrafcetStudioMonitorLive {
     return sensor ? 'Tới ' + lastPart(sensor) : '';
   }
 
-  /** Where the moving part stands: 0 = start, 1 = end of the stroke. A cylinder between its sensors is drawn half way. */
-  export function position(type: string, state: DeviceState, stops: number[]): number {
-    if (type === 'servo') return state.point === null ? 0 : stopAt(state.point, stops);
-    return state.key === 'work' ? 1 : state.key === 'home' || state.tone === 'off' ? 0 : 0.5;
+  // ---- Points of a servo -----------------------------------------------------------------------------------
+
+  export interface Stop {
+    point: number;
+    /** Place on the way: 0 = start of the axis, 1 = its end; on a table the part of a full turn. */
+    at: number;
+    /** From the Points sheet; '' / null without it. */
+    name: string; position: number | null; unit: string;
   }
 
-  /** Points of a servo axis, spread evenly: the ones the flows use, else 1 to 3 (no positions known before the Points sheet). */
-  export function stopsOf(uses: GrafcetStudioMonitorScreen.Use[]): number[] {
-    const used = Array.from(new Set(uses.map(u => u.value.trim()).filter(v => /^\d+$/.test(v)).map(Number))).sort((a, b) => a - b);
-    return used.length > 1 ? used : [1, 2, 3];
+  /**
+   * Points of a servo axis or table, by number. With a position for each in the Points sheet they stand where they
+   * are; else evenly: an axis shows the points the flows use (1 to 3 when these are too few), a table its stations.
+   */
+  export function stopsOf(item: Item, uses: GrafcetStudioMonitorScreen.Use[], sheet: GrafcetStudioProject.ServoPoint[] = []): Stop[] {
+    const table = item.type === 'table', rows = new Map(sheet.map(p => [p.pointNo, p] as [number, GrafcetStudioProject.ServoPoint]));
+    const used = rows.size ? Array.from(rows.keys()) : uses.map(u => u.value.trim()).filter(v => /^\d+$/.test(v)).map(Number);
+    let points = Array.from(new Set(used)).sort((a, b) => a - b), places: number[] | null = null;
+    const positions = points.map(p => rows.get(p)?.position ?? null).filter((p): p is number => p !== null);
+    // Millimetres say nothing about where a table stands.
+    if (points.length && positions.length === points.length && (!table || sheet.every(p => /^(|°|deg.*|độ)$/i.test(p.unit.trim())))) {
+      const low = Math.min(0, ...positions), high = Math.max(0, ...positions);
+      places = positions.map(p => (table ? p / 360 : high > low ? (p - low) / (high - low) : 0));
+    } else if (table) {
+      const stations = Math.max(2, M.numberOf(item, 'stations')), first = points[0] === 0 ? 0 : 1;
+      // Numbered like the stations: the number tells the station, also when the flows use only some of them.
+      const numbered = points.every(p => p >= first && p < first + stations);
+      if (numbered) points = Array.from({ length: stations }, (_, i) => first + i);
+      places = points.map((_, i) => i / Math.max(stations, points.length));
+    } else if (points.length < 2 && !rows.size) points = [1, 2, 3];
+    return points.map((point, i) => ({ point, at: places ? places[i] : i / Math.max(1, points.length - 1),
+      name: rows.get(point)?.name || '', position: rows.get(point)?.position ?? null, unit: rows.get(point)?.unit || '' }));
   }
 
   /** A point that is not among the stops stands between its neighbours. */
-  export function stopAt(point: number, stops: number[]): number {
-    const at = stops.indexOf(point), below = stops.filter(s => s < point).length;
-    return Math.max(0, Math.min(1, (at >= 0 ? at : below - 0.5) / Math.max(1, stops.length - 1)));
+  export function stopAt(point: number, stops: Stop[]): number {
+    const hit = stops.find(s => s.point === point), above = stops.find(s => s.point > point), below = stops.filter(s => s.point < point).pop();
+    return hit ? hit.at : above && below ? (above.at + below.at) / 2 : (above || below)?.at ?? 0;
+  }
+
+  /**
+   * Where the moving part stands: 0 = start, 1 = end of the way. A cylinder between its sensors is drawn half way.
+   * Null = not known, it stays where it is drawn.
+   */
+  export function position(type: string, state: DeviceState, stops: Stop[]): number | null {
+    if (M.kindOf(type) === 'servo') return state.point === null ? null : stopAt(state.point, stops);
+    if (M.kindOf(type) !== 'cylinder') return 0;
+    return state.key === 'work' ? 1 : state.key === 'home' ? 0 : state.tone === 'off' ? null : 0.5;
+  }
+
+  /** Turns of a table that only ever turns one way: from the last station it goes on to the first, not all the way back. */
+  export function turnOn(before: number | undefined, at: number): number {
+    if (before === undefined) return at;
+    const on = (((at - before) % 1) + 1) % 1;
+    return on > 1 - 1e-6 ? before : before + on;
   }
 
   // ---- Lamps and numbers -----------------------------------------------------------------------------------
@@ -296,7 +392,9 @@ namespace GrafcetStudioMonitorLive {
         device.signals.forEach(s => { tags[s.name] = resolve(device.label + '.' + s.name); });
         cache.set(device.label, read = { roles: rolesOf(device.signals.map(s => s.name), entry), tags });
       }
-      out.push({ item, screenId: screen.id, device, ...read });
+      // Which signals a robot uses is set per item.
+      const roles = M.kindOf(item.type) === 'robot' ? robotRoles(item, device.signals.map(s => s.name), read.roles) : read.roles;
+      out.push({ item, screenId: screen.id, device, roles, tags: read.tags });
     }));
     return out;
   }

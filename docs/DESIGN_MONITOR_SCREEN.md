@@ -1,6 +1,6 @@
 # Màn hình giám sát (tab Giám sát)
 
-Ngày: 2026-12-25, sửa 2026-12-26 · Trạng thái: **GĐ 1 và 2 đã code** (nhánh `feat/monitor-screen`, `feat/monitor-screen-live`), GĐ 2 chưa thử với PLC thật. Quyết định 14 (khung màn hình) đã code. GĐ 3–5 chưa. Demo chạy với PLC mô phỏng: [monitor-screen/demo.html](monitor-screen/demo.html) (mở bằng trình duyệt).
+Ngày: 2026-12-25, sửa 2026-12-27 · Trạng thái: **GĐ 1, 2 và 3 đã code** (nhánh `feat/monitor-screen`, `feat/monitor-screen-live`, `feat/monitor-screen-motion`), GĐ 2 và 3 chưa thử với PLC thật. GĐ 4, 5 chưa. Demo chạy với PLC mô phỏng: [monitor-screen/demo.html](monitor-screen/demo.html) (mở bằng trình duyệt).
 
 | Trạm trộn | Van kẹt | Cụm chuyển động | Thiết kế |
 |---|---|---|---|
@@ -29,6 +29,8 @@ Trả lời nhanh ba câu: máy đang ở step nào, đang chờ tín hiệu gì
 | 12 | **Giới hạn số vật** mỗi màn hình: tối đa 300, tính cả ống (mục 6). Máy lớn thì chia nhiều màn hình |
 | 13 | Ký hiệu xi lanh **không có mũi tên chiều chạy**. Chiều đi đọc ở dòng thông tin: "Tới LSH", "Tới LSL" |
 | 14 | **Giới hạn diện tích**: mỗi màn hình là một khung cố định 1280 × 720, không phải canvas vô hạn. Vẫn zoom được, nhưng chỉ trong khung (mục 5). Vẫn giữ giới hạn 300 vật |
+| 15 | Máy có **cả bàn xoay servo và robot**. Bàn xoay mặc định **4 trạm** và **luôn quay một chiều** (2026-12-27) |
+| 16 | Robot đưa về PLC: số chương trình / điểm, đang chạy / xong, ở Home, lỗi. Chưa biết tên biến thật nên app tự nhận theo tên và cho chọn tay (2026-12-27) |
 
 ## 3. Dữ liệu
 Lưu trong project: `project.monitorScreens`.
@@ -39,7 +41,7 @@ interface MonitorItem {
   id: string;
   type: string;                    // 'cylinder' | 'rotary' | 'servo' | 'tank' | 'pipe' | 'number' | ...
   parentId?: string;               // gắn vào vật nào (cụm chuyển động)
-  x: number; y: number; angle: number;   // tính theo vật cha
+  x: number; y: number; angle: number;   // vị trí trên màn hình khi mọi trục ở vị trí đầu, không tính theo vật cha
   variable?: string;               // tên biến thiết bị, hoặc tag của đèn / ô số / bồn
   props: Record<string, unknown>;  // hành trình, góc xoay, ngưỡng, nhãn...
 }
@@ -74,8 +76,12 @@ Thêm theo cách đang có: sheet struct trong Excel → Sync → thêm thiết 
 Van không có công tắc hành trình thì hiện theo lệnh, ghi rõ "theo lệnh" để không hiểu nhầm là đã mở thật.
 
 ### Bảng điểm servo
-Tên điểm và vị trí lấy từ **Excel**, app chỉ xem. Đề xuất sheet `Points`: `Variable | PointNo | Name | Position | Unit` (`mm` cho trục thẳng, `deg` cho trục xoay).
-Chưa có sheet thì vẫn chạy: hiện "Điểm 2", các điểm chia đều trên trục (trục xoay: chia đều trên vòng).
+Tên điểm và vị trí lấy từ **Excel**, app chỉ xem. Sheet `Points` (tuỳ chọn): `Variable | PointNo | Name | Position | Unit` (`mm` cho trục thẳng, `deg` cho bàn xoay).
+- Sync from Excel hiện mỗi servo một dòng thay đổi; chọn thì lưu vào `project.servoPoints`. Export / Import project giữ lại bảng này.
+- File cũ chưa có sheet: Export to Excel tạo sheet trống kèm tiêu đề, hoặc tự thêm tay. Khi xuất đè, sheet được chép nguyên từ file cũ.
+- Dòng sai chỉ cảnh báo, không chặn Sync. Position trống thì điểm chỉ có tên.
+- Mọi điểm của một servo đều có Position thì vẽ đúng tỉ lệ (mốc 0 luôn nằm trên trục). Thiếu một điểm thì chia đều. Bàn xoay chỉ nhận đơn vị `deg` hoặc để trống.
+- Chưa có sheet: hiện "ĐIỂM 2", các điểm chia đều. Bàn xoay lấy theo số trạm: điểm 1 là trạm 1, hoặc điểm 0 là trạm đầu nếu flow có dùng điểm 0.
 
 ## 4. Đọc PLC
 Dùng lại PLC Monitor ([DESIGN_PLC_MONITOR.md](DESIGN_PLC_MONITOR.md)); **C# không phải sửa** cho phần đọc.
@@ -91,7 +97,8 @@ Dùng lại PLC Monitor ([DESIGN_PLC_MONITOR.md](DESIGN_PLC_MONITOR.md)); **C# k
 |---|---|
 | Xi lanh, xi lanh xoay, tay kẹp | LSH → Work, LSL → Home, không có cả hai → đang đi (vẽ ở giữa); lúc đó hai lệnh đều tắt → "giữa hành trình". Chiều "Tới LSH" lấy theo lệnh Work / Home, không có biến lệnh thì theo đầu vừa rời |
 | Servo, bàn xoay servo | `PointNo` + `INP`. Vạch điểm trên trục là các số điểm dùng trong flow, chia đều. Tuỳ chọn, chưa code: biến vị trí thực |
-| Robot | số chương trình / điểm đang chạy và bit xong, tuỳ biến robot đưa ra |
+| Tay kẹp | như xi lanh; "Kẹp khi" chọn Work (LSH) hoặc Home (LSL). Hiện KẸP / MỞ |
+| Robot | bit đang chạy → ĐANG CHẠY; hết chạy thì XONG, HOME, hoặc DỪNG. Dòng thông tin: "CT 3 · 1,2 s", chạy xong thì "CT 3 · hết 4,2 s". Không có bit đang chạy thì chỉ nói điều biết chắc: CHƯA XONG, RỜI HOME |
 | Van | ZSO → mở, ZSC → đóng, còn lại → đang đi |
 | Bơm, cánh khuấy, băng tải | có phản hồi chạy → RUN; mới có lệnh → START |
 | Ống | sáng khi cả hai phía thông tới bồn hoặc đầu ống qua bơm đang chạy và van đang mở |
@@ -119,16 +126,24 @@ Dùng lại PLC Monitor ([DESIGN_PLC_MONITOR.md](DESIGN_PLC_MONITOR.md)); **C# k
 - "Thêm thiết bị còn thiếu" xếp vào các chỗ trống trong khung. Hết chỗ thì dừng và báo thêm màn hình mới.
 
 ### Cụm chuyển động
+Chọn vật, rồi ở mục "Cụm chuyển động" chọn "Gắn vào", hoặc bấm "Chọn trên hình" rồi bấm vật cha. Vật mang được vật khác: xi lanh, xi lanh xoay, tay kẹp, trục servo, bàn xoay, robot, khối.
 Mỗi vật nhớ vật cha, vẽ lồng nhau. Cha đi bao nhiêu thì con đi bấy nhiêu, nhiều tầng: trục X → nâng hạ → xoay → tay kẹp.
 Ba quy tắc phải có test:
 1. Gắn / tháo không làm vật nhảy chỗ (đổi toạ độ sang hệ của cha mới).
 2. Không cho gắn vòng tròn.
 3. Xoá vật ở giữa thì các con chuyển sang cha phía trên, giữ nguyên chỗ.
 
+Khi code (2026-12-27) đổi so với bản thiết kế: toạ độ lưu theo **màn hình**, không theo vật cha. Nhờ vậy gắn, tháo, xoá không phải đổi toạ độ, nên không thể nhảy chỗ. Đổi lại, kéo, xoay, đổi hành trình của cha thì app dời luôn các con.
+- Nhân đôi thì chép cả cụm; không đủ chỗ trong 300 vật thì khoá nút.
+- Cả cụm phải nằm trong khung khi các trục ở **vị trí đầu**. Khi chạy, vật có thể đi ra ngoài khung và bị khuất: dùng "Thử chuyển động" để xem trước.
+- Nhãn đứng yên cho dễ đọc, dấu cảnh báo đi theo vật.
+
 ### Trục xoay servo và robot
 - **Bàn xoay servo:** giống xi lanh xoay nhưng có nhiều điểm dừng. Góc lấy từ bảng điểm (`deg`), vật gắn vào xoay theo tâm. Có số trạm (4, 6, 8…) để vẽ vạch chia.
-  Đi từ trạm cuối về trạm đầu (270° → 0°) phải quay tiếp theo chiều đang quay, không quay ngược cả vòng. Quy tắc này cần test.
+  Đi từ trạm cuối về trạm đầu (270° → 0°) thì quay tiếp, không quay ngược cả vòng. Mỗi bàn chọn chiều quay thuận hoặc ngược kim đồng hồ. Lùi một trạm (chạy tay) thì hình vẫn quay tới gần hết vòng, vì bàn chỉ quay một chiều.
+  Dấu tam giác ngoài bàn là vị trí đầu, chấm tròn trên bàn là trạm đầu.
 - **Robot:** bản đầu chỉ là một ký hiệu có nhãn: chương trình hoặc điểm đang chạy, trạng thái, thời gian. **Không** vẽ các khớp chuyển động: PLC thường không có góc khớp, và quyết định 3 ưu tiên thông tin.
+  Tên biến robot không có chuẩn chung. App nhận theo tên (`Busy`, `Done`, `AtHome`, `ProgramNo`, `Alarm`…), bỏ qua lệnh `Cmd.*` trừ số chương trình; nhận sai thì chọn tay ở Properties.
 - Hai ký hiệu này chưa có trong demo.
 
 ### Ống
@@ -210,7 +225,7 @@ Mỗi giai đoạn dùng được ngay và là một nhánh riêng. Số dòng l
 |---|---|---|---|
 | 1 (đã code) | Tab, mô hình, lưu / Export / Import; vẽ và thiết kế với xi lanh, servo, đèn, ô số, step, chữ, khối; hoàn tác | ~1.100 | Vẽ được một màn hình, đóng mở app vẫn còn. Chưa cần PLC |
 | 2 (đã code, chờ thử với PLC) | Đọc PLC: trạng thái, chữ và khối chỉ hiện khi một bit = 1, khung chi tiết, cảnh báo, mất kết nối, quy tắc chống lag | ~700 | Thử với OPC UA server trong test, sau đó với PLC ở công ty |
-| 3 | Cụm chuyển động, xi lanh xoay, bàn xoay servo, robot (ký hiệu), tay kẹp, "Thử chuyển động"; sheet `Points` | ~500 | Ba quy tắc cụm và quy tắc quay hết vòng ở mục 5 có test |
+| 3 (đã code, chờ thử với PLC) | Cụm chuyển động, xi lanh xoay, bàn xoay servo, robot (ký hiệu), tay kẹp, "Thử chuyển động"; sheet `Points` | ~500 | Ba quy tắc cụm và quy tắc quay hết vòng ở mục 5 có test |
 | 4 | Ảnh máy SVG / PNG | ~200 | Export rồi Import ở máy khác vẫn có ảnh |
 | 5 | Bơm, van, bồn, cánh khuấy, ống; mục `monitor` trong Device Library | ~600 | Dựng lại được màn Trạm trộn của demo. Cần có struct bơm và van trước |
 
@@ -223,8 +238,11 @@ Sau GĐ 2 nên dừng để dùng thử trên máy thật rồi mới làm tiế
 - [ ] Tạo một lỗi: dòng cảnh báo và số trên tab hiện ra, hết lỗi thì ghi "Hết lúc".
 - [ ] Step và "Đang chờ" khớp với máy.
 - [ ] Rút cáp mạng: màn hình chuyển xám; cắm lại thì tự chạy tiếp.
+- [ ] Bàn xoay: đúng trạm, quay đúng chiều, từ trạm 4 về trạm 1 quay tiếp chứ không quay ngược.
+- [ ] Robot: app nhận đúng tín hiệu; ĐANG CHẠY / XONG / HOME, số chương trình và thời gian khớp với máy.
+- [ ] Cụm: các trục đi cùng nhau, tay kẹp hiện KẸP / MỞ đúng.
+- [ ] Bảng điểm: Sync sheet `Points`, vạch và tên điểm đúng.
 - [ ] Số tag của một màn hình thật và tốc độ cập nhật.
 
-**Câu hỏi (không cản GĐ 1 và 2)**
-1. Trước GĐ 3: máy có bàn xoay servo, robot, hay cả hai? Bàn xoay mấy trạm? Robot đưa về PLC những tín hiệu nào?
-2. Trước GĐ 5: struct bơm và van thật có những tín hiệu nào?
+**Câu hỏi**
+1. Trước GĐ 5: struct bơm và van thật có những tín hiệu nào?

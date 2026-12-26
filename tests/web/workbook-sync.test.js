@@ -404,3 +404,18 @@ run('flow links: Sync shows the Flows sheet links as one row and Apply stores th
   const changed = rows(p, wb).filter(r => r.section === 'flow')[0];
   return [first.map(r => r.kind + ' ' + r.id + ' ' + r.details.join(';')).join(), JSON.stringify(p.flowLinks), again, changed.kind + ' ' + changed.details.join(';')].join(' | ');
 }, 'OK add flow:links + TransferShaft;+ FL2 → Station 2 | [{"code":"TransferShaft","diagram":"TransferShaft"},{"code":"FL2","diagram":"Station 2"}] | 0 | change ~ FL2 → Station 2  ⇒  FL2 → Station 3;− TransferShaft');
+
+// Points sheet (servo points for the monitoring screens): one row per servo, applied per servo.
+{
+  const point = (variable, pointNo, name, position, unit = 'mm') => ({ variable, pointNo, name, position, unit, row: 2 });
+  const ctx = p => ({ project: p, loadDiagram: () => null, unitSignals: UNIT_SIGNALS });
+  const p = Object.assign(project(), { servoPoints: [{ variable: 'SV1', pointNo: 1, name: 'Wait', position: 0, unit: 'mm' }, { variable: 'SV9', pointNo: 1, name: '', position: null, unit: '' }] });
+  const w = Object.assign(workbook(), { points: [point('sv1', 1, 'Wait', 5), point('SV1', 2, 'Pick', 120.5), point('SV2', 1, 'A', 90, 'deg')] });
+  const rows = () => S.computeDiff(ctx(p), w).filter(r => r.section === 'point');
+  run('points: one row per servo', () => rows().map(r => r.kind + ' ' + r.id + ' [' + r.details.join('; ') + ']').join(' | '),
+    'OK change point:sv1 [~ 1 Wait 0 mm  ⇒  1 Wait 5 mm; + 2 Pick 120.5 mm] | remove point:sv9 [− 1] | add point:sv2 [+ 1 A 90 deg]');
+  run('points: only the ticked servo is taken', () => { S.apply(ctx(p), w, ['point:sv1']); return p.servoPoints.map(q => q.variable + q.pointNo + '=' + q.position).join() + ' left ' + rows().map(r => r.id).join(); },
+    'OK SV91=null,sv11=5,SV12=120.5 left point:sv9,point:sv2');
+  run('points: the rest applied, then nothing differs; export writes them', () => { S.apply(ctx(p), w, rows().map(r => r.id)); return rows().length + ' ' + S.buildWorkbook(ctx(p), 'Keyence').points.length; }, 'OK 0 3');
+  run('points: a workbook without the sheet and a project without points agree', () => S.computeDiff(ctx(project()), workbook()).filter(r => r.section === 'point').length, 'OK 0');
+}

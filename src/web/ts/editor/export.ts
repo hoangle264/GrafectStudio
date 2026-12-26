@@ -86,6 +86,7 @@ interface ImportRawProjectPayload {
   loadedBaseline?: GrafcetStudioProject.LoadedBaseline;
   codegenExport?: GrafcetStudioProject.CodegenExportSettings;
   monitorScreens?: unknown;
+  servoPoints?: GrafcetStudioProject.ServoPoint[];
   diagrams?: ImportRawDiagramEntry[];
 }
 
@@ -201,6 +202,7 @@ function replaceProjectWithImport(raw: ImportProjectFile): void {
     loadedBaseline: raw.loadedBaseline ? JSON.parse(JSON.stringify(raw.loadedBaseline)) : undefined,
     codegenExport: raw.codegenExport ? JSON.parse(JSON.stringify(raw.codegenExport)) : undefined,
     monitorScreens: GrafcetStudioMonitorScreen.normalizeScreens(raw.monitorScreens),
+    servoPoints: JSON.parse(JSON.stringify(raw.servoPoints || [])),
     diagrams: []
   };
   if (raw.devCategories) (project as unknown as { devCategories?: unknown[] }).devCategories = raw.devCategories.map(c => ({ ...c }));
@@ -239,6 +241,9 @@ function mergeImportIntoProject(raw: ImportProjectFile): void {
     (raw.variables.imported || []).forEach(v => typeof upsertProjectVariable === 'function' ? upsertProjectVariable('imported', v as GrafcetStudioProject.ProjectVariable) : project.variables.imported.push(v as GrafcetStudioProject.ProjectVariable));
     (raw.variables.user || []).forEach(v => typeof upsertProjectVariable === 'function' ? upsertProjectVariable('user', v as GrafcetStudioProject.ProjectVariable) : project.variables.user.push(v as GrafcetStudioProject.ProjectVariable));
   }
+  // Points of servos that have none here yet.
+  const pointed = new Set((project.servoPoints || []).map(p => p.variable.toLowerCase()));
+  project.servoPoints = (project.servoPoints || []).concat((raw.servoPoints || []).filter(p => p && !pointed.has(String(p.variable).toLowerCase())));
   if (raw.ioMapping) {
     if (typeof ensureProjectIOMapping === 'function') ensureProjectIOMapping();
     project.ioMapping = JSON.parse(JSON.stringify(raw.ioMapping || { physicalIOs: [], entries: [] }));
@@ -329,6 +334,7 @@ function exportProject(): void {
     // Files unticked in the Generate dialog's Result step.
     codegenExport: project.codegenExport ? JSON.parse(JSON.stringify(project.codegenExport)) : undefined,
     monitorScreens: JSON.parse(JSON.stringify(project.monitorScreens || [])),
+    servoPoints: JSON.parse(JSON.stringify(project.servoPoints || [])),
     diagrams,
     version: '3.0',
     exported: new Date().toISOString()

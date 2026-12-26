@@ -36,7 +36,15 @@ public sealed record VariableWorkbook(
     /// struct nests, plus nested ones that a Variables row uses as its type. The Sync dialog offers to add their sheets.
     /// </summary>
     public IReadOnlyList<string> StructsWithoutSheet { get; init; } = System.Array.Empty<string>();
+
+    /// <summary>Points of servo axes, from the optional Points sheet (docs/DESIGN_MONITOR_SCREEN.md). Only the monitoring screens use them.</summary>
+    public IReadOnlyList<WorkbookPoint> Points { get; init; } = System.Array.Empty<WorkbookPoint>();
 }
+
+/// <summary>A Points row: where point <paramref name="PointNo"/> of servo variable <paramref name="Variable"/> lies.</summary>
+/// <param name="Position">Null when the cell is empty or not a number: the point then only has a name.</param>
+/// <param name="Unit">As written: "mm" for a linear axis, "deg" for a rotary one.</param>
+public sealed record WorkbookPoint(string Variable, int PointNo, string Name, double? Position, string Unit, int Row);
 
 /// <summary>A struct sheet as read.</summary>
 /// <param name="Struct">The StructData struct, or the sheet name for a type StructData lacks.</param>
@@ -116,12 +124,14 @@ public static class WorkbookFormat
     public const string VariablesSheet = "Variables";
     public const string IOMappingSheet = "IOMapping";
     public const string ListsSheet = "_Lists";
+    public const string PointsSheet = "Points";
     public const string FileSheet = "File";
 
     public static readonly IReadOnlyList<string> MetaHeaders = new[] { "Key", "Value", "Comment" };
     public static readonly IReadOnlyList<string> StructDataHeaders = new[] { "StructName", "SignalName", "DataType", "VarType", "Comment" };
     public static readonly IReadOnlyList<string> VariablesHeaders = new[] { "Label", "DataType", "Address", "Comment" };
     public static readonly IReadOnlyList<string> IOMappingHeaders = new[] { "DeviceTag", "PLCAddress", "Direction", "Description" };
+    public static readonly IReadOnlyList<string> PointsHeaders = new[] { "Variable", "PointNo", "Name", "Position", "Unit" };
     /// <summary>First columns of a struct sheet; leaf path columns follow.</summary>
     public static readonly IReadOnlyList<string> StructSheetHeaders = new[] { "Label", "Comment" };
 
@@ -130,7 +140,7 @@ public static class WorkbookFormat
     {
         ReadmeSheet, MetaSheet, StructDataSheet, StructViewSheet, VariablesSheet, IOMappingSheet, ListsSheet, FileSheet,
         // Flow relations (FlowRelationsFormat): read by FlowRelationsReader, never a struct sheet.
-        "Flows", "Relations", "Cases"
+        "Flows", "Relations", "Cases", PointsSheet
     };
 
     public const int MaxSheetNameLength = 31;

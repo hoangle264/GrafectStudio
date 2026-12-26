@@ -38,7 +38,7 @@ run('a variable that is gone leaves the item, unassigned', () => { const s = scr
 run('wrong values get the default, sizes stay in range', () => { const i = screenOf({ type: 'cylinder', x: 'abc', y: 1e9, angle: -90, props: { stroke: 'x"><script>', labelX: 5 } }).items[0]; return [i.x, i.y, i.angle, i.props.stroke, i.props.labelX, i.props.showLabel].join(); }, 'OK 17,630,270,40,5,true');
 run('not screens at all', () => [M.normalizeScreens(null), M.normalizeScreens({}), M.normalizeScreens([null, 5, []])].map(l => l.length).join(), 'OK 0,0,0');
 run('same id twice: each item gets its own', () => { const s = screenOf({ id: 'a', type: 'rect' }, { id: 'a', type: 'rect' }); return s.items[0].id === 'a' && s.items[1].id !== 'a'; }, 'OK true');
-run('a kind of a later version is kept as it came', () => { const i = screenOf({ type: 'robot', x: 1, y: 2, parentId: 'p', props: { joints: 6 } }).items[0]; return JSON.stringify([i.type, i.parentId, i.props]) + /ms-unknown/.test(S.symbol(i)); }, 'OK ["robot","p",{"joints":6}]true');
+run('a kind of a later version is kept as it came', () => { const i = screenOf({ type: 'pump', x: 1, y: 2, parentId: 'p', props: { flow: 6 } }, { id: 'p', type: 'tank' }).items[0]; return JSON.stringify([i.type, i.parentId, i.props]) + /ms-unknown/.test(S.symbol(i)); }, 'OK ["pump","p",{"flow":6}]true');
 run('"constructor" is not a kind', () => String(M.specOf('constructor')), 'OK undefined');
 run('text from a file is escaped', () => S.symbol(screenOf({ type: 'text', props: { text: '<img src=x onerror=1>' } }).items[0]), /&lt;img src=x onerror=1&gt;/);
 run('loading twice changes nothing', () => { const once = M.normalizeScreens([{ items: [{ type: 'lamp' }, { type: 'number', props: { low: '1,5' } }] }]); return JSON.stringify(once) === JSON.stringify(M.normalizeScreens(JSON.parse(JSON.stringify(once)))) && once[0].items[1].props.low; }, 'OK 1.5');
@@ -46,12 +46,12 @@ run('loading twice changes nothing', () => { const once = M.normalizeScreens([{ 
 // ---- Editing
 run('settings: text that is not a number is refused, empty clears only an optional one', () => { const i = screenOf({ type: 'number' }).items[0]; return [M.setField(i, 'low', '0,4'), i.props.low, M.setField(i, 'low', 'abc'), i.props.low, M.setField(i, 'low', ''), i.props.low, M.setField(i, 'width', ''), i.props.width, M.setField(i, 'width', '9999'), i.props.width].join(); }, 'OK true,0.4,false,0.4,true,,false,120,true,600');
 run('angle stays in 0..359', () => { const i = screenOf({ type: 'rect', angle: 300 }).items[0]; M.rotateItem(i, 90); const a = i.angle; M.setField(i, 'angle', '-45'); return a + ' ' + i.angle; }, 'OK 30 315');
-run('handle and resize agree, also when turned', () => ['cylinder', 'servo', 'number', 'rect'].map(type => {
+run('handle and resize agree, also when turned', () => ['cylinder', 'servo', 'number', 'rect', 'table'].map(type => {
   const i = screenOf({ type, x: 100, y: 50, angle: 90 }).items[0], before = JSON.stringify(i.props), h = M.handleOf(i);
   const p = M.toLocal(i, i.x - h.y, i.y + h.x);   // the handle on the screen for a quarter turn
   M.resizeItem(i, p.x, p.y, true);
   return JSON.stringify(i.props) === before;
-}).join(), 'OK true,true,true,true');
+}).join(), 'OK true,true,true,true,true');
 run('added on a taken spot: moves on', () => { const s = screenOf(); M.addItem(s, 'lamp', 100, 100); const i = M.addItem(s, 'lamp', 100, 100); return i.x + ',' + i.y; }, 'OK 120,120');
 run('added by click: a free spot in the frame, blocks do not count', () => { const s = screenOf(); M.addItem(s, 'rect', 400, 300); M.addItem(s, 'cylinder', 400, 300); const i = M.addItem(s, 'step', 400, 300); M.settle(s, i); const lamp = M.addItem(screenOf(), 'lamp', 400, 300); M.settle(screenOf(), lamp); return (Math.abs(i.y - 300) >= 40 || Math.abs(i.x - 400) >= 40) + ' ' + (i.x >= 0 && i.x + 346 <= 1280 && i.y >= 0 && i.y <= 720) + ' ' + lamp.x + ',' + lamp.y; }, 'OK true true 400,300');
 run('added by click, no free spot: stays', () => { const s = screenOf(); for (let x = 50; x <= 1230; x += 98) for (let y = 20; y <= 690; y += 55) M.addItem(s, 'lamp', x, y); const i = M.addItem(s, 'lamp', 405, 305); M.settle(s, i); return i.x + ',' + i.y; }, 'OK 405,305');
@@ -71,6 +71,32 @@ run('larger than the frame: nothing is lost', () => { const s = screenOf({ type:
 const many = M.catalog(Array.from({ length: 50 }, (_, i) => ({ label: 'CY' + i, format: 'Cylinder', signals: [{ name: 'LSH', dataType: 'Bool' }, { name: 'LSL', dataType: 'Bool' }] })));
 run('missing devices fill the frame, then stop: none outside, none on another', () => { const s = screenOf({ type: 'lamp', x: 340, y: 150 }), n = M.addMissing(s, many), b = s.items.map(M.extentOf); const hit = b.some((p, i) => b.some((q, j) => i < j && p.x < q.x + q.w && q.x < p.x + p.w && p.y < q.y + q.h && q.y < p.y + p.h)); return [n, s.items.length, s.items.some(outside), hit, M.addMissing(s, many)].join(); }, 'OK 35,36,false,false,0');
 run('the cylinder has no direction arrow', () => (S.symbol(screenOf({ type: 'cylinder' }).items[0]).match(/<path/g) || []).length, 'OK 0');
+
+// ---- Clusters: X axis > lift (points down) > gripper > part
+const cluster = () => screenOf({ id: 'x', type: 'servo', x: 400, y: 200, props: { width: 200 } }, { id: 'z', type: 'cylinder', x: 316, y: 260, angle: 90, parentId: 'x' },
+  { id: 'g', type: 'gripper', x: 316, y: 320, angle: 90, parentId: 'z' }, { id: 'w', type: 'rect', x: 316, y: 350, parentId: 'g' });
+const at = (s, id) => s.items.find(i => i.id === id), where = s => s.items.map(i => i.id + ':' + i.x + ',' + i.y + ',' + i.angle).join(' ');
+const group = (s, id) => M.clusterOf(s.items, at(s, id));
+run('attach and detach: nothing moves (rule 1)', () => { const s = cluster(), before = where(s); const a = [M.attachItem(s, 'z', ''), M.attachItem(s, 'z', 'x'), M.attachItem(s, 'w', 'x')]; return a.join() + ' ' + (where(s) === before) + ' ' + at(s, 'w').parentId; }, 'OK true,true,true true x');
+run('no loops: not to itself, nor to what it carries (rule 2)', () => { const s = cluster(); return [M.attachItem(s, 'x', 'x'), M.attachItem(s, 'x', 'g'), M.attachItem(s, 'z', 'w'), at(s, 'x').parentId, M.carriersFor(s, at(s, 'z')).map(i => i.id)].join(); }, 'OK false,false,false,,x');
+run('a lamp carries nothing', () => { const s = screenOf({ id: 'l', type: 'lamp', x: 100, y: 100 }, { id: 'c', type: 'cylinder', x: 300, y: 300 }); return M.attachItem(s, 'c', 'l'); }, 'OK false');
+run('one in the middle deleted: what it carried goes up and stays (rule 3)', () => { const s = cluster(), place = where(s).split(' ').filter(p => p[0] !== 'z').join(' '); M.removeItem(s, 'z'); const up = at(s, 'g').parentId; const same = where(s) === place; M.removeItem(s, 'x'); return up + ' ' + same + ' ' + ('parentId' in at(s, 'g')); }, 'OK x true false');
+run('loaded: loops, missing carriers and lamps as carriers are detached', () => screenOf({ id: 'a', type: 'rect', parentId: 'b' }, { id: 'b', type: 'rect', parentId: 'a' }, { id: 'c', type: 'rect', parentId: 'c' }, { id: 'd', type: 'rect', parentId: 'zz' }, { id: 'l', type: 'lamp' }, { id: 'e', type: 'rect', parentId: 'l' }, { id: 'f', type: 'rect', parentId: 5 }).items.map(i => i.parentId || '-').join(''), 'OK -a-----');
+run('a cluster moves as one, and stops as one at the edge', () => { const s = cluster(); M.setField(at(s, 'x'), 'x', 450, group(s, 'x')); const a = where(s); M.setField(at(s, 'x'), 'y', 9999, group(s, 'x')); const d = at(s, 'w').y - at(s, 'x').y; return a + ' / ' + d + ' ' + s.items.some(outside); }, 'OK x:450,200,0 z:366,260,90 g:366,320,90 w:366,350,0 / 150 false');
+run('dragging the lift takes the gripper, not the axis', () => { const s = cluster(); M.setField(at(s, 'z'), 'x', 330, group(s, 'z')); return where(s); }, 'OK x:400,200,0 z:330,260,90 g:330,320,90 w:330,350,0');
+run('a hundred small moves and back: no drift', () => { const s = cluster(), x = at(s, 'x'); M.rotateItem(x, 33, group(s, 'x')); const before = where(s); for (let i = 1; i <= 100; i++) M.setField(x, 'x', x.x + (i % 2 ? 1.37 : -1.37), group(s, 'x')); return where(s) === before; }, 'OK true');
+run('turned: what it carries turns about it', () => { const s = cluster(); M.rotateItem(at(s, 'x'), 90, group(s, 'x')); return where(s); }, 'OK x:400,200,90 z:340,116,180 g:280,116,180 w:250,116,90');
+run('longer: things stay on the slide and on the end of the rod', () => { const s = cluster(); M.setField(at(s, 'x'), 'width', 220, group(s, 'x')); const a = where(s); M.setField(at(s, 'z'), 'stroke', 60, group(s, 'z')); return a + ' / ' + at(s, 'g').y; }, 'OK x:400,200,0 z:306,260,90 g:306,320,90 w:306,350,0 / 330');
+run('copied with all it carries, to the same carrier', () => { const s = cluster(), c = M.duplicateItem(s, 'z'), g = M.clusterOf(s.items, c); return s.items.length + ' ' + c.parentId + ' ' + g.map(i => i.type).join() + ' ' + (g[1].parentId === c.id && g[2].parentId === g[1].id) + ' ' + (g[1].x - at(s, 'g').x); }, 'OK 7 x cylinder,gripper,rect true 20');
+run('no room for all of it: no copy', () => { const s = cluster(); while (s.items.length < 298) M.addItem(s, 'rect', 600, 600); return M.duplicateItem(s, 'z') + ' ' + s.items.length + ' ' + !!M.duplicateItem(s, 'w'); }, 'OK null 298 true');
+run('a cluster is kept by saving and loading', () => { const s = cluster(); return where(s) + s.items.map(i => i.parentId).join() === where(M.normalizeScreens(JSON.parse(JSON.stringify([s])))[0]) + s.items.map(i => i.parentId).join(); }, 'OK true');
+const now = (s, id, ats) => { const p = M.placeNow(at(s, id), k => at(s, k), c => M.motionOf(c, ats[c.id] || 0)); return Math.round(p.x) + ',' + Math.round(p.y); };
+run('axes add up: X out 168, lift down 40', () => { const s = cluster(); return [now(s, 'w', {}), now(s, 'w', { x: 1 }), now(s, 'w', { x: 1, z: 1 }), now(s, 'z', { z: 1 })].join(' '); }, 'OK 316,350 484,350 484,390 316,260');
+run('a rotary cylinder on an axis: turned about itself, then taken along', () => { const s = screenOf({ id: 'x', type: 'servo', x: 400, y: 300, props: { width: 132 } }, { id: 'r', type: 'rotary', x: 350, y: 300, parentId: 'x' }, { id: 'w', type: 'rect', x: 390, y: 300, parentId: 'r', props: { width: 10, height: 10 } }); return [now(s, 'w', { r: 1 }), now(s, 'w', { r: 1, x: 1 }), now(s, 'w', { r: 0.5, x: 0 })].join(' '); }, 'OK 350,340 450,340 378,328');
+run('a table turns the other way when told so', () => [undefined, 'ccw'].map(way => M.motionOf(screenOf({ type: 'table', props: { way } }).items[0], 0.25).deg).join(), 'OK 90,-90');
+run('stations: whole, 2 to 24', () => { const i = screenOf({ type: 'table' }).items[0]; return [i.props.stations].concat(['6,4', '99', 'x'].map(v => { M.setField(i, 'stations', v); return i.props.stations; })).join(); }, 'OK 4,6,24,24');
+run('kinds that show the same devices', () => ['rotary', 'gripper', 'table', 'robot', 'lamp'].map(M.kindOf).join() + ' ' + M.symbolFor('ST_Robot', ['Status.INP']), 'OK cylinder,cylinder,servo,robot,lamp robot');
+run('every kind has a symbol and a picture', () => M.TYPES.filter(type => /ms-unknown|NaN|undefined/.test(S.symbol(screenOf({ type }).items[0]) + S.icon(type))).join(), 'OK ');
 
 // ---- Undo
 run('undo, redo, and a new change drops the redo', () => {
@@ -92,8 +118,9 @@ function app(project) {
   vm.runInContext(read('editor/monitor-screen.js') + '\n' + read('editor/export.js') + '\nthis.load = importProjectFile; this.save = exportProject;', box);
   return box;
 }
-const base = (id, screens) => ({ id, name: id, machineName: 'M', units: [], devices: [], variables: { imported: [], user: [] }, diagrams: [{ id: 'd1', name: 'Auto_' + id }], monitorScreens: screens });
-const flowScreen = id => M.normalizeScreens([{ id, name: 'Toàn máy', items: [{ id: 'i1', type: 'step', x: 5, y: 6, props: { flowId: 'd1' } }, { id: 'i2', type: 'robot', props: { joints: 6 } }] }]);
+const base = (id, screens) => ({ id, name: id, machineName: 'M', units: [], devices: [], variables: { imported: [], user: [] }, diagrams: [{ id: 'd1', name: 'Auto_' + id }], monitorScreens: screens,
+  servoPoints: [{ variable: 'SV_' + id, pointNo: 1, name: 'Chờ', position: 0, unit: 'mm' }, { variable: 'SV_All', pointNo: 1, name: id, position: null, unit: '' }] });
+const flowScreen = id => M.normalizeScreens([{ id, name: 'Toàn máy', items: [{ id: 'i1', type: 'step', x: 5, y: 6, props: { flowId: 'd1' } }, { id: 'i2', type: 'pump', props: { flow: 6 } }] }]);
 
 (async () => {
   const from = app(base('P1', flowScreen('s1')));
@@ -105,6 +132,8 @@ const flowScreen = id => M.normalizeScreens([{ id, name: 'Toàn máy', items: [{
   await replaced.load(file());
   run('import, Replace: the same screens', () => JSON.stringify(replaced.project.monitorScreens) === JSON.stringify(from.project.monitorScreens), 'OK true');
 
+  run('import, Replace: the servo points too', () => JSON.stringify(replaced.project.servoPoints) === JSON.stringify(from.project.servoPoints), 'OK true');
+
   const merged = app(base('P3', flowScreen('s1')));
   merged.choice = 'merge';
   await merged.load(file());
@@ -112,6 +141,8 @@ const flowScreen = id => M.normalizeScreens([{ id, name: 'Toàn máy', items: [{
     const [old, added] = merged.project.monitorScreens, diagram = merged.project.diagrams[1];
     return [merged.project.monitorScreens.length, old.items[0].props.flowId, added.id !== old.id, added.name, added.items[0].props.flowId === diagram.id && diagram.id !== 'd1'].join();
   }, 'OK 2,d1,true,Toàn máy (2),true');
+
+  run('import, Merge: points of servos that had none', () => merged.project.servoPoints.map(p => p.variable + ' ' + p.name).join(), 'OK SV_P3 Chờ,SV_All P3,SV_P1 Chờ');
 
   const old = file();
   delete old.monitorScreens;

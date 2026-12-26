@@ -30,6 +30,12 @@
 .ms-zoom{position:absolute;right:10px;bottom:10px;}
 .ms-hint{position:absolute;left:0;right:0;top:45%;text-align:center;color:var(--ms-dim);font-size:var(--fs-md);pointer-events:none;}
 .ms-hint[hidden]{display:none;}
+.ms-hint.ms-hint-top{top:10px;left:50%;right:auto;transform:translateX(-50%);padding:6px 12px;background:#23272d;border:1px solid #93c5fd;border-radius:var(--radius-sm);color:#fff;font-size:var(--fs-sm);}
+.ms-attaching #ms-svg .ms-item{cursor:crosshair;}
+.ms-carried{fill:none;stroke:#93c5fd;stroke-dasharray:4 4;opacity:.7;pointer-events:none;}
+.ms-link{fill:none;stroke:#93c5fd;stroke-width:1.5;stroke-dasharray:2 4;pointer-events:none;}
+.ms-link-end{fill:#93c5fd;pointer-events:none;}
+.ms-try{display:grid;gap:2px;padding:0 4px;color:var(--text2);font-size:var(--fs-sm);}
 .ms-foot{flex-shrink:0;padding:4px 12px;background:#23272d;border-top:1px solid #3d434d;color:#a8b0bb;font-size:var(--fs-sm);}
 
 /* Symbols: also in the library and under the pointer while dragging one from it */
@@ -37,6 +43,12 @@
 .ms-slide{fill:#4a505a;}
 .ms-rod{fill:#aab2bd;}
 .ms-rail{fill:#6b7480;}
+.ms-disc{fill:#343a42;stroke:#c7ced8;stroke-width:1.6;}
+.ms-spoke{fill:none;stroke:#6b7480;stroke-width:1.6;}
+.ms-first{fill:#aab2bd;}
+.ms-way{fill:none;stroke:#8d95a1;stroke-dasharray:3 3;}
+.ms-arm,.ms-arm-in{fill:none;stroke:#c7ced8;stroke-width:9;stroke-linejoin:round;stroke-linecap:round;}
+.ms-arm-in{stroke:#4a505a;stroke-width:6;}
 .ms-sensor{fill:#22262c;stroke:#aab2bd;stroke-width:1.2;}
 .ms-lamp{fill:#24272a;stroke:#aab2bd;stroke-width:2;}
 .ms-scale{fill:#4b525d;}
@@ -69,10 +81,15 @@
 .ms-range{fill:#8d95a1;}
 .ms-mark{fill:#fff;}
 .ms-info{font:11px var(--font-mono);fill:#b9c0ca;}
-.ms-moves,.ms-mark{transition:transform .25s linear;}
-.ms-still .ms-moves,.ms-still .ms-mark{transition:none;}
+.ms-moves,.ms-jaw,.ms-mark{transition:transform .25s linear;}
+.ms-still .ms-moves,.ms-still .ms-jaw,.ms-still .ms-mark,.ms-design .ms-moves,.ms-design .ms-jaw{transition:none;}
 .ms-sensor.ms-lit{fill:#fff;stroke:#fff;}
 .ms-on > .ms-rod,.ms-go > .ms-rod,.ms-go > .ms-slide{fill:#f3f5f8;}
+.ms-go > .ms-disc{fill:#5b636f;}
+.ms-go > .ms-arm-in{stroke:#f3f5f8;}
+.ms-err > .ms-disc{fill:#5a3438;stroke:#f87171;}
+.ms-err > .ms-arm{stroke:#f87171;}
+.ms-err > .ms-arm-in{stroke:#5a3438;}
 .ms-on > .ms-state,.ms-go > .ms-state{fill:#eef1f5;}
 .ms-on > .ms-lamp{fill:#fff;stroke:#fff;}
 .ms-warn > .ms-lamp{fill:#facc15;stroke:#facc15;}
@@ -93,7 +110,7 @@
 /* Connection lost: grey, and nothing moves, so it is not taken for a running machine */
 .ms-stale #ms-svg{filter:grayscale(1);opacity:.55;}
 .ms-stale .ms-blink{animation:none;}
-@media(prefers-reduced-motion:reduce){.ms-moves,.ms-mark{transition:none;}.ms-blink{animation:none;}}
+@media(prefers-reduced-motion:reduce){.ms-moves,.ms-jaw,.ms-mark{transition:none;}.ms-blink{animation:none;}}
 
 .ms-foot .ms-btn{height:22px;margin-left:8px;}
 .ms-alarms{flex-shrink:0;display:flex;flex-direction:column;max-height:150px;background:#23272d;border-top:1px solid #3d434d;font-size:var(--fs-sm);}
@@ -121,7 +138,7 @@
 .ms-big{margin-top:4px;font:700 var(--fs-md) var(--font-mono);color:var(--text2);}
 .ms-why{color:var(--text);font-size:var(--fs-sm);overflow-wrap:anywhere;}
 .ms-why:empty,.ms-chip:empty{display:none;}
-#monitor-props [data-pg-cat=ms-live] .pg-row{grid-template-columns:minmax(0,1fr) auto;}
+#monitor-props [data-pg-cat=ms-live] .pg-row,#monitor-props [data-pg-cat=ms-points] .pg-row{grid-template-columns:minmax(0,1fr) auto;}
 .ms-cell{padding:0 4px;font-family:var(--font-mono);overflow-wrap:anywhere;}
 .ms-dev,.ms-use{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;padding:5px 10px 5px 18px;background:none;border:0;border-top:1px solid rgba(127,127,127,.12);color:var(--text);font:var(--fs-sm) var(--font-ui);text-align:left;cursor:pointer;}
 .ms-dev:hover,.ms-use:hover{background:var(--ide-hover);}
@@ -132,6 +149,7 @@
 .ms-chip.ms-err{background:#7f2d2d;color:#fff;}
 .ms-big.ms-on,.ms-big.ms-go{color:var(--text);}
 .ms-big.ms-err{color:var(--red);}
+.ms-cell.ms-here{color:var(--text);font-weight:700;}
 .ms-cell.ms-warn{color:var(--amber);}
 .ms-sig{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(24px,auto);gap:10px;align-items:center;min-height:24px;padding:0 10px 0 18px;border-top:1px solid rgba(127,127,127,.12);font-family:var(--font-mono);font-size:var(--fs-sm);}
 .ms-sig > span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}

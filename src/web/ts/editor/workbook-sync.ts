@@ -23,6 +23,8 @@ namespace GrafcetStudioWorkbookSync {
   export interface WorkbookPhysicalIO { deviceTag: string; plcAddress: string; direction: string; description: string; row: number; }
   /** A Flows row: flow variable `code` drives diagram `diagram` (the code itself when the Diagram cell is blank). */
   export interface WorkbookFlowLink { code: string; diagram: string; row: number; }
+  /** A Points row: a point of a servo axis, for the monitoring screens. */
+  export interface WorkbookPoint extends GrafcetStudioProject.ServoPoint { row: number; }
   export interface Workbook {
     meta: WorkbookMeta; structs: WorkbookStruct[]; variables: WorkbookVariable[]; physicalIOs: WorkbookPhysicalIO[];
     /** Read only; absent in a model built by the app for export. */
@@ -33,6 +35,8 @@ namespace GrafcetStudioWorkbookSync {
     structSheets?: WorkbookStructSheet[];
     /** Structs that can be a variable type but have no sheet yet; Sync offers to add them to the file. Read only. */
     structsWithoutSheet?: string[];
+    /** Rows of the optional Points sheet. */
+    points?: WorkbookPoint[];
   }
   /** A struct sheet as read: `struct` is the StructData struct (the sheet name for a type StructData lacks). */
   export interface WorkbookStructSheet { struct: string; sheet: string; missingColumns: string[]; }
@@ -47,7 +51,7 @@ namespace GrafcetStudioWorkbookSync {
 
   // ---- Diff -------------------------------------------------------------------------------------------
 
-  export type Section = 'struct' | 'variable' | 'io' | 'flow';
+  export type Section = 'struct' | 'variable' | 'io' | 'flow' | 'point';
   export type ChangeKind = 'add' | 'change' | 'remove';
 
   export interface DiffRow {
@@ -379,7 +383,37 @@ namespace GrafcetStudioWorkbookSync {
     // Flow → diagram links (Flows sheet): one row for the whole list.
     const flowRow = diffFlowLinks(project.flowLinks || [], flowLinksOf(workbook));
     if (flowRow) rows.push(flowRow);
+    return rows.concat(diffPoints(project.servoPoints || [], pointsOf(workbook)));
+  }
+
+  function pointsOf(workbook: Workbook): GrafcetStudioProject.ServoPoint[] {
+    return (workbook.points || []).map(p => ({
+      variable: text(p.variable), pointNo: Number(p.pointNo), name: text(p.name), position: typeof p.position === 'number' ? p.position : null, unit: text(p.unit)
+    }));
+  }
+
+  /** One row per servo variable. */
+  function diffPoints(current: GrafcetStudioProject.ServoPoint[], next: GrafcetStudioProject.ServoPoint[]): DiffRow[] {
+    const line = (p: GrafcetStudioProject.ServoPoint): string => [p.pointNo, p.name, p.position === null ? '' : p.position + (p.unit ? ' ' + p.unit : '')].filter(part => part !== '').join(' ');
+    const rows: DiffRow[] = [];
+    const names = new Map(current.concat(next).map(p => [lower(p.variable), p.variable] as [string, string]));
+    names.forEach(function(name, key) {
+      const of = (list: GrafcetStudioProject.ServoPoint[]): Map<number, string> => new Map(list.filter(p => lower(p.variable) === key).map(p => [p.pointNo, line(p)] as [number, string]));
+      const was = of(current), will = of(next), details: string[] = [];
+      will.forEach(function(value, no) {
+        const old = was.get(no);
+        if (old === undefined) details.push('+ ' + value); else if (old !== value) details.push('~ ' + old + '  ⇒  ' + value);
+      });
+      was.forEach((value, no) => { if (!will.has(no)) details.push('− ' + value); });
+      if (details.length) rows.push({ id: 'point:' + key, section: 'point', kind: !was.size ? 'add' : !will.size ? 'remove' : 'change', name, details, usages: [] });
+    });
     return rows;
+  }
+
+  function applyPoints(project: Project, workbook: Workbook, selected: Set<string>): void {
+    const picked = (p: GrafcetStudioProject.ServoPoint): boolean => selected.has('point:' + lower(p.variable));
+    const before = project.servoPoints || [];
+    if (before.some(picked) || pointsOf(workbook).some(picked)) project.servoPoints = before.filter(p => !picked(p)).concat(pointsOf(workbook).filter(picked));
   }
 
   function flowLinksOf(workbook: Workbook): GrafcetStudioProject.FlowLink[] {
@@ -584,6 +618,7 @@ namespace GrafcetStudioWorkbookSync {
     const run = function(project: Project): { gone: string[]; added: string[] } {
       applyStructs(project, workbook, selected);
       if (selected.has('flow:links')) project.flowLinks = flowLinksOf(workbook);
+      applyPoints(project, workbook, selected);
       const gone = applyVariables(ctx, project, workbook, selected);
       const added = applyPhysicalIOs(project, workbook, selected);
       unmapGone(project, gone);
@@ -667,7 +702,8 @@ namespace GrafcetStudioWorkbookSync {
 
     return {
       meta: { formatVersion: '2.0', projectName: text(project.name), platform, updatedBy: '', updatedAt: '' },
-      structs, variables, physicalIOs
+      structs, variables, physicalIOs,
+      points: (project.servoPoints || []).map(p => ({ ...p, row: 0 }))
     };
   }
 

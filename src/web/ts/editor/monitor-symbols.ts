@@ -17,19 +17,45 @@ namespace GrafcetStudioMonitorSymbols {
   const label = (cls: string, x: number, y: number, value: string, anchor = ''): string =>
     `<text class="${cls}" x="${x}" y="${y}"${anchor ? ` text-anchor="${anchor}"` : ''}>${esc2(value)}</text>`;
 
-  /** `stops`: points of a servo axis, spread evenly. Classes ms-moves, ms-lsl, ms-now... mark what monitor-live-ui.ts changes. */
+  const sensor = (cls: string, x: number, y: number): string => `<circle class="ms-sensor ${cls}" cx="${x}" cy="${y}" r="4"/>`;
+
+  /**
+   * `stops`: points of a servo axis or table, as parts of its way. Parts with ms-moves go with the axis; what the item
+   * carries goes with them (monitor-screen-ui.ts). Classes ms-lsl, ms-now... mark what monitor-live-ui.ts changes.
+   */
   export function symbol(item: Item, flow?: FlowText, stops: number[] = []): string {
     const w = n(item, 'width'), h = n(item, 'height');
     switch (item.type) {
       case 'cylinder': {
         const half = M.cylinderHalf(item);
         return rect('ms-rod ms-moves', -half + 4, -3, 2 * half + 14, 6, 1) + rect('ms-body', -half, -12, 2 * half, 24, 2)
-          + `<circle class="ms-sensor ms-lsl" cx="${-half + 8}" cy="19" r="4"/><circle class="ms-sensor ms-lsh" cx="${half - 8}" cy="19" r="4"/>`;
+          + sensor('ms-lsl', -half + 8, 19) + sensor('ms-lsh', half - 8, 19);
       }
+      case 'rotary': {
+        const sweep = n(item, 'sweep'), a = sweep * Math.PI / 180;
+        const way = Math.abs(sweep) >= 360 ? '<circle class="ms-way" r="26"/>'
+          : `<path class="ms-way" d="M26 0A26 26 0 ${Math.abs(sweep) > 180 ? 1 : 0} ${sweep > 0 ? 1 : 0} ${(26 * Math.cos(a)).toFixed(2)} ${(26 * Math.sin(a)).toFixed(2)}"/>`;
+        // The lamps stand on the side the arm does not sweep.
+        const side = sweep > 0 ? -21 : 21;
+        return way + '<circle class="ms-body" r="14"/>' + rect('ms-rod ms-moves', -4, -3.5, 32, 7, 2) + '<circle class="ms-rod" r="5"/>' + sensor('ms-lsl', -14, side) + sensor('ms-lsh', 0, side);
+      }
+      case 'gripper':
+        return rect('ms-body', 0, -15, 15, 30, 2) + rect('ms-rod ms-jaw', 15, -18, 25, 5, 1) + rect('ms-rod ms-jaw', 15, 13, 25, 5, 1);
       case 'servo':
         return rect('ms-body', -w / 2 - 18, -12, 18, 24, 2) + rect('ms-rail', -w / 2, -2, w, 4, 1) + rect('ms-rail', w / 2 - 2, -11, 4, 22, 1)
-          + stops.map((_, i) => rect('ms-stop', -w / 2 + 15 + i / Math.max(1, stops.length - 1) * M.travelOf(item), -7, 2, 14)).join('')
+          + stops.map(at => rect('ms-stop', -w / 2 + 15 + at * M.travelOf(item), -7, 2, 14)).join('')
           + rect('ms-slide ms-moves', -w / 2 + 3, -14, 26, 28, 2);
+      case 'table': {
+        const r = w / 2, back = M.textOf(item, 'way') === 'ccw' ? 360 : -360;
+        // The disc has a line per station; the dot is the first one, and the mark outside shows where that stands at the start.
+        const lines = stops.map((at, i) => `<g transform="rotate(${(at * back).toFixed(2)})"><path class="ms-spoke" d="M${r * 0.35} 0H${r}"/>${i ? '' : `<circle class="ms-first" cx="${r - 9}" r="4"/>`}</g>`).join('');
+        return `<circle class="ms-disc" r="${r}"/><g class="ms-moves">${lines}</g><circle class="ms-body" r="${Math.min(14, r * 0.3)}"/><path class="ms-stop" d="M${r + 3} 0l8-5v10z"/>`;
+      }
+      case 'robot': {
+        const arm = 'M0 12L-12 -14L16 -28';
+        return rect('ms-body', -18, 10, 36, 12, 2) + `<path class="ms-arm" d="${arm}"/><path class="ms-arm-in" d="${arm}"/>`
+          + '<circle class="ms-body" cy="10" r="6"/><circle class="ms-body" cx="-12" cy="-14" r="5"/>' + rect('ms-rod', 15, -34, 5, 12, 1) + rect('ms-rod', 20, -34, 10, 3) + rect('ms-rod', 20, -25, 10, 3);
+      }
       case 'lamp':
         return '<circle class="ms-lamp" cy="-6" r="11"/>' + label('ms-name', 0, 20, M.textOf(item, 'label'), 'middle') + label('ms-state', 0, 34, '', 'middle');
       case 'number':
@@ -71,9 +97,10 @@ namespace GrafcetStudioMonitorSymbols {
     (M.specOf(type)?.fields || []).forEach(field => { item.props[field.key] = field.def; });
     if (type === 'servo') item.props.width = 90;
     if (type === 'number') item.props.width = 84;
+    if (type === 'table') item.props.width = 60;
     if (type === 'text') item.props.text = 'Abc';
     if (type === 'step') return '<svg viewBox="0 0 90 40" aria-hidden="true"><text class="ms-tag" x="8" y="17">S4 Đẩy phôi</text><path class="ms-iconline" d="M8 28h70"/></svg>';
     const b = M.boxOf(item), low = type === 'lamp' ? 28 : 0;
-    return `<svg viewBox="${b.x - 2} ${b.y - 2} ${b.w + 4} ${b.h + 4 - low}" aria-hidden="true">${low ? '<circle class="ms-lamp" cy="-4" r="11"/>' : symbol(item)}</svg>`;
+    return `<svg viewBox="${b.x - 2} ${b.y - 2} ${b.w + 4} ${b.h + 4 - low}" aria-hidden="true">${low ? '<circle class="ms-lamp" cy="-4" r="11"/>' : symbol(item, undefined, type === 'table' ? [0, 0.25, 0.5, 0.75] : [])}</svg>`;
   }
 }
