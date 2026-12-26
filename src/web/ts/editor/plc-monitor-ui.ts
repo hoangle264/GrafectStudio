@@ -123,7 +123,7 @@ function pmSetShow(value: string): void {
 
 /** Sends the plan's tags to the host; values of tags no longer watched are dropped, they would go stale unnoticed. */
 function pmWatch(plan: PmPlan): boolean {
-  pm.watched = new Set([...plan.tags, ...(pm.flowPlan ? pm.flowPlan.tags : []), ...flowStatusTags()]);
+  pm.watched = new Set([...plan.tags, ...(pm.flowPlan ? pm.flowPlan.tags : []), ...flowStatusTags(), ...(typeof monitorScreenTags === 'function' ? monitorScreenTags() : [])]);
   Object.keys(pm.readings).forEach(tag => { if (!pm.watched.has(tag)) delete pm.readings[tag]; });
   return pmPost({ action: 'watch', tags: Array.from(pm.watched).sort() });
 }
@@ -140,6 +140,7 @@ function pmConnect(): void {
   (project as { plcMonitor?: PmSettings }).plcMonitor = { ...pmSettings(), url, security, user };
   saveProject();
   flowStatusReset();
+  if (typeof monitorLiveReset === 'function') monitorLiveReset();
   const plan = pmBuildPlan();
   pm.readings = {};
   pm.active = true;
@@ -356,6 +357,7 @@ function pmScheduleWatch(): void {
  */
 function plcMonitorApplyListMarks(): void {
   document.querySelectorAll('.pm-run').forEach(el => el.remove());
+  if (typeof mlBadge === 'function') mlBadge();
   if (!pm.active || !pmIsConnected() || !pm.plan) return;
   const plan: PmPlan = pm.openWatch
     ? { diagrams: pm.plan.diagrams.map(d => d.diagramId === pm.openWatch!.diagramId ? pm.openWatch! : d), tags: pm.plan.tags }
@@ -383,6 +385,7 @@ function pmRefresh(): void {
   flowTimelineUpdate();
   plcMonitorApplyMarks();
   plcMonitorApplyListMarks();
+  if (typeof monitorLiveUpdate === 'function') monitorLiveUpdate();
   pmRenderDialog();
 }
 

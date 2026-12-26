@@ -49,7 +49,25 @@ namespace GrafcetStudioProject {
     loadedBaseline?: LoadedBaseline;
     /** Which generated files the Result step exports (codegen/export-select.ts). */
     codegenExport?: CodegenExportSettings;
+    /** Screens drawn in the "Giám sát" tab (docs/DESIGN_MONITOR_SCREEN.md). */
+    monitorScreens?: MonitorScreen[];
     [key: string]: unknown;
+  }
+
+  export interface MonitorScreen { id: string; name: string; items: MonitorItem[]; }
+
+  export interface MonitorItem {
+    id: string;
+    /** Kind of symbol, a key of GrafcetStudioMonitorScreen.SPECS. */
+    type: string;
+    x: number;
+    y: number;
+    /** Degrees, clockwise. */
+    angle: number;
+    /** Name of the device variable, or the tag of a lamp / number. Never an address, so a new address in Excel breaks nothing. */
+    variable?: string;
+    /** Settings of the kind (Spec.fields). */
+    props: Record<string, unknown>;
   }
 
   /** Files left out of Copy all / Download ZIP / "Đánh dấu đã nạp": stored as exclusions so new files start ticked. */

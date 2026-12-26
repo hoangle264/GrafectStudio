@@ -13,6 +13,7 @@ declare const TEMPLATE_TAB_ID: string;
 declare const CODEGEN_TAB_ID: string;
 declare function openStructTab(devId: string): void;
 declare function openIOMappingTab(): void;
+declare function openMonitorTab(): void;
 declare function openVarsTab(): void;
 declare function renameCurrentDiagram(id: string): void;
 declare function closeTab(id: string, e?: Event): void;
@@ -81,6 +82,15 @@ function renderTabs(): void {
       bar.appendChild(tab);
       return;
     }
+    if(t.id === MONITOR_TAB_ID) {
+      const tab = document.createElement('div');
+      tab.className = 'tab' + (activeDiagramId===MONITOR_TAB_ID?' active':'');
+      tab.dataset.id = MONITOR_TAB_ID;
+      tab.innerHTML = `<span class="tab-name">Giám sát</span><button class="tab-close" onclick="closeTab('${MONITOR_TAB_ID}',event)" title="Close">✕</button>`;
+      tab.addEventListener('click', e=>{ if(!(e.target as HTMLElement).classList.contains('tab-close')) openMonitorTab(); });
+      bar.appendChild(tab);
+      return;
+    }
     const diag = project.diagrams.find(d=>d.id===t.id);
     if (!diag) return;
     const tab = document.createElement('div');
@@ -105,6 +115,7 @@ function treeIcon(name: string, cls=''): string {
     plc: '<svg viewBox="0 0 24 24"><path d="M9 3v2m6-2v2M9 19v2m6-2v2M5 9H3m2 6H3m18-6h-2m2 6h-2M7 19h10a2 2 0 002-2V7a2 2 0 00-2-2H7a2 2 0 00-2 2v10a2 2 0 002 2zM9 9h6v6H9V9z"/></svg>',
     variables: '<svg viewBox="0 0 24 24"><path d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414A1 1 0 0119 9.414V19a2 2 0 01-2 2z"/></svg>',
     io: '<svg viewBox="0 0 24 24"><path d="M4 7h16M4 17h16M7 4v6m10-6v6M9 14v6m6-6v6"/></svg>',
+    monitor: '<svg viewBox="0 0 24 24"><path d="M4 5h16v11H4zM9 20h6M12 16v4M7 11h3l1.500-3 2 5 1.500-2h2"/></svg>',
     structure: '<svg viewBox="0 0 24 24"><path d="M4 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2V6zM14 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V6zM4 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2zM14 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2v-2z"/></svg>',
     program: '<svg viewBox="0 0 24 24"><path d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"/><path d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/></svg>'
   };
@@ -190,6 +201,12 @@ function renderTree(): void {
   ioItem.innerHTML = `${treeIcon('io','io')}<span class="tree-leaf-name">IO Mapping</span>`;
   ioItem.addEventListener('click', ()=>openIOMappingTab());
   machineBody.appendChild(ioItem);
+
+  const monitorItem = document.createElement('div');
+  monitorItem.className = 'tree-leaf';
+  monitorItem.innerHTML = `${treeIcon('monitor','io')}<span class="tree-leaf-name">Giám sát</span>`;
+  monitorItem.addEventListener('click', ()=>openMonitorTab());
+  machineBody.appendChild(monitorItem);
 
   const devSection = makeDevicesSection();
   devSection.classList.add('tree-section-nested');

@@ -11,6 +11,8 @@
 // â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
 const VARS_TAB_ID = '__vars__';
 const IO_MAPPING_TAB_ID = '__io_mapping__';
+/** Monitoring screens drawn by the user (monitor-screen-ui.ts). */
+const MONITOR_TAB_ID = '__monitor__';
 const STRUCT_TAB_PREFIX = '__struct__:';
 /** Template Editor (Tools > Template Editor): one tab, its file picker switches the file. Not restored on reload. */
 const TEMPLATE_TAB_ID = '__template__';
@@ -24,6 +26,7 @@ function showMainView(view) {
     iomap: document.getElementById('iomap-main-panel'),
     template: document.getElementById('template-main-panel'),
     codegen: document.getElementById('codegen-main-panel'),
+    monitor: document.getElementById('monitor-main-panel'),
     canvas: document.getElementById('canvas-wrap'),
     vartable: document.getElementById('vartable-panel')
   };
@@ -32,16 +35,18 @@ function showMainView(view) {
   if(panels.iomap) panels.iomap.style.display = view === 'iomap' ? 'flex' : 'none';
   if(panels.template) panels.template.style.display = view === 'template' ? 'flex' : 'none';
   if(panels.codegen) panels.codegen.style.display = view === 'codegen' ? 'flex' : 'none';
+  if(panels.monitor) panels.monitor.style.display = view === 'monitor' ? 'flex' : 'none';
   if(panels.canvas) panels.canvas.style.display = view === 'canvas' ? '' : 'none';
   if(panels.vartable) panels.vartable.style.display = view === 'canvas' ? '' : 'none';
   const timeline = document.getElementById('flow-timeline');
   if(timeline) timeline.style.display = view === 'canvas' ? '' : 'none';
   // Properties show the Template Editor's selection while its tab is open
   document.getElementById('props-area')?.classList.toggle('is-template', view === 'template');
+  document.getElementById('props-area')?.classList.toggle('is-monitor', view === 'monitor');
 }
 
 function isVirtualTab(id) {
-  return id === VARS_TAB_ID || id === IO_MAPPING_TAB_ID || id === TEMPLATE_TAB_ID || id === CODEGEN_TAB_ID || String(id).startsWith(STRUCT_TAB_PREFIX);
+  return id === VARS_TAB_ID || id === IO_MAPPING_TAB_ID || id === MONITOR_TAB_ID || id === TEMPLATE_TAB_ID || id === CODEGEN_TAB_ID || String(id).startsWith(STRUCT_TAB_PREFIX);
 }
 
 /** Shows the Generate Code tab; codegen/modal fills #codegen-main-panel. */
@@ -93,6 +98,18 @@ function openIOMappingTab() {
   renderTabs();
   renderTree();
   if (typeof renderIOMappingTable === 'function') renderIOMappingTable();
+}
+
+function openMonitorTab() {
+  flushActiveDiagramIfNeeded();
+  if(!openTabs.find(t=>t.id===MONITOR_TAB_ID)) openTabs.push({id:MONITOR_TAB_ID});
+  activeDiagramId = MONITOR_TAB_ID;
+  localStorage.setItem('gf2-active', MONITOR_TAB_ID);
+  showMainView('monitor');
+  selIds.clear();
+  renderTabs();
+  renderTree();
+  if (typeof renderMonitorTab === 'function') renderMonitorTab();
 }
 
 function openStructTab(devId) {
@@ -186,6 +203,7 @@ function addDiagram(isFirst=false, unitId=null, mode='Auto') {
 function openTab(id) {
   if(id === VARS_TAB_ID) { openVarsTab(); return; }
   if(id === IO_MAPPING_TAB_ID) { openIOMappingTab(); return; }
+  if(id === MONITOR_TAB_ID) { openMonitorTab(); return; }
   if(String(id).startsWith(STRUCT_TAB_PREFIX)) { openStructTab(String(id).slice(STRUCT_TAB_PREFIX.length)); return; }
   if(id === CODEGEN_TAB_ID) {
     openCodegenTab();

@@ -3,7 +3,7 @@
 // ═══════════════════════════════════════════════════════════
 //  KEYBOARD SHORTCUT SHEET ("?" or Help > Keyboard Shortcuts)
 //  The keys themselves live in events.js (canvas), panels.ts (Ctrl+B) and
-//  template-blocks-ui.ts (ladder): keep this list in step with them.
+//  template-blocks-ui.ts (ladder), monitor-designer-ui.ts (Giám sát): keep this list in step with them.
 // ═══════════════════════════════════════════════════════════
 
 type ShortcutRow = [keys: string, what: string];
@@ -48,6 +48,14 @@ const SHORTCUT_GROUPS: Array<{ title: string; rows: ShortcutRow[] }> = [
     ['Ctrl+Z / Ctrl+Y', 'Ladder: undo / redo'],
     ['Ctrl+Space', 'Text: show suggestions'],
     ['Ctrl+S', 'Save the template'],
+  ] },
+  { title: 'Giám sát (Thiết kế)', rows: [
+    ['R', 'Turn the picked item 90°'],
+    ['Arrows', 'Move it 5 px (with Shift: 1 px)'],
+    ['Ctrl+D', 'Duplicate it'],
+    ['Delete', 'Delete it'],
+    ['Ctrl+Z / Ctrl+Y', 'Undo / redo'],
+    ['Wheel', 'Zoom at the pointer; drag an empty spot to pan'],
   ] },
   { title: 'Help', rows: [
     ['?', 'This list'],
