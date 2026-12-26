@@ -7,6 +7,7 @@
     <title>GRAFCET Studio - IEC 60848</title>
     <link rel="stylesheet" href="css/grafcet-studio.css">
     <link rel="stylesheet" href="css/template-blocks.css">
+    <link rel="stylesheet" href="css/monitor-screen.css">
 </head>
 
 <body> <!-- Header -->
@@ -218,6 +219,8 @@
             <section id="template-main-panel" class="virtual-panel is-hidden" aria-label="Template Editor"></section>
             <!-- Generate Code tab: filled by js/codegen/modal.js -->
             <section id="codegen-main-panel" class="virtual-panel is-hidden" aria-label="Generate Code"></section>
+            <!-- Monitoring screens: filled by js/editor/monitor-screen-ui.js -->
+            <section id="monitor-main-panel" class="virtual-panel is-hidden" aria-label="Giám sát"></section>
             <!-- Flow timeline (flow-timeline-ui.ts): under the canvas while the PLC monitor is connected, and after it until closed -->
             <section class="flow-timeline is-hidden" id="flow-timeline" aria-label="Biểu đồ thời gian">
                 <div class="tl-pop is-hidden" id="tl-pop">
@@ -378,6 +381,7 @@
                     </div>
                     <!-- Template Editor: the picked block / contact (codegen/template-blocks-ui) -->
                     <div id="template-props" class="pg"></div>
+                    <div id="monitor-props" class="pg"></div>
                 </div>
 
                 <!-- Diagram Properties Panel -->
@@ -662,6 +666,10 @@
     <script src="js/editor/plc-monitor-ui.js"></script>
     <script src="js/editor/flow-status-ui.js"></script>
     <script src="js/editor/flow-timeline-ui.js"></script>
+    <script src="js/editor/monitor-screen.js"></script>
+    <script src="js/editor/monitor-symbols.js"></script>
+    <script src="js/editor/monitor-screen-ui.js"></script>
+    <script src="js/editor/monitor-designer-ui.js"></script>
     <div class="tl-tip is-hidden" id="tl-tip"></div>
 </body>
 

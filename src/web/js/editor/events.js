@@ -606,6 +606,11 @@ const onKey = (e) => {
     saveDiagram();
     return;
   }
+  // The monitoring screens have their own keys: Delete or Ctrl+Z there must not reach the diagram behind.
+  if (activeDiagramId === MONITOR_TAB_ID) {
+    if (typeof monitorKey === 'function') monitorKey(e);
+    return;
+  }
   if (isEditableTarget(e)) return;
 
   if (keyToolMap[key] && !mod && !e.altKey) setTool(keyToolMap[key]);

@@ -85,6 +85,7 @@ interface ImportRawProjectPayload {
   plcName?: string;
   loadedBaseline?: GrafcetStudioProject.LoadedBaseline;
   codegenExport?: GrafcetStudioProject.CodegenExportSettings;
+  monitorScreens?: unknown;
   diagrams?: ImportRawDiagramEntry[];
 }
 
@@ -166,7 +167,9 @@ async function importProjectFile(raw: ImportProjectFile): Promise<void> {
 
   if (replace) replaceProjectWithImport(raw);
   else mergeImportIntoProject(raw);
-  raw.diagrams.forEach(d => addImportedDiagram(d, replace, raw.project.machineName));
+  const newIds: Record<string, string> = {};
+  raw.diagrams.forEach(d => { const id = addImportedDiagram(d, replace, raw.project.machineName); if (d.id) newIds[d.id] = id; });
+  if (!replace) project.monitorScreens = GrafcetStudioMonitorScreen.mergeScreens(project.monitorScreens || [], raw.monitorScreens, newIds);
 
   saveProject(); renderTree(); renderTabs();
   const firstDiag = project.diagrams[0];
@@ -197,6 +200,7 @@ function replaceProjectWithImport(raw: ImportProjectFile): void {
     plcName: raw.plcName || raw.plcConfig?.name || '',
     loadedBaseline: raw.loadedBaseline ? JSON.parse(JSON.stringify(raw.loadedBaseline)) : undefined,
     codegenExport: raw.codegenExport ? JSON.parse(JSON.stringify(raw.codegenExport)) : undefined,
+    monitorScreens: GrafcetStudioMonitorScreen.normalizeScreens(raw.monitorScreens),
     diagrams: []
   };
   if (raw.devCategories) (project as unknown as { devCategories?: unknown[] }).devCategories = raw.devCategories.map(c => ({ ...c }));
@@ -241,8 +245,8 @@ function mergeImportIntoProject(raw: ImportProjectFile): void {
   }
 }
 
-// Replace keeps the diagram's id; merge gives it a new one so it cannot clash with the current project.
-function addImportedDiagram(d: ImportRawDiagramEntry, keepId: boolean, machineName: string | undefined): void {
+// Replace keeps the diagram's id; merge gives it a new one so it cannot clash with the current project. Returns the id.
+function addImportedDiagram(d: ImportRawDiagramEntry, keepId: boolean, machineName: string | undefined): string {
   const newId = keepId ? d.id! : ('diag-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6));
 
   const data = d.data || {};
@@ -277,6 +281,7 @@ function addImportedDiagram(d: ImportRawDiagramEntry, keepId: boolean, machineNa
     Math.max(1, data.nextStepNum || 1),
     data.viewX ?? 60, data.viewY ?? 40, data.viewScale ?? 1
   );
+  return newId;
 }
 
 function exportProject(): void {
@@ -323,6 +328,7 @@ function exportProject(): void {
     loadedBaseline: project.loadedBaseline ? JSON.parse(JSON.stringify(project.loadedBaseline)) : undefined,
     // Files unticked in the Generate dialog's Result step.
     codegenExport: project.codegenExport ? JSON.parse(JSON.stringify(project.codegenExport)) : undefined,
+    monitorScreens: JSON.parse(JSON.stringify(project.monitorScreens || [])),
     diagrams,
     version: '3.0',
     exported: new Date().toISOString()

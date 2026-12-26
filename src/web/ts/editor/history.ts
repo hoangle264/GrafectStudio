@@ -9,6 +9,9 @@
 declare function render(): void;
 declare function updateProps(): void;
 declare let selIds: Set<string>;
+declare function monitorTabOpen(): boolean;
+declare function monitorHistoryStep(direction: 'undo' | 'redo'): boolean;
+declare function monitorHistoryCan(direction: 'undo' | 'redo'): boolean;
 
 const HISTORY_LIMIT = 100;
 /** Commits closer together than this merge into one undo step (typing, multi-delete). */
@@ -63,7 +66,11 @@ function historyApply(snapshot: string): void {
   saveDiagramData(activeDiagramId!);
 }
 
+/** The monitoring screens keep their own history (monitor-designer-ui.ts). */
+function historyIsMonitor(): boolean { return typeof monitorTabOpen === 'function' && monitorTabOpen(); }
+
 function historyStep(direction: 'undo' | 'redo'): boolean {
+  if (historyIsMonitor()) return monitorHistoryStep(direction);
   if (!historyIsCanvasDiagram(activeDiagramId)) return false;
   // Capture any change that bypassed afterChange() so it is not lost.
   historyCommit();
@@ -104,8 +111,8 @@ function historyUpdateUi(): void {
   const redoBtn = document.getElementById('menu-redo') as HTMLButtonElement | null;
   const ftUndo = document.getElementById('ft-undo') as HTMLButtonElement | null;
   const ftRedo = document.getElementById('ft-redo') as HTMLButtonElement | null;
-  const canUndo = !!entry && entry.undo.length > 0;
-  const canRedo = !!entry && entry.redo.length > 0;
+  const canUndo = historyIsMonitor() ? monitorHistoryCan('undo') : !!entry && entry.undo.length > 0;
+  const canRedo = historyIsMonitor() ? monitorHistoryCan('redo') : !!entry && entry.redo.length > 0;
   if (undoBtn) undoBtn.disabled = !canUndo;
   if (redoBtn) redoBtn.disabled = !canRedo;
   if (ftUndo) ftUndo.disabled = !canUndo;
