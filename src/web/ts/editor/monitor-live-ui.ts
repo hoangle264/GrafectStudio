@@ -2,8 +2,8 @@
 
 // The "Giám sát" tab while the PLC monitor runs (docs/DESIGN_MONITOR_SCREEN.md, section 4): takes the readings of
 // plc-monitor-ui.ts (`pm`), draws them on the screen shown, lists alarms, and fills the detail panel on the right.
-// monitor-live.ts has the logic. Rules against lag (section 6): the DOM is written only where a value changed, nothing is
-// drawn while the tab is hidden or an item is out of view.
+// monitor-live.ts has the logic. Rules against lag (section 6): the DOM is written only where a value changed, and
+// nothing is drawn while the tab is hidden.
 
 type MlBound = GrafcetStudioMonitorLive.Bound;
 type MlTrack = GrafcetStudioMonitorLive.Track;
@@ -202,7 +202,7 @@ function mlDraw(now: number): void {
   mlDrawFrame();
   if (!monitorTabOpen() || mon.design) return;
   if (mlShows()) {
-    monScreen().items.forEach(item => { if (!mon.hidden.has(item.id)) mlDrawItem(item, now); });
+    monScreen().items.forEach(item => mlDrawItem(item, now));
     mlDrawBadges();
   }
   mlFillPane();

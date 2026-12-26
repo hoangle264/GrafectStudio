@@ -25,7 +25,7 @@
 .ms-lib button:disabled{opacity:.4;cursor:default;}
 .ms-lib svg,.ms-ghost svg{width:62px;height:30px;pointer-events:none;}
 .ms-ghost{position:fixed;z-index:1000;transform:translate(-50%,-50%);pointer-events:none;opacity:.85;}
-.ms-canvas{flex:1;min-width:0;position:relative;overflow:hidden;}
+.ms-canvas{flex:1;min-width:0;position:relative;overflow:hidden;background:#23272d;}
 #ms-svg{display:block;width:100%;height:100%;touch-action:none;user-select:none;}
 .ms-zoom{position:absolute;right:10px;bottom:10px;}
 .ms-hint{position:absolute;left:0;right:0;top:45%;text-align:center;color:var(--ms-dim);font-size:var(--fs-md);pointer-events:none;}
@@ -53,7 +53,9 @@
 .ms-value .ms-unit{font-size:12px;font-weight:400;fill:#8d95a1;}
 #ms-svg text{paint-order:stroke;stroke:#2b2f36;stroke-width:3px;stroke-linejoin:round;}
 #ms-dots circle{fill:#4b525d;}
-.ms-dots{pointer-events:none;}
+.ms-frame{fill:#2b2f36;stroke:#59616d;}
+.ms-design .ms-frame{stroke:#93c5fd;}
+.ms-dots{fill:url(#ms-dots);pointer-events:none;}
 .ms-hit{fill:transparent;stroke:none;}
 .ms-item{pointer-events:none;outline:none;}
 .ms-act{pointer-events:auto;cursor:pointer;}

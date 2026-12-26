@@ -13,7 +13,7 @@ interface MonDrag {
   moved: boolean;
   frame: number;
   /** Item under the pointer when it went down, while viewing: picked when it comes up without a move. */
-  over?: string;
+  over: string;
 }
 interface MonNew { type: string; x: number; y: number; ghost: HTMLElement | null; }
 
@@ -66,12 +66,12 @@ function monSelect(id: string): void {
   if (!mon.design) monitorLivePicked();
 }
 
-/** `view` given = added by a click: the item looks for a free spot in it. A drop stays where the user put it. */
-function monAdd(type: string, x: number, y: number, view?: MonBox): void {
+/** `settle`: added by a click, so the item looks for a free spot. A drop stays where the user put it. */
+function monAdd(type: string, x: number, y: number, settle = false): void {
   monCommit(() => {
     const item = MON.addItem(monScreen(), type, MON.snap(x, mon.grid), MON.snap(y, mon.grid));
     if (!item) return;
-    if (view) MON.settle(monScreen(), item, view);
+    if (settle) MON.settle(monScreen(), item);
     mon.selected = item.id;
   });
   revealPropsForSelection(true);
@@ -180,8 +180,7 @@ function monInitDesigner(panel: HTMLElement): void {
     const button = (e.target as HTMLElement).closest<HTMLElement>('[data-new]');
     if (dragged) { dragged = false; return; }
     if (!button) return;
-    const v = monView();
-    monAdd(button.dataset.new || '', v.x + v.w / 2, v.y + v.h / 2, v);
+    monAdd(button.dataset.new || '', mon.view.x + mon.view.w / 2, mon.view.y + mon.view.h / 2, true);
   });
   svg.addEventListener('pointerdown', monPointerDown);
   svg.addEventListener('pointermove', monPointerMove);
@@ -196,28 +195,27 @@ function monInitDesigner(panel: HTMLElement): void {
 
 function monPointerDown(e: PointerEvent): void {
   if (e.button > 1 || monDrag) return;
-  const target = e.target as Element, node = target.closest<SVGGElement>('[data-id], [data-label]'), p = monPoint(e);
-  const start = (kind: MonDrag['kind'], fromX: number, fromY: number, item?: MonItem, over?: string): void => {
-    monDrag = { kind, item, over, before: JSON.stringify(monScreens()), startX: p.x, startY: p.y, fromX, fromY, moved: false, frame: 0 };
+  const target = e.target as Element, node = target.closest<SVGGElement>('[data-id], [data-label]'), p = monPoint(e), id = (node && (node.dataset.id || node.dataset.label)) || '';
+  const start = (kind: MonDrag['kind'], fromX: number, fromY: number, item?: MonItem): void => {
+    monDrag = { kind, item, before: JSON.stringify(monScreens()), startX: p.x, startY: p.y, fromX, fromY, moved: false, frame: 0, over: id };
     (e.currentTarget as Element).setPointerCapture(e.pointerId);
     e.preventDefault();
   };
   // A field of the Properties panel being typed in is taken over first (its change event).
   if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
-  if (mon.design && e.button === 0) {
-    const picked = monSelected();
-    if (picked && target.closest('[data-handle]')) { start('size', 0, 0, picked); return; }
-    if (node) {
-      monSelect(node.dataset.id || node.dataset.label || '');
-      const item = monSelected();
-      if (!item) return;
-      if (node.dataset.label) start('label', MON.numberOf(item, 'labelX'), MON.numberOf(item, 'labelY'), item);
-      else start('move', item.x, item.y, item);
-      return;
-    }
-    monSelect('');
+  if (!mon.design || e.button !== 0) { start('pan', mon.view.x, mon.view.y); return; }
+  const picked = monSelected();
+  if (picked && target.closest('[data-handle]')) { start('size', 0, 0, picked); return; }
+  if (node) {
+    monSelect(id);
+    const item = monSelected();
+    if (!item) return;
+    if (node.dataset.label) start('label', MON.numberOf(item, 'labelX'), MON.numberOf(item, 'labelY'), item);
+    else start('move', item.x, item.y, item);
+    return;
   }
-  start('pan', 0, 0, undefined, !mon.design && e.button === 0 ? (node && (node.dataset.id || node.dataset.label)) || '' : undefined);
+  monSelect('');
+  start('pan', mon.view.x, mon.view.y);
 }
 
 function monPointerMove(e: PointerEvent): void {
@@ -226,13 +224,8 @@ function monPointerMove(e: PointerEvent): void {
   const p = monPoint(e), dx = p.x - drag.startX, dy = p.y - drag.startY, item = drag.item;
   if (!drag.moved && Math.hypot(dx, dy) * monScale() < MON_DRAG_START) return;
   drag.moved = true;
-  if (drag.kind === 'pan') {
-    // startX / startY stay under the pointer: the view moves, not the point.
-    const v = monView();
-    v.x -= dx; v.y -= dy;
-    monApplyView();
-    return;
-  }
+  // startX / startY stay under the pointer: the view moves, not the point.
+  if (drag.kind === 'pan') { monSetView(mon.view.x - dx, mon.view.y - dy, mon.view.w); return; }
   if (!item) return;
   if (drag.kind === 'move') {
     MON.setField(item, 'x', MON.snap(drag.fromX + dx, mon.grid));
@@ -265,13 +258,13 @@ function monRedraw(item: MonItem, resized: boolean): void {
 }
 
 function monPointerUp(e: PointerEvent): void {
+  const picks = e.type === 'pointerup' && e.button === 0;
   const drag = monDrag;
   if (!drag) return;
   if (drag.frame) cancelAnimationFrame(drag.frame);
   monDrag = null;
-  if (e.type === 'pointercancel') drag.over = undefined;
-  if (!drag.moved && drag.over !== undefined) monSelect(drag.over);
-  if (drag.kind !== 'pan' && drag.moved) monCommit(() => { /* already moved while dragging */ }, drag.before);
+  if (drag.kind === 'pan') { if (!mon.design && !drag.moved && picks) monSelect(drag.over); return; }
+  if (drag.moved) monCommit(() => { /* already moved while dragging */ }, drag.before);
 }
 
 // ---- Settings (Properties panel) ---------------------------------------------------------------------------
@@ -378,8 +371,7 @@ function monPropClicked(e: Event): void {
   if (action === 'missing') {
     let added = 0;
     monCommit(() => { added = MON.addMissing(monScreen(), mon.catalog); });
-    monZoom(0);
     const left = MON.missingDevices(monScreen(), mon.catalog).length;
-    toast('Đã thêm ' + added + ' thiết bị' + (left ? ', còn ' + left + ' không đủ chỗ (tối đa ' + MON.MAX_ITEMS + ' vật)' : ''));
+    toast('Đã thêm ' + added + ' thiết bị' + (left ? ', còn ' + left + ' chưa có chỗ. Hãy thêm màn hình mới' : ''));
   }
 }

@@ -10,9 +10,10 @@ namespace GrafcetStudioMonitorScreen {
 
   /** Items of one screen, pipes included: more makes the view lag (section 6 of the design). */
   export const MAX_ITEMS = 300;
+  /** The drawing area of every screen, in drawing units: always shown whole, nothing lies outside it. */
+  export const FRAME: Box = { x: 0, y: 0, w: 1280, h: 720 };
   export const GRID = 5;
   const HISTORY_LIMIT = 100;
-  const COORD_LIMIT = 20000;
   export const LABEL_W = 142;
   export const LABEL_H = 64;
 
@@ -47,7 +48,7 @@ namespace GrafcetStudioMonitorScreen {
 
   export const SPECS: Record<string, Spec> = {
     cylinder: { name: 'Xi lanh', source: 'device', fields: [num('stroke', 'Hành trình', 40, 10, 300), ...labelFields(-71, 26)] },
-    servo: { name: 'Trục servo', source: 'device', fields: [num('width', 'Dài', 150, 70, 2000), ...labelFields(-71, 26)] },
+    servo: { name: 'Trục servo', source: 'device', fields: [num('width', 'Dài', 150, 70, 1200), ...labelFields(-71, 26)] },
     lamp: { name: 'Đèn', source: 'bool', fields: [text('label', 'Tên hiển thị', 'Đèn'),
       { key: 'onWhen', label: 'Sáng khi', kind: 'choice', def: '1', choices: [['1', 'Bit = 1'], ['0', 'Bit = 0']] },
       { key: 'meaning', label: 'Ý nghĩa', kind: 'choice', def: 'on', choices: [['on', 'Bình thường (trắng)'], ['warn', 'Cảnh báo (vàng)'], ['err', 'Lỗi (đỏ)']] }] },
@@ -56,7 +57,7 @@ namespace GrafcetStudioMonitorScreen {
       num('width', 'Dài', 120, 40, 600)] },
     step: { name: 'Step của flow', fields: [{ key: 'flowId', label: 'Flow', kind: 'flow', def: '' }] },
     text: { name: 'Chữ', source: 'bool', sourceLabel: 'Chỉ hiện khi', fields: [text('text', 'Nội dung', 'Ghi chú'), num('size', 'Cỡ chữ', 15, 8, 200)] },
-    rect: { name: 'Khối', source: 'bool', sourceLabel: 'Chỉ hiện khi', fields: [num('width', 'Dài', 100, 5, 4000), num('height', 'Cao', 40, 5, 4000),
+    rect: { name: 'Khối', source: 'bool', sourceLabel: 'Chỉ hiện khi', fields: [num('width', 'Dài', 100, 5, FRAME.w), num('height', 'Cao', 40, 5, FRAME.h),
       { key: 'shade', label: 'Độ sáng', kind: 'choice', def: '1', choices: [['0', 'Khung nền'], ['1', 'Thân máy'], ['2', 'Phôi (sáng)']] }] }
   };
   /** Order in the library. */
@@ -94,7 +95,7 @@ namespace GrafcetStudioMonitorScreen {
 
   const coord = (raw: unknown): number => {
     const value = Number(raw);
-    return Number.isFinite(value) ? Math.max(-COORD_LIMIT, Math.min(COORD_LIMIT, value)) : 0;
+    return Number.isFinite(value) ? value : 0;
   };
   const turn = (raw: unknown): number => { const value = Number(raw); return Number.isFinite(value) ? ((value % 360) + 360) % 360 : 0; };
   const isRecord = (raw: unknown): raw is Record<string, unknown> => !!raw && typeof raw === 'object' && !Array.isArray(raw);
@@ -108,8 +109,8 @@ namespace GrafcetStudioMonitorScreen {
         ...screen,
         id: uniqueId(screen.id, 'ms', screenIds),
         name: String(screen.name ?? '').trim() || 'Màn hình ' + (index + 1),
-        items: (Array.isArray(screen.items) ? screen.items : []).filter(isRecord).filter(item => typeof item.type === 'string' && item.type !== '')
-          .map(item => normalizeItem(item, uniqueId(item.id, 'mi', itemIds)))
+        items: moveInside((Array.isArray(screen.items) ? screen.items : []).filter(isRecord).filter(item => typeof item.type === 'string' && item.type !== '')
+          .map(item => normalizeItem(item, uniqueId(item.id, 'mi', itemIds))))
       };
     });
   }
@@ -179,6 +180,7 @@ namespace GrafcetStudioMonitorScreen {
     const item: Item = { id: newId('mi'), type, x, y, angle: 0, props: {} };
     spec.fields.forEach(field => { item.props[field.key] = field.def; });
     if (variable) item.variable = variable;
+    keepInside(item);
     screen.items.push(item);
     return item;
   }
@@ -187,6 +189,7 @@ namespace GrafcetStudioMonitorScreen {
     const source = screen.items.find(i => i.id === id);
     if (!source || !room(screen)) return null;
     const copy: Item = { ...JSON.parse(JSON.stringify(source)), id: newId('mi'), x: source.x + 20, y: source.y + 20 };
+    keepInside(copy);
     screen.items.push(copy);
     return copy;
   }
@@ -201,7 +204,7 @@ namespace GrafcetStudioMonitorScreen {
     if (front) screen.items.push(item); else screen.items.unshift(item);
   }
 
-  export function rotateItem(item: Item, degrees: number): void { item.angle = turn(item.angle + degrees); }
+  export function rotateItem(item: Item, degrees: number): void { item.angle = turn(item.angle + degrees); keepInside(item); }
 
   /** False when the text is not a value of the field (nothing changes). */
   export function setField(item: Item, key: string, raw: unknown): boolean {
@@ -214,12 +217,14 @@ namespace GrafcetStudioMonitorScreen {
       const value = fieldValue({ key, label: '', kind: 'number', def: 0 }, raw);
       if (typeof value !== 'number') return false;
       item[key] = key === 'angle' ? turn(value) : coord(value);
+      keepInside(item);
       return true;
     }
     const field = (specOf(item.type)?.fields || []).find(f => f.key === key);
     const value = field ? fieldValue(field, raw) : undefined;
     if (value === undefined) return false;
     item.props[key] = value;
+    if (key === 'labelX' || key === 'labelY') keepLabelInside(item); else keepInside(item);
     return true;
   }
 
@@ -269,25 +274,56 @@ namespace GrafcetStudioMonitorScreen {
     return { x, y, w: Math.max(...xs) - x, h: Math.max(...ys) - y };
   }
 
-  /** Around all items and labels as drawn; null for an empty screen. */
-  export function boundsOf(screen: Screen): Box | null {
-    if (!screen.items.length) return null;
-    const all = screen.items.map(extentOf), x = Math.min(...all.map(b => b.x)), y = Math.min(...all.map(b => b.y));
-    return { x, y, w: Math.max(...all.map(b => b.x + b.w)) - x, h: Math.max(...all.map(b => b.y + b.h)) - y };
+  const clamp = (value: number, min: number, max: number): number => Math.max(min, Math.min(max, value));
+
+  /** Moves an item back into the frame, with its label and the way of its rod. */
+  function keepInside(item: Item): void {
+    let box = extentOf(item);
+    // Only a label set far away can make it larger than the frame: then the symbol counts, and the label follows.
+    if (box.w > FRAME.w || box.h > FRAME.h) box = extentOf({ ...item, props: { ...item.props, showLabel: false } });
+    shift(item, box);
+    keepLabelInside(item);
   }
 
-  /** Moves an item just added by a click to the free spot nearest to where it is, inside the view.
-      Blocks do not count: they are backgrounds, things stand on them. No free spot = it stays. */
-  export function settle(screen: Screen, item: Item, view: Box): void {
+  /** Moves an item as far as `box` must move to lie in the frame; what is larger than the frame starts at its left / top. */
+  function shift(item: Item, box: Box): void {
+    const dx = clamp(box.x, 0, Math.max(0, FRAME.w - box.w)) - box.x, dy = clamp(box.y, 0, Math.max(0, FRAME.h - box.h)) - box.y;
+    // Less than that is rounding of a turned item.
+    if (Math.abs(dx) > 0.01) item.x = Math.round((item.x + dx) * 100) / 100;
+    if (Math.abs(dy) > 0.01) item.y = Math.round((item.y + dy) * 100) / 100;
+  }
+
+  /** A drawing made before there was a frame: moved as a whole so it keeps its layout; what is still outside goes to the edge. */
+  function moveInside(items: Item[]): Item[] {
+    if (!items.length) return items;
+    const all = items.map(extentOf), x = Math.min(...all.map(b => b.x)), y = Math.min(...all.map(b => b.y));
+    const box = { x, y, w: Math.max(...all.map(b => b.x + b.w)) - x, h: Math.max(...all.map(b => b.y + b.h)) - y };
+    items.forEach(item => { shift(item, box); keepInside(item); });
+    return items;
+  }
+
+  function keepLabelInside(item: Item): void {
+    if (!hasLabel(item)) return;
+    item.props.labelX = clamp(item.x + numberOf(item, 'labelX'), 0, FRAME.w - LABEL_W) - item.x;
+    item.props.labelY = clamp(item.y + numberOf(item, 'labelY'), 0, FRAME.h - LABEL_H) - item.y;
+  }
+
+  /** Places taken by items. Blocks do not count: they are backgrounds, things stand on them. */
+  function takenBy(items: Item[]): Box[] { return items.filter(i => i.type !== 'rect').map(extentOf); }
+  function isFree(box: Box, taken: Box[]): boolean {
+    return box.x >= 0 && box.y >= 0 && box.x + box.w <= FRAME.w && box.y + box.h <= FRAME.h
+      && !taken.some(b => box.x < b.x + b.w && b.x < box.x + box.w && box.y < b.y + b.h && b.y < box.y + box.h);
+  }
+
+  /** Moves an item just added by a click to the free spot nearest to where it is. No free spot = it stays. */
+  export function settle(screen: Screen, item: Item): void {
     if (item.type === 'rect') return;
-    const own = extentOf(item), taken = screen.items.filter(i => i !== item && i.type !== 'rect').map(extentOf);
-    const pace = GRID * 4;
+    const own = extentOf(item), taken = takenBy(screen.items.filter(i => i !== item)), pace = GRID * 4;
     let best: { dx: number; dy: number } | null = null, bestD = Infinity;
-    for (let dy = Math.ceil((view.y - own.y) / pace) * pace; own.y + dy + own.h <= view.y + view.h; dy += pace) {
-      for (let dx = Math.ceil((view.x - own.x) / pace) * pace; own.x + dx + own.w <= view.x + view.w; dx += pace) {
-        const d = dx * dx + dy * dy, x = own.x + dx, y = own.y + dy;
-        if (d >= bestD || taken.some(b => x < b.x + b.w && b.x < x + own.w && y < b.y + b.h && b.y < y + own.h)) continue;
-        best = { dx, dy }; bestD = d;
+    for (let dy = -Math.floor(own.y / pace) * pace; own.y + dy + own.h <= FRAME.h; dy += pace) {
+      for (let dx = -Math.floor(own.x / pace) * pace; own.x + dx + own.w <= FRAME.w; dx += pace) {
+        const d = dx * dx + dy * dy;
+        if (d < bestD && isFree({ ...own, x: own.x + dx, y: own.y + dy }, taken)) { best = { dx, dy }; bestD = d; }
       }
     }
     if (best) { item.x += best.dx; item.y += best.dy; }
@@ -379,13 +415,17 @@ namespace GrafcetStudioMonitorScreen {
     return known.devices.filter(d => d.symbol && !screen.items.some(i => specOf(i.type)?.source === 'device' && sameName(i.variable, d.label)));
   }
 
-  /** Puts the missing devices in rows below what is already drawn; stops at the limit. Returns how many were added. */
+  /** Puts the missing devices in the free places of the frame, row by row; stops when it is full. Returns how many were added. */
   export function addMissing(screen: Screen, known: Catalog): number {
-    const columns = 6, stepX = 190, stepY = 130, bounds = boundsOf(screen);
-    const x0 = snap(bounds ? bounds.x + stepX / 2 : stepX / 2, true), y0 = snap(bounds ? bounds.y + bounds.h + 50 : 60, true);
-    const list = missingDevices(screen, known).slice(0, room(screen));
-    list.forEach((device, i) => addItem(screen, device.symbol, x0 + (i % columns) * stepX, y0 + Math.floor(i / columns) * stepY, device.label));
-    return list.length;
+    const columns = 6, stepX = 200, stepY = 120, places = columns * 6, list = missingDevices(screen, known), taken = takenBy(screen.items);
+    let added = 0;
+    for (let at = 0; at < places && added < list.length; at++) {
+      const item = addItem(screen, list[added].symbol, 130 + (at % columns) * stepX, 30 + Math.floor(at / columns) * stepY, list[added].label);
+      if (!item) break;
+      const box = extentOf(item);
+      if (isFree(box, taken)) { taken.push(box); added++; } else screen.items.pop();
+    }
+    return added;
   }
 
   // ---- Undo ------------------------------------------------------------------------------------------------

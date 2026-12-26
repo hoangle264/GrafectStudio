@@ -1,6 +1,6 @@
 # Màn hình giám sát (tab Giám sát)
 
-Ngày: 2026-12-25, sửa 2026-12-26 · Trạng thái: **GĐ 1 và 2 đã code** (nhánh `feat/monitor-screen`, `feat/monitor-screen-live`), GĐ 2 chưa thử với PLC thật. GĐ 3–5 chưa. Demo chạy với PLC mô phỏng: [monitor-screen/demo.html](monitor-screen/demo.html) (mở bằng trình duyệt).
+Ngày: 2026-12-25, sửa 2026-12-26 · Trạng thái: **GĐ 1 và 2 đã code** (nhánh `feat/monitor-screen`, `feat/monitor-screen-live`), GĐ 2 chưa thử với PLC thật. Quyết định 14 (khung màn hình) đã code. GĐ 3–5 chưa. Demo chạy với PLC mô phỏng: [monitor-screen/demo.html](monitor-screen/demo.html) (mở bằng trình duyệt).
 
 | Trạm trộn | Van kẹt | Cụm chuyển động | Thiết kế |
 |---|---|---|---|
@@ -28,6 +28,7 @@ Trả lời nhanh ba câu: máy đang ở step nào, đang chờ tín hiệu gì
 | 11 | Bơm và van dùng **struct riêng**, chưa có trong project; thêm vào Excel trước GĐ 5 (mục 3) |
 | 12 | **Giới hạn số vật** mỗi màn hình: tối đa 300, tính cả ống (mục 6). Máy lớn thì chia nhiều màn hình |
 | 13 | Ký hiệu xi lanh **không có mũi tên chiều chạy**. Chiều đi đọc ở dòng thông tin: "Tới LSH", "Tới LSL" |
+| 14 | **Giới hạn diện tích**: mỗi màn hình là một khung cố định 1280 × 720, không phải canvas vô hạn. Vẫn zoom được, nhưng chỉ trong khung (mục 5). Vẫn giữ giới hạn 300 vật |
 
 ## 3. Dữ liệu
 Lưu trong project: `project.monitorScreens`.
@@ -109,6 +110,14 @@ Dùng lại PLC Monitor ([DESIGN_PLC_MONITOR.md](DESIGN_PLC_MONITOR.md)); **C# k
 - Khi thiết kế, các trục đứng ở vị trí đầu; thanh "Thử chuyển động" cho xem cụm chạy mà không cần PLC.
 - Bấm step trong khung chi tiết thì mở đúng sơ đồ và step đó.
 
+### Khung màn hình
+- Mỗi màn hình là một khung cố định **1280 × 720** (16:9). Đây là đơn vị vẽ, không phải pixel: app tự co giãn cho vừa tab. Chỉ có một cỡ nên không phải lưu trong project.
+- Chọn 1280 × 720 thay vì 1920 × 1080 để chữ đọc được khi hai bên còn cây project và Properties. Một khung chứa khoảng 36 xi lanh có nhãn; máy lớn hơn thì mỗi trạm một màn hình.
+- Mở màn hình là thấy trọn khung. Lăn chuột để phóng to (tối đa 6 lần), kéo chỗ trống để xem phần khác. Không thu nhỏ quá khung, không kéo ra ngoài khung.
+- Vật, nhãn và cả đường đi của ty xi lanh đều phải nằm trong khung: kéo tới viền thì dừng, kéo dài hay xoay ở sát viền thì vật tự lùi vào.
+- Màn hình vẽ trước khi có khung: dời cả bản vẽ vào khung, giữ nguyên bố cục. Phần nào vẫn thừa thì dời vào sát viền, không mất vật nào.
+- "Thêm thiết bị còn thiếu" xếp vào các chỗ trống trong khung. Hết chỗ thì dừng và báo thêm màn hình mới.
+
 ### Cụm chuyển động
 Mỗi vật nhớ vật cha, vẽ lồng nhau. Cha đi bao nhiêu thì con đi bấy nhiêu, nhiều tầng: trục X → nâng hạ → xoay → tay kẹp.
 Ba quy tắc phải có test:
@@ -151,7 +160,7 @@ Chuyển động mượt tốn khoảng gấp đôi, nên tắt sớm hơn trư�
 Quy tắc bắt buộc khi code:
 1. Chỉ ghi DOM khi giá trị thật sự đổi.
 2. Khi kéo: chỉ sửa vật đó, nhãn và ống của nó; gom theo `requestAnimationFrame`.
-3. Vật ngoài khung nhìn: ẩn và không cập nhật.
+3. Khung cố định nên không cần ẩn vật ngoài khung nhìn. Tab không mở thì không vẽ (quy tắc 8).
 4. Trên 100 vật: tắt chuyển động mượt, vạch chạy trên ống và dây băng tải.
 5. Thời gian đứng yên hiện theo giây, chỉ lúc đang đi mới hiện 0.1 s.
 6. Tra vật theo id bằng `Map`, không duyệt mảng.
@@ -188,7 +197,7 @@ Khác ISA-101 một chỗ, theo mẫu: chữ RUN của động cơ màu **xanh l
 | `ts/editor/monitor-live.ts` | Logic thuần khi có giá trị PLC: vai trò tín hiệu, trạng thái, thời gian, ngưỡng, cảnh báo, danh sách tag |
 | `ts/editor/monitor-live-ui.ts` | Vẽ giá trị lên màn hình, danh sách cảnh báo, khung chi tiết |
 | `ts/editor/monitor-symbols.ts` | Hàm vẽ SVG và đầu nối của từng ký hiệu |
-| `ts/editor/monitor-screen-ui.ts` | Vẽ màn hình, zoom, ẩn vật ngoài khung nhìn |
+| `ts/editor/monitor-screen-ui.ts` | Vẽ màn hình, zoom trong khung |
 | `ts/editor/monitor-designer-ui.ts` | Kéo thả, thuộc tính, hoàn tác, ảnh |
 | `project.js` | Tab ảo mới, giống `openIOMappingTab` |
 | `plc-monitor-ui.ts` | Gộp thêm tag; gọi cập nhật trong `pmRefresh` |

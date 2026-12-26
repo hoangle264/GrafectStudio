@@ -35,7 +35,7 @@ run('missing devices stop at the limit', () => { const s = filled(299); return M
 run('a variable that is gone leaves the item, unassigned', () => { const s = screenOf({ type: 'cylinder', variable: 'CY99' }); return s.items[0].variable + ' ' + M.deviceOf(s.items[0], catalog); }, 'OK CY99 undefined');
 
 // ---- Loading
-run('wrong values get the default, sizes stay in range', () => { const i = screenOf({ type: 'cylinder', x: 'abc', y: 1e9, angle: -90, props: { stroke: 'x"><script>', labelX: 5 } }).items[0]; return [i.x, i.y, i.angle, i.props.stroke, i.props.labelX, i.props.showLabel].join(); }, 'OK 0,20000,270,40,5,true');
+run('wrong values get the default, sizes stay in range', () => { const i = screenOf({ type: 'cylinder', x: 'abc', y: 1e9, angle: -90, props: { stroke: 'x"><script>', labelX: 5 } }).items[0]; return [i.x, i.y, i.angle, i.props.stroke, i.props.labelX, i.props.showLabel].join(); }, 'OK 17,630,270,40,5,true');
 run('not screens at all', () => [M.normalizeScreens(null), M.normalizeScreens({}), M.normalizeScreens([null, 5, []])].map(l => l.length).join(), 'OK 0,0,0');
 run('same id twice: each item gets its own', () => { const s = screenOf({ id: 'a', type: 'rect' }, { id: 'a', type: 'rect' }); return s.items[0].id === 'a' && s.items[1].id !== 'a'; }, 'OK true');
 run('a kind of a later version is kept as it came', () => { const i = screenOf({ type: 'robot', x: 1, y: 2, parentId: 'p', props: { joints: 6 } }).items[0]; return JSON.stringify([i.type, i.parentId, i.props]) + /ms-unknown/.test(S.symbol(i)); }, 'OK ["robot","p",{"joints":6}]true');
@@ -52,13 +52,24 @@ run('handle and resize agree, also when turned', () => ['cylinder', 'servo', 'nu
   M.resizeItem(i, p.x, p.y, true);
   return JSON.stringify(i.props) === before;
 }).join(), 'OK true,true,true,true');
-run('added on a taken spot: moves on', () => { const s = screenOf(); M.addItem(s, 'lamp', 10, 10); const i = M.addItem(s, 'lamp', 10, 10); return i.x + ',' + i.y; }, 'OK 30,30');
-const VIEW = { x: 0, y: 0, w: 800, h: 600 };
-run('added by click: a free spot in the view, blocks do not count', () => { const s = screenOf(); M.addItem(s, 'rect', 400, 300); M.addItem(s, 'cylinder', 400, 300); const i = M.addItem(s, 'step', 400, 300); M.settle(s, i, VIEW); const lamp = M.addItem(screenOf(), 'lamp', 400, 300); M.settle(screenOf(), lamp, VIEW); return (Math.abs(i.y - 300) >= 40 || Math.abs(i.x - 400) >= 40) + ' ' + (i.x >= 0 && i.x + 346 <= 800 && i.y >= 0 && i.y <= 600) + ' ' + lamp.x + ',' + lamp.y; }, 'OK true true 400,300');
-run('added by click, no free spot: stays', () => { const s = screenOf(); for (let x = 0; x <= 800; x += 60) for (let y = 0; y <= 600; y += 40) M.addItem(s, 'lamp', x, y); const i = M.addItem(s, 'lamp', 405, 305); M.settle(s, i, VIEW); return i.x + ',' + i.y; }, 'OK 405,305');
+run('added on a taken spot: moves on', () => { const s = screenOf(); M.addItem(s, 'lamp', 100, 100); const i = M.addItem(s, 'lamp', 100, 100); return i.x + ',' + i.y; }, 'OK 120,120');
+run('added by click: a free spot in the frame, blocks do not count', () => { const s = screenOf(); M.addItem(s, 'rect', 400, 300); M.addItem(s, 'cylinder', 400, 300); const i = M.addItem(s, 'step', 400, 300); M.settle(s, i); const lamp = M.addItem(screenOf(), 'lamp', 400, 300); M.settle(screenOf(), lamp); return (Math.abs(i.y - 300) >= 40 || Math.abs(i.x - 400) >= 40) + ' ' + (i.x >= 0 && i.x + 346 <= 1280 && i.y >= 0 && i.y <= 720) + ' ' + lamp.x + ',' + lamp.y; }, 'OK true true 400,300');
+run('added by click, no free spot: stays', () => { const s = screenOf(); for (let x = 50; x <= 1230; x += 98) for (let y = 20; y <= 690; y += 55) M.addItem(s, 'lamp', x, y); const i = M.addItem(s, 'lamp', 405, 305); M.settle(s, i); return i.x + ',' + i.y; }, 'OK 405,305');
 run('a copy does not share settings', () => { const s = screenOf({ type: 'rect' }); const c = M.duplicateItem(s, s.items[0].id); c.props.width = 7; return s.items[0].props.width + ' ' + (c.id !== s.items[0].id); }, 'OK 100 true');
 run('order', () => { const s = screenOf({ id: 'a', type: 'rect' }, { id: 'b', type: 'rect' }, { id: 'c', type: 'rect' }); M.orderItem(s, 'a', true); M.orderItem(s, 'c', false); return s.items.map(i => i.id).join(''); }, 'OK cba');
-run('bounds of a turned item', () => { const b = M.boundsOf(screenOf({ type: 'rect', x: 0, y: 0, angle: 90, props: { width: 100, height: 40 } })); return [b.x, b.y, b.w, b.h].map(Math.round).join(); }, 'OK -20,-50,40,100');
+run('extent of a turned item', () => { const b = M.extentOf(screenOf({ type: 'rect', x: 200, y: 200, angle: 90, props: { width: 100, height: 40 } }).items[0]); return [b.x, b.y, b.w, b.h].map(Math.round).join(); }, 'OK 180,150,40,100');
+
+// ---- Frame
+const outside = i => { const b = M.extentOf(i); return b.x < -0.02 || b.y < -0.02 || b.x + b.w > 1280.02 || b.y + b.h > 720.02; };
+run('no kind can leave the frame, at any side or angle', () => M.TYPES.filter(type => [0, 90, 37].some(angle => [[-9999, -9999], [9999, 9999], [9999, -9999]].some(([x, y]) => {
+  const i = screenOf({ type, x: 600, y: 300, angle }).items[0]; M.setField(i, 'x', x); M.setField(i, 'y', y); return outside(i);
+}))).join(), 'OK ');
+run('longer, turned, copied or added at the edge: still inside', () => { const s = screenOf({ type: 'servo', x: 1100, y: 360 }), i = s.items[0]; M.setField(i, 'width', 900); const a = outside(i); M.rotateItem(i, 90); M.setField(i, 'width', 600); const c = M.duplicateItem(s, i.id); return [a, outside(i), outside(c), outside(M.addItem(s, 'cylinder', 5000, -10))].join(); }, 'OK false,false,false,false');
+run('a label dragged out stops at the edge, the symbol stays', () => { const i = screenOf({ type: 'cylinder', x: 300, y: 300 }).items[0]; M.setField(i, 'labelX', -900); M.setField(i, 'labelY', 900); return [i.x, i.y, i.props.labelX, i.props.labelY].join(); }, 'OK 300,300,-300,356');
+run('a drawing from before the frame keeps its layout', () => { const s = screenOf({ type: 'lamp', x: -400, y: 900 }, { type: 'lamp', x: 100, y: 1200 }); return s.items.map(outside).join() + ' ' + (s.items[1].x - s.items[0].x) + ',' + (s.items[1].y - s.items[0].y); }, 'OK false,false 500,300');
+run('larger than the frame: nothing is lost', () => { const s = screenOf({ type: 'lamp', x: 0, y: 0 }, { type: 'lamp', x: 5000, y: 5000 }); return s.items.length + ' ' + s.items.map(outside).join(); }, 'OK 2 false,false');
+const many = M.catalog(Array.from({ length: 50 }, (_, i) => ({ label: 'CY' + i, format: 'Cylinder', signals: [{ name: 'LSH', dataType: 'Bool' }, { name: 'LSL', dataType: 'Bool' }] })));
+run('missing devices fill the frame, then stop: none outside, none on another', () => { const s = screenOf({ type: 'lamp', x: 340, y: 150 }), n = M.addMissing(s, many), b = s.items.map(M.extentOf); const hit = b.some((p, i) => b.some((q, j) => i < j && p.x < q.x + q.w && q.x < p.x + p.w && p.y < q.y + q.h && q.y < p.y + p.h)); return [n, s.items.length, s.items.some(outside), hit, M.addMissing(s, many)].join(); }, 'OK 35,36,false,false,0');
 run('the cylinder has no direction arrow', () => (S.symbol(screenOf({ type: 'cylinder' }).items[0]).match(/<path/g) || []).length, 'OK 0');
 
 // ---- Undo

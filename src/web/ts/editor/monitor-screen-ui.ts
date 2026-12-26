@@ -1,19 +1,20 @@
 "use strict";
 
 // "Giám sát" tab (docs/DESIGN_MONITOR_SCREEN.md): shows the monitoring screens of the project. This file has the panel,
-// drawing, zoom and pan; monitor-designer-ui.ts edits a screen, monitor-live-ui.ts shows the PLC's values on it,
+// the drawing and the zoom; monitor-designer-ui.ts edits a screen, monitor-live-ui.ts shows the PLC's values on it,
 // monitor-screen.ts is the model. Symbols are drawn at their start position.
 
 type MonScreen = GrafcetStudioProject.MonitorScreen;
 type MonItem = GrafcetStudioProject.MonitorItem;
-type MonBox = GrafcetStudioMonitorScreen.Box;
 
 declare const MONITOR_TAB_ID: string;
 
 const MON = GrafcetStudioMonitorScreen;
-const MON_EMPTY_VIEW: MonBox = { x: 0, y: 0, w: 1000, h: 560 };
-const MON_MIN_W = 150;
-const MON_MAX_W = 12000;
+/** Room around the frame, so its line and an alarm mark at the edge are seen whole. */
+const MON_MARGIN = 12;
+/** All that can be seen: zoomed out no further than this, and never moved out of it. */
+const MON_FULL: GrafcetStudioMonitorScreen.Box = { x: -MON_MARGIN, y: -MON_MARGIN, w: MON.FRAME.w + 2 * MON_MARGIN, h: MON.FRAME.h + 2 * MON_MARGIN };
+const MON_ZOOM_MAX = 6;
 const MON_UNIT_COLORS = ['#2dd4bf', '#818cf8', '#c084fc', '#fb923c'];
 const MON_UNASSIGNED = 'CHƯA GÁN';
 
@@ -26,13 +27,13 @@ const mon = {
   selected: '',
   design: false,
   grid: true,
-  views: {} as Record<string, MonBox>,
+  /** Part of the frame seen, and the screen it belongs to: another screen starts with the whole frame. */
+  view: { ...MON_FULL },
+  viewOf: '',
   history: MON.newHistory(),
   catalog: { devices: [], tags: [] } as GrafcetStudioMonitorScreen.Catalog,
   /** What the flows do with each device. */
   uses: new Map<string, GrafcetStudioMonitorScreen.Use[]>(),
-  /** Items out of view while the screen is shown: not drawn, not updated. */
-  hidden: new Set<string>(),
   /** Drawn groups by item id. */
   nodes: new Map<string, SVGGElement>(),
   labels: new Map<string, SVGGElement>()
@@ -64,7 +65,6 @@ function monSync(): void {
   mon.history = MON.newHistory();
   mon.selected = '';
   if (sameProject) return;
-  mon.views = {};
   mon.screenId = project.monitorScreens[0].id;
   // Nothing drawn yet: start with the library open.
   mon.design = project.monitorScreens.every(s => !s.items.length);
@@ -100,8 +100,8 @@ function monBuildPanel(): void {
     + '<div class="ms-group" id="ms-tools" role="group" aria-label="Công cụ thiết kế"></div><button type="button" class="ms-btn ms-main" id="ms-mode"></button></div>'
     + '<div class="ms-work"><aside class="ms-lib" id="ms-lib" aria-label="Thư viện ký hiệu"></aside>'
     + '<div class="ms-canvas"><svg id="ms-svg" role="group" aria-label="Màn hình giám sát"></svg>'
-    + '<p class="ms-hint" id="ms-hint"></p>'
-    + '<div class="ms-group ms-zoom"><button type="button" class="ms-btn" data-zoom="1.25" aria-label="Thu nhỏ">−</button><button type="button" class="ms-btn" data-zoom="0.8" aria-label="Phóng to">+</button>'
+    + '<p class="ms-hint" id="ms-hint"></p><div class="ms-group ms-zoom">'
+    + '<button type="button" class="ms-btn" data-zoom="0.8" aria-label="Thu nhỏ">−</button><button type="button" class="ms-btn" data-zoom="1.25" aria-label="Phóng to">+</button>'
     + '<button type="button" class="ms-btn" data-zoom="0">Vừa khung</button></div></div></div>'
     + '<section class="ms-alarms" id="ms-alarms" aria-label="Cảnh báo" hidden></section>'
     + '<div class="ms-foot" id="ms-foot" role="status"></div>';
@@ -109,12 +109,9 @@ function monBuildPanel(): void {
     const button = (e.target as HTMLElement).closest<HTMLElement>('[data-zoom]');
     if (button) monZoom(Number(button.dataset.zoom));
   });
-  const svg = monEl<SVGSVGElement>('ms-svg');
-  svg?.addEventListener('wheel', e => { e.preventDefault(); const p = monPoint(e); monZoom(e.deltaY > 0 ? 1.15 : 1 / 1.15, p); }, { passive: false });
+  monEl<SVGSVGElement>('ms-svg')?.addEventListener('wheel', e => { e.preventDefault(); monZoom(e.deltaY < 0 ? 1.15 : 1 / 1.15, monPoint(e)); }, { passive: false });
   monEl('ms-alarms')?.addEventListener('click', mlAlarmsClicked);
   monEl('ms-foot')?.addEventListener('click', e => { if ((e.target as HTMLElement).closest('[data-connect]')) showPlcMonitor(); });
-  // Another size of the tab shows other items (the detail panel, the flow table).
-  if (svg) new ResizeObserver(() => { if (monitorTabOpen()) monCull(); }).observe(svg);
   monInitDesigner(panel);
 }
 
@@ -160,13 +157,12 @@ function monRenderScreen(): void {
   // Frames lie under everything, labels above: neither hides a device.
   const isFrame = (item: MonItem): boolean => item.type === 'rect' && MON.numberOf(item, 'shade') === 0;
   svg.innerHTML = (mon.design ? '<defs><pattern id="ms-dots" width="20" height="20" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r="1"/></pattern></defs>'
-    + '<rect class="ms-dots" x="-20000" y="-20000" width="40000" height="40000" fill="url(#ms-dots)"/>' : '')
+    : '') + ['ms-frame', mon.design ? 'ms-dots' : ''].filter(Boolean).map(cls => `<rect class="${cls}" width="${MON.FRAME.w}" height="${MON.FRAME.h}"/>`).join('')
     + screen.items.filter(isFrame).map(monNodeHtml).join('') + screen.items.filter(i => !isFrame(i)).map(monNodeHtml).join('')
     + screen.items.filter(MON.hasLabel).map(monLabelHtml).join('') + '<g id="ms-badges"></g><g id="ms-over"></g>';
-  mon.hidden.clear();
   mon.nodes = new Map(Array.from(svg.querySelectorAll<SVGGElement>('[data-id]')).map(e => [e.dataset.id || '', e] as [string, SVGGElement]));
   mon.labels = new Map(Array.from(svg.querySelectorAll<SVGGElement>('[data-label]')).map(e => [e.dataset.label || '', e] as [string, SVGGElement]));
-  monApplyView();
+  if (mon.viewOf !== screen.id) { mon.viewOf = screen.id; monSetView(MON_FULL.x, MON_FULL.y, MON_FULL.w); }
   monRenderSelection();
   const hint = monEl('ms-hint');
   if (hint) {
@@ -188,51 +184,21 @@ function monRenderSelection(): void {
   if (over) over.innerHTML = item && handle ? `<g transform="${monPlace(item)}"><circle class="ms-handle" data-handle cx="${handle.x}" cy="${handle.y}" r="6"/></g>` : '';
 }
 
-// ---- View --------------------------------------------------------------------------------------------------
+// ---- Zoom --------------------------------------------------------------------------------------------------
 
-function monFitBox(): MonBox {
-  const b = MON.boundsOf(monScreen());
-  if (!b) return { ...MON_EMPTY_VIEW };
-  // A few small items are not blown up to fill the tab.
-  const w = Math.max(b.w + 60, 600), h = Math.max(b.h + 60, 340);
-  return { x: b.x + b.w / 2 - w / 2, y: b.y + b.h / 2 - h / 2, w, h };
+function monSetView(x: number, y: number, width: number): void {
+  const w = Math.max(MON_FULL.w / MON_ZOOM_MAX, Math.min(MON_FULL.w, width)), h = w * MON_FULL.h / MON_FULL.w;
+  mon.view = {
+    x: Math.max(MON_FULL.x, Math.min(MON_FULL.x + MON_FULL.w - w, x)),
+    y: Math.max(MON_FULL.y, Math.min(MON_FULL.y + MON_FULL.h - h, y)), w, h
+  };
+  monEl<SVGSVGElement>('ms-svg')?.setAttribute('viewBox', [mon.view.x, mon.view.y, w, h].join(' '));
 }
 
-/** The view is kept once shown, so it does not jump while items are added or moved. */
-function monView(): MonBox { return mon.views[mon.screenId] || (mon.views[mon.screenId] = monFitBox()); }
-
-function monApplyView(): void {
-  const v = monView();
-  monEl<SVGSVGElement>('ms-svg')?.setAttribute('viewBox', [v.x, v.y, v.w, v.h].join(' '));
-  monCull();
-}
-
-/** While viewing, items out of view are taken out of the drawing. Coming back they show the values of now. */
-function monCull(): void {
-  const svg = monEl<SVGSVGElement>('ms-svg');
-  if (mon.design || !svg || !svg.clientWidth || !svg.clientHeight) return;
-  // The view is centred in the tab: with another shape than the tab's, more than the view is seen.
-  const v = monView(), scale = Math.min(svg.clientWidth / v.w, svg.clientHeight / v.h), w = svg.clientWidth / scale, h = svg.clientHeight / scale;
-  const x = v.x + (v.w - w) / 2, y = v.y + (v.h - h) / 2;
-  let back = false;
-  monScreen().items.forEach(item => {
-    const b = MON.extentOf(item), hide = b.x > x + w || b.x + b.w < x || b.y > y + h || b.y + b.h < y;
-    if (hide === mon.hidden.has(item.id)) return;
-    if (hide) mon.hidden.add(item.id); else { mon.hidden.delete(item.id); back = true; }
-    [mon.nodes.get(item.id), mon.labels.get(item.id)].forEach(node => { if (node) node.style.display = hide ? 'none' : ''; });
-  });
-  if (back) mlDraw(Date.now());
-}
-
-/** factor > 1 shows more; 0 fits the screen in the tab. `at` stays under the pointer. */
-function monZoom(factor: number, at?: { x: number; y: number }): void {
-  if (!factor) mon.views[mon.screenId] = monFitBox();
-  else {
-    const v = monView(), w = Math.max(MON_MIN_W, Math.min(MON_MAX_W, v.w * factor)), k = w / v.w;
-    const p = at || { x: v.x + v.w / 2, y: v.y + v.h / 2 };
-    mon.views[mon.screenId] = { x: p.x - (p.x - v.x) * k, y: p.y - (p.y - v.y) * k, w, h: v.h * k };
-  }
-  monApplyView();
+/** factor > 1 = larger, 0 = the whole frame. `at` stays under the pointer. */
+function monZoom(factor: number, at = { x: mon.view.x + mon.view.w / 2, y: mon.view.y + mon.view.h / 2 }): void {
+  const w = factor ? Math.max(MON_FULL.w / MON_ZOOM_MAX, Math.min(MON_FULL.w, mon.view.w / factor)) : MON_FULL.w, k = w / mon.view.w;
+  monSetView(at.x - (at.x - mon.view.x) * k, at.y - (at.y - mon.view.y) * k, w);
 }
 
 /** Pointer position on the screen being drawn. */
