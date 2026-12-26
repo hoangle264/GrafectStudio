@@ -12,6 +12,8 @@ interface MonDrag {
   fromX: number; fromY: number;
   moved: boolean;
   frame: number;
+  /** Item under the pointer when it went down, while viewing: picked when it comes up without a move. */
+  over?: string;
 }
 interface MonNew { type: string; x: number; y: number; ghost: HTMLElement | null; }
 
@@ -61,6 +63,7 @@ function monSelect(id: string): void {
   monRenderBar();
   monRenderProps();
   revealPropsForSelection(!!id);
+  if (!mon.design) monitorLivePicked();
 }
 
 /** `view` given = added by a click: the item looks for a free spot in it. A drop stays where the user put it. */
@@ -89,12 +92,15 @@ function monAction(action: string): void {
 
 /** Keys while the tab is open (events.js); the ones of the diagram do not apply here. */
 function monitorKey(e: KeyboardEvent): void {
-  if (!mon.design || monDrag || (e.target as HTMLElement).closest('input, textarea, select') || document.querySelector('.modal-bg.show')) return;
+  if (monDrag || (e.target as HTMLElement).closest('input, textarea, select') || document.querySelector('.modal-bg.show')) return;
   const mod = e.ctrlKey || e.metaKey, key = e.key.toLowerCase(), item = monSelected();
   const arrow = ({ arrowleft: [-1, 0], arrowright: [1, 0], arrowup: [0, -1], arrowdown: [0, 1] } as Record<string, [number, number]>)[key];
   const focused = (e.target as Element).closest('#ms-svg [data-id]');
   let run: (() => void) | null = null;
-  if (mod && key === 'z') run = () => monAction(e.shiftKey ? 'redo' : 'undo');
+  if (!mon.design) {
+    if (key === 'escape') run = () => monSelect('');
+    else if (focused && !mod && (key === 'enter' || key === ' ')) run = () => monSelect(focused.getAttribute('data-id') || '');
+  } else if (mod && key === 'z') run = () => monAction(e.shiftKey ? 'redo' : 'undo');
   else if (mod && key === 'y') run = () => monAction('redo');
   else if (mod && key === 'd') run = () => monAction('copy');
   else if (mod || e.altKey) return;
@@ -191,8 +197,8 @@ function monInitDesigner(panel: HTMLElement): void {
 function monPointerDown(e: PointerEvent): void {
   if (e.button > 1 || monDrag) return;
   const target = e.target as Element, node = target.closest<SVGGElement>('[data-id], [data-label]'), p = monPoint(e);
-  const start = (kind: MonDrag['kind'], fromX: number, fromY: number, item?: MonItem): void => {
-    monDrag = { kind, item, before: JSON.stringify(monScreens()), startX: p.x, startY: p.y, fromX, fromY, moved: false, frame: 0 };
+  const start = (kind: MonDrag['kind'], fromX: number, fromY: number, item?: MonItem, over?: string): void => {
+    monDrag = { kind, item, over, before: JSON.stringify(monScreens()), startX: p.x, startY: p.y, fromX, fromY, moved: false, frame: 0 };
     (e.currentTarget as Element).setPointerCapture(e.pointerId);
     e.preventDefault();
   };
@@ -211,7 +217,7 @@ function monPointerDown(e: PointerEvent): void {
     }
     monSelect('');
   }
-  start('pan', 0, 0);
+  start('pan', 0, 0, undefined, !mon.design && e.button === 0 ? (node && (node.dataset.id || node.dataset.label)) || '' : undefined);
 }
 
 function monPointerMove(e: PointerEvent): void {
@@ -258,11 +264,13 @@ function monRedraw(item: MonItem, resized: boolean): void {
   monRenderSelection();
 }
 
-function monPointerUp(): void {
+function monPointerUp(e: PointerEvent): void {
   const drag = monDrag;
   if (!drag) return;
   if (drag.frame) cancelAnimationFrame(drag.frame);
   monDrag = null;
+  if (e.type === 'pointercancel') drag.over = undefined;
+  if (!drag.moved && drag.over !== undefined) monSelect(drag.over);
   if (drag.kind !== 'pan' && drag.moved) monCommit(() => { /* already moved while dragging */ }, drag.before);
 }
 
@@ -302,7 +310,7 @@ function monVariableRow(item: MonItem, source: 'device' | 'bool' | 'number'): st
   const current = item.variable || '';
   if (source !== 'device') {
     const known = !current || mon.catalog.tags.some(t => t.name.toLowerCase() === current.toLowerCase());
-    return monInput('variable', 'Biến', current, `list="ms-tags" placeholder="${source === 'bool' ? 'Biến Bool' : 'Biến số'}"`)
+    return monInput('variable', MON.specOf(item.type)?.sourceLabel || 'Biến', current, `list="ms-tags" placeholder="${MON.specOf(item.type)?.sourceLabel ? 'Bit = 1 (trống: luôn hiện)' : source === 'bool' ? 'Biến Bool' : 'Biến số'}"`)
       + `<datalist id="ms-tags">${mon.catalog.tags.filter(t => t.bool === (source === 'bool')).map(t => `<option value="${esc2(t.name)}">${esc2(t.comment)}</option>`).join('')}</datalist>`
       + (known ? '' : '<div class="pg-hint">Project không có biến này. Nếu đây là địa chỉ PLC thì vẫn dùng được.</div>');
   }
@@ -325,7 +333,7 @@ function monRenderProps(): void {
 function monFillProps(box: HTMLElement): void {
   const screen = monScreen(), item = monSelected();
   if (!mon.design) {
-    box.innerHTML = `<div class="pg-summary">${esc2(screen.name)}: ${screen.items.length} vật. Bấm Thiết kế để sửa.</div>`;
+    mlBuildPane(box);
     return;
   }
   if (!item) {
@@ -360,8 +368,9 @@ function monPropChanged(e: Event): void {
 }
 
 function monPropClicked(e: Event): void {
+  if (!mon.design) { mlPaneClicked(e); return; }
   const action = (e.target as HTMLElement).closest<HTMLElement>('[data-do]')?.dataset.do;
-  if (!action || !mon.design) return;
+  if (!action) return;
   if (action === 'drop' && monScreens().length > 1) {
     monCommit(() => { project.monitorScreens = monScreens().filter(s => s.id !== mon.screenId); });
     toast('Đã xoá màn hình', { action: { label: 'Hoàn tác', run: () => { if (monitorTabOpen()) monitorHistoryStep('undo'); } } });

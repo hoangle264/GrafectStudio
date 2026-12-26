@@ -1,6 +1,6 @@
 # Màn hình giám sát (tab Giám sát)
 
-Ngày: 2026-12-25, sửa 2026-12-26 · Trạng thái: **GĐ 1 đã code** (nhánh `feat/monitor-screen`), GĐ 2–5 chưa. Demo chạy với PLC mô phỏng: [monitor-screen/demo.html](monitor-screen/demo.html) (mở bằng trình duyệt).
+Ngày: 2026-12-25, sửa 2026-12-26 · Trạng thái: **GĐ 1 và 2 đã code** (nhánh `feat/monitor-screen`, `feat/monitor-screen-live`), GĐ 2 chưa thử với PLC thật. GĐ 3–5 chưa. Demo chạy với PLC mô phỏng: [monitor-screen/demo.html](monitor-screen/demo.html) (mở bằng trình duyệt).
 
 | Trạm trộn | Van kẹt | Cụm chuyển động | Thiết kế |
 |---|---|---|---|
@@ -82,11 +82,14 @@ Dùng lại PLC Monitor ([DESIGN_PLC_MONITOR.md](DESIGN_PLC_MONITOR.md)); **C# k
 - `pmWatch` đang gộp tag của step và của bảng flow. Thêm nguồn thứ ba: `monitorScreenTags()`, chỉ gồm vật của **màn hình đang mở** và bit lỗi của các thiết bị trên mọi màn hình (để cảnh báo không sót).
 - Tên biến → tag: `resolveTag` trong `flow-status.ts`. "Đang chờ gì": `missingFor`. Step đang chạy: `readDiagram`. Không viết lại.
 - Biến chất lượng xấu hoặc mất kết nối → vật chuyển xám, hiện giờ của giá trị cuối.
+- Tín hiệu nào là Work / Home / lệnh / điểm / lỗi: suy từ tên (LSH, LSL, INP, PointNo) và `Devices.json`. Chỉ đọc tín hiệu struct thật sự có.
+- Tab Giám sát mở nhưng đang xem tab khác: vẫn đọc màn hình đó để thời gian không bị ngắt, chỉ không vẽ. Đóng tab: chỉ còn đọc các biến cảnh báo.
+- Bấm một thiết bị thì đọc thêm mọi tín hiệu của nó để hiện ở khung chi tiết.
 
 | Vật | Trạng thái lấy từ |
 |---|---|
-| Xi lanh, xi lanh xoay, tay kẹp | LSH → Work, LSL → Home, không có cả hai → đang đi (vẽ ở giữa) |
-| Servo, bàn xoay servo | `PointNo` + `INP`; tuỳ chọn: biến vị trí thực |
+| Xi lanh, xi lanh xoay, tay kẹp | LSH → Work, LSL → Home, không có cả hai → đang đi (vẽ ở giữa); lúc đó hai lệnh đều tắt → "giữa hành trình". Chiều "Tới LSH" lấy theo lệnh Work / Home, không có biến lệnh thì theo đầu vừa rời |
+| Servo, bàn xoay servo | `PointNo` + `INP`. Vạch điểm trên trục là các số điểm dùng trong flow, chia đều. Tuỳ chọn, chưa code: biến vị trí thực |
 | Robot | số chương trình / điểm đang chạy và bit xong, tuỳ biến robot đưa ra |
 | Van | ZSO → mở, ZSC → đóng, còn lại → đang đi |
 | Bơm, cánh khuấy, băng tải | có phản hồi chạy → RUN; mới có lệnh → START |
@@ -94,6 +97,8 @@ Dùng lại PLC Monitor ([DESIGN_PLC_MONITOR.md](DESIGN_PLC_MONITOR.md)); **C# k
 
 ### Cảnh báo
 - Lỗi thiết bị: `errorSignal` / `errorIdSignal` và câu báo trong `Devices.json`.
+- Đèn có ý nghĩa Cảnh báo / Lỗi khi sáng cũng thành một dòng cảnh báo. Lỗi hết thì dòng còn lại, giữ 50 dòng gần nhất.
+- Tab Giám sát có số cảnh báo đang tác động, nhìn thấy từ tab khác.
 - Ngưỡng của ô số và bồn: có vùng trễ 2% để không bật tắt liên tục.
 - "Đã xem" chỉ là trong app, không ghi PLC. Danh sách mất khi đóng app.
 
@@ -154,6 +159,8 @@ Quy tắc bắt buộc khi code:
 8. Tab Giám sát không mở thì không vẽ.
 9. Mất kết nối PLC: dừng mọi chuyển động (ống, băng tải), để không hiểu nhầm là máy đang chạy.
 
+Đo bản trong app ngày 2026-12-26 (Chrome headless, PLC giả lập): màn hình 300 vật, một tin làm đổi khoảng 200 vật tốn 5–16 ms; tin không đổi gì: 1–2 ms.
+
 Chưa đo: tải OPC UA thật. Giới hạn PLC khoảng 2.000 mục theo dõi.
 
 ## 7. Hình thức (theo mẫu WWTP-01 DCS)
@@ -178,8 +185,10 @@ Khác ISA-101 một chỗ, theo mẫu: chữ RUN của động cơ màu **xanh l
 | File (đề xuất) | Việc |
 |---|---|
 | `ts/editor/monitor-screen.ts` | Logic thuần, test được: mô hình, cây cụm, toạ độ, đường ống, dòng chảy, trạng thái thiết bị, ngưỡng, danh sách tag |
+| `ts/editor/monitor-live.ts` | Logic thuần khi có giá trị PLC: vai trò tín hiệu, trạng thái, thời gian, ngưỡng, cảnh báo, danh sách tag |
+| `ts/editor/monitor-live-ui.ts` | Vẽ giá trị lên màn hình, danh sách cảnh báo, khung chi tiết |
 | `ts/editor/monitor-symbols.ts` | Hàm vẽ SVG và đầu nối của từng ký hiệu |
-| `ts/editor/monitor-screen-ui.ts` | Vẽ, cập nhật, khung chi tiết, cảnh báo |
+| `ts/editor/monitor-screen-ui.ts` | Vẽ màn hình, zoom, ẩn vật ngoài khung nhìn |
 | `ts/editor/monitor-designer-ui.ts` | Kéo thả, thuộc tính, hoàn tác, ảnh |
 | `project.js` | Tab ảo mới, giống `openIOMappingTab` |
 | `plc-monitor-ui.ts` | Gộp thêm tag; gọi cập nhật trong `pmRefresh` |
@@ -191,7 +200,7 @@ Mỗi giai đoạn dùng được ngay và là một nhánh riêng. Số dòng l
 | GĐ | Nội dung | Dòng | Xong khi |
 |---|---|---|---|
 | 1 (đã code) | Tab, mô hình, lưu / Export / Import; vẽ và thiết kế với xi lanh, servo, đèn, ô số, step, chữ, khối; hoàn tác | ~1.100 | Vẽ được một màn hình, đóng mở app vẫn còn. Chưa cần PLC |
-| 2 | Đọc PLC: trạng thái, chữ và khối chỉ hiện khi một bit = 1, khung chi tiết, cảnh báo, mất kết nối, quy tắc chống lag | ~700 | Thử với OPC UA server trong test, sau đó với PLC ở công ty |
+| 2 (đã code, chờ thử với PLC) | Đọc PLC: trạng thái, chữ và khối chỉ hiện khi một bit = 1, khung chi tiết, cảnh báo, mất kết nối, quy tắc chống lag | ~700 | Thử với OPC UA server trong test, sau đó với PLC ở công ty |
 | 3 | Cụm chuyển động, xi lanh xoay, bàn xoay servo, robot (ký hiệu), tay kẹp, "Thử chuyển động"; sheet `Points` | ~500 | Ba quy tắc cụm và quy tắc quay hết vòng ở mục 5 có test |
 | 4 | Ảnh máy SVG / PNG | ~200 | Export rồi Import ở máy khác vẫn có ảnh |
 | 5 | Bơm, van, bồn, cánh khuấy, ống; mục `monitor` trong Device Library | ~600 | Dựng lại được màn Trạm trộn của demo. Cần có struct bơm và van trước |
@@ -201,6 +210,10 @@ Sau GĐ 2 nên dừng để dùng thử trên máy thật rồi mới làm tiế
 ## 10. Cần kiểm tra và câu hỏi còn mở
 **Kiểm tra với PLC ở công ty**
 - [ ] LSH, LSL, `INP`, `PointNo` có đọc được qua OPC UA (quyền OUT) không.
+- [ ] Xi lanh: HOME / ĐANG ĐI / WORK, "Đi hết … s" có gần đúng thực tế không. Servo: đúng số điểm, đổi khi `INP` tắt / bật.
+- [ ] Tạo một lỗi: dòng cảnh báo và số trên tab hiện ra, hết lỗi thì ghi "Hết lúc".
+- [ ] Step và "Đang chờ" khớp với máy.
+- [ ] Rút cáp mạng: màn hình chuyển xám; cắm lại thì tự chạy tiếp.
 - [ ] Số tag của một màn hình thật và tốc độ cập nhật.
 
 **Câu hỏi (không cản GĐ 1 và 2)**

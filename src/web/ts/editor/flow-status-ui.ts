@@ -153,6 +153,7 @@ function flowStatusReceiveLibrary(message: { requestId?: string; ok?: boolean; l
   if (message.requestId === fs.libraryRequest) {
     fs.library = message.ok ? message.library || null : null;
     fs.waits = {};
+    if (typeof monitorLibraryChanged === 'function') monitorLibraryChanged();
   }
   return true;
 }
@@ -180,6 +181,7 @@ function flowStatusUpdate(): void {
 function fsTick(): void {
   flowStatusUpdate();
   flowTimelineUpdate();
+  if (typeof monitorLiveUpdate === 'function') monitorLiveUpdate();
   const slow = activeDiagramId && fs.rows[activeDiagramId] ? fs.rows[activeDiagramId] : null;
   const key = slow ? slow.status.slowStepIds.join() + '|' + slow.text : '';
   if (key !== fs.slowKey) { fs.slowKey = key; plcMonitorApplyMarks(); }

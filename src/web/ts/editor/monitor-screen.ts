@@ -34,6 +34,8 @@ namespace GrafcetStudioMonitorScreen {
     name: string;
     /** What `variable` names: a device (struct variable), a Bool or a number; absent = the item has no variable. */
     source?: 'device' | 'bool' | 'number';
+    /** Name of the variable's row in the Properties panel, when it is not simply the variable shown. */
+    sourceLabel?: string;
     fields: Field[];
   }
 
@@ -53,8 +55,8 @@ namespace GrafcetStudioMonitorScreen {
       { key: 'low', label: 'Ngưỡng thấp', kind: 'number', def: null, optional: true }, { key: 'high', label: 'Ngưỡng cao', kind: 'number', def: null, optional: true },
       num('width', 'Dài', 120, 40, 600)] },
     step: { name: 'Step của flow', fields: [{ key: 'flowId', label: 'Flow', kind: 'flow', def: '' }] },
-    text: { name: 'Chữ', fields: [text('text', 'Nội dung', 'Ghi chú'), num('size', 'Cỡ chữ', 15, 8, 200)] },
-    rect: { name: 'Khối', fields: [num('width', 'Dài', 100, 5, 4000), num('height', 'Cao', 40, 5, 4000),
+    text: { name: 'Chữ', source: 'bool', sourceLabel: 'Chỉ hiện khi', fields: [text('text', 'Nội dung', 'Ghi chú'), num('size', 'Cỡ chữ', 15, 8, 200)] },
+    rect: { name: 'Khối', source: 'bool', sourceLabel: 'Chỉ hiện khi', fields: [num('width', 'Dài', 100, 5, 4000), num('height', 'Cao', 40, 5, 4000),
       { key: 'shade', label: 'Độ sáng', kind: 'choice', def: '1', choices: [['0', 'Khung nền'], ['1', 'Thân máy'], ['2', 'Phôi (sáng)']] }] }
   };
   /** Order in the library. */
@@ -228,6 +230,12 @@ namespace GrafcetStudioMonitorScreen {
   /** Half the length of a cylinder body. */
   export function cylinderHalf(item: Item): number { return (numberOf(item, 'stroke') + 20) / 2; }
 
+  /** How far the moving part of a symbol goes. */
+  export function travelOf(item: Item): number { return item.type === 'cylinder' ? numberOf(item, 'stroke') : item.type === 'servo' ? Math.max(0, numberOf(item, 'width') - 32) : 0; }
+
+  /** Length of the small scale under a number. */
+  export function scaleWidth(item: Item): number { return Math.min(80, numberOf(item, 'width') - 10); }
+
   /** The symbol without its label, in the item's own axes. */
   export function boxOf(item: Item): Box {
     const w = numberOf(item, 'width'), h = numberOf(item, 'height');
@@ -246,9 +254,11 @@ namespace GrafcetStudioMonitorScreen {
     }
   }
 
-  /** The item with its rotation and its label, as drawn on the screen. */
-  function extentOf(item: Item): Box {
-    const b = boxOf(item), a = item.angle * Math.PI / 180, cos = Math.cos(a), sin = Math.sin(a), xs: number[] = [], ys: number[] = [];
+  /** The item with its rotation, its label and the way its rod can go, as drawn on the screen. */
+  export function extentOf(item: Item): Box {
+    const b = boxOf(item);
+    if (item.type === 'cylinder') b.w += travelOf(item);
+    const a = item.angle * Math.PI / 180, cos = Math.cos(a), sin = Math.sin(a), xs: number[] = [], ys: number[] = [];
     const take = (x: number, y: number): void => { xs.push(x); ys.push(y); };
     [[b.x, b.y], [b.x + b.w, b.y], [b.x, b.y + b.h], [b.x + b.w, b.y + b.h]].forEach(([x, y]) => take(item.x + x * cos - y * sin, item.y + x * sin + y * cos));
     if (hasLabel(item)) {
@@ -307,7 +317,7 @@ namespace GrafcetStudioMonitorScreen {
   // ---- Variables of the project ----------------------------------------------------------------------------
 
   /** A struct variable of the project, with the symbol its struct suggests ('' = the user decides). */
-  export interface Device { label: string; format: string; comment: string; symbol: string; }
+  export interface Device { label: string; format: string; comment: string; symbol: string; signals: { name: string; comment: string }[]; }
   export interface Tag { name: string; bool: boolean; comment: string; }
   export interface Catalog { devices: Device[]; tags: Tag[]; }
   export interface CatalogEntry { label: string; format: string; comment?: string; signals: { name: string; dataType?: string; comment?: string; appOnly?: boolean }[]; }
@@ -336,9 +346,26 @@ namespace GrafcetStudioMonitorScreen {
       if (!label) return;
       const signals = entry.signals.filter(s => !s.appOnly && s.name);
       if (!signals.length) { tag(label, entry.format, entry.comment || ''); return; }
-      out.devices.push({ label, format: entry.format, comment: entry.comment || '', symbol: symbolFor(entry.format, signals.map(s => s.name)) });
+      out.devices.push({ label, format: entry.format, comment: entry.comment || '', symbol: symbolFor(entry.format, signals.map(s => s.name)),
+        signals: signals.map(s => ({ name: s.name, comment: s.comment || '' })) });
       signals.forEach(s => tag(label + '.' + s.name, s.dataType, [entry.comment, s.comment].filter(Boolean).join(' · ')));
     });
+    return out;
+  }
+
+  /** An action of a step on a device: what the flows do with it. */
+  export interface Use { flowId: string; stepId: string; stepNumber: number; stepLabel: string; signal: string; value: string; }
+
+  /** Actions of all flows by device, the name in lower case. */
+  export function usesByDevice(flows: { id: string; steps: GrafcetStudioProject.Step[] }[]): Map<string, Use[]> {
+    const out = new Map<string, Use[]>();
+    flows.forEach(flow => flow.steps.forEach(step => (step.actions || []).forEach(action => {
+      const name = String(action.variable || ''), dot = name.indexOf('.');
+      if (dot <= 0) return;
+      const key = name.slice(0, dot).toLowerCase();
+      if (!out.has(key)) out.set(key, []);
+      out.get(key)!.push({ flowId: flow.id, stepId: step.id, stepNumber: Number(step.number), stepLabel: step.label || '', signal: name.slice(dot + 1), value: String(action.value ?? '') });
+    })));
     return out;
   }
 

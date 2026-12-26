@@ -129,6 +129,8 @@ src/web/js/editor/flow-status-ui.js
 src/web/js/editor/flow-timeline.js
 src/web/js/editor/flow-timeline-ui.js
 src/web/js/editor/monitor-screen.js
+src/web/js/editor/monitor-live.js
+src/web/js/editor/monitor-live-ui.js
 src/web/js/editor/monitor-symbols.js
 src/web/js/editor/monitor-screen-ui.js
 src/web/js/editor/monitor-designer-ui.js

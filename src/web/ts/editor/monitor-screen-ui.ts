@@ -1,8 +1,8 @@
 "use strict";
 
 // "Giám sát" tab (docs/DESIGN_MONITOR_SCREEN.md): shows the monitoring screens of the project. This file has the panel,
-// drawing, zoom and pan; monitor-designer-ui.ts edits a screen, monitor-screen.ts is the model.
-// Phase 1: nothing is read from the PLC yet, symbols stand at their start position.
+// drawing, zoom and pan; monitor-designer-ui.ts edits a screen, monitor-live-ui.ts shows the PLC's values on it,
+// monitor-screen.ts is the model. Symbols are drawn at their start position.
 
 type MonScreen = GrafcetStudioProject.MonitorScreen;
 type MonItem = GrafcetStudioProject.MonitorItem;
@@ -29,6 +29,10 @@ const mon = {
   views: {} as Record<string, MonBox>,
   history: MON.newHistory(),
   catalog: { devices: [], tags: [] } as GrafcetStudioMonitorScreen.Catalog,
+  /** What the flows do with each device. */
+  uses: new Map<string, GrafcetStudioMonitorScreen.Use[]>(),
+  /** Items out of view while the screen is shown: not drawn, not updated. */
+  hidden: new Set<string>(),
   /** Drawn groups by item id. */
   nodes: new Map<string, SVGGElement>(),
   labels: new Map<string, SVGGElement>()
@@ -72,6 +76,7 @@ function monReadCatalog(): void {
     label: entry.label, format: entry.format, comment: String((entry.data as { comment?: string }).comment || ''),
     signals: entry.source === 'unit' ? gvtGetUnitSigList() : varsGetApi().gvtGetSigList(varsGetContext(), entry.data as GrafcetStudioProject.ProjectVariable, cache)
   })));
+  mon.uses = MON.usesByDevice((project.diagrams || []).map(d => ({ id: d.id, steps: pmStepsOf(d.id) })));
 }
 
 // ---- Drawing -----------------------------------------------------------------------------------------------
@@ -83,6 +88,7 @@ function monRenderAll(props = true): void {
   monEl('monitor-main-panel')?.classList.toggle('ms-design', mon.design);
   monRenderBar();
   monRenderScreen();
+  monitorLiveRendered();
   if (props) monRenderProps();
   historyUpdateUi();
 }
@@ -97,6 +103,7 @@ function monBuildPanel(): void {
     + '<p class="ms-hint" id="ms-hint"></p>'
     + '<div class="ms-group ms-zoom"><button type="button" class="ms-btn" data-zoom="1.25" aria-label="Thu nhỏ">−</button><button type="button" class="ms-btn" data-zoom="0.8" aria-label="Phóng to">+</button>'
     + '<button type="button" class="ms-btn" data-zoom="0">Vừa khung</button></div></div></div>'
+    + '<section class="ms-alarms" id="ms-alarms" aria-label="Cảnh báo" hidden></section>'
     + '<div class="ms-foot" id="ms-foot" role="status"></div>';
   panel.querySelector('.ms-zoom')?.addEventListener('click', e => {
     const button = (e.target as HTMLElement).closest<HTMLElement>('[data-zoom]');
@@ -104,6 +111,10 @@ function monBuildPanel(): void {
   });
   const svg = monEl<SVGSVGElement>('ms-svg');
   svg?.addEventListener('wheel', e => { e.preventDefault(); const p = monPoint(e); monZoom(e.deltaY > 0 ? 1.15 : 1 / 1.15, p); }, { passive: false });
+  monEl('ms-alarms')?.addEventListener('click', mlAlarmsClicked);
+  monEl('ms-foot')?.addEventListener('click', e => { if ((e.target as HTMLElement).closest('[data-connect]')) showPlcMonitor(); });
+  // Another size of the tab shows other items (the detail panel, the flow table).
+  if (svg) new ResizeObserver(() => { if (monitorTabOpen()) monCull(); }).observe(svg);
   monInitDesigner(panel);
 }
 
@@ -126,17 +137,20 @@ function monItemName(item: MonItem): string {
   return [kind, item.variable || MON.textOf(item, item.type === 'text' ? 'text' : 'label')].filter(Boolean).join(' ');
 }
 
+/** Kinds that show something of their own when picked while viewing. */
+const monOpens = (item: MonItem): boolean => ['device', 'bool', 'number'].indexOf(MON.specOf(item.type)?.source || '') >= 0 && item.type !== 'text' && item.type !== 'rect' || item.type === 'step';
 const monPlace = (item: MonItem): string => `translate(${item.x} ${item.y}) rotate(${item.angle})`;
 const monLabelPlace = (item: MonItem): string => `translate(${item.x + MON.numberOf(item, 'labelX')} ${item.y + MON.numberOf(item, 'labelY')})`;
 
 function monNodeHtml(item: MonItem): string {
   const b = MON.boxOf(item);
-  return `<g class="ms-item" data-id="${esc2(item.id)}" transform="${monPlace(item)}"${mon.design ? ` tabindex="0" role="button" aria-label="${esc2(monItemName(item))}"` : ''}>`
-    + `<rect class="ms-hit" x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" rx="4"/>${GrafcetStudioMonitorSymbols.symbol(item, item.type === 'step' ? monFlowText(item) : undefined)}</g>`;
+  const act = mon.design || monOpens(item), stops = item.type === 'servo' ? GrafcetStudioMonitorLive.stopsOf(mon.uses.get((item.variable || '').toLowerCase()) || []) : [];
+  return `<g class="ms-item${act ? ' ms-act' : ''}" data-id="${esc2(item.id)}" transform="${monPlace(item)}"${act ? ` tabindex="0" role="button" aria-label="${esc2(monItemName(item))}"` : ''}>`
+    + `<rect class="ms-hit" x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" rx="4"/>${GrafcetStudioMonitorSymbols.symbol(item, item.type === 'step' ? monFlowText(item) : undefined, stops)}</g>`;
 }
 
 function monLabelHtml(item: MonItem): string {
-  return `<g class="ms-item ms-label" data-label="${esc2(item.id)}" transform="${monLabelPlace(item)}">${GrafcetStudioMonitorSymbols.deviceLabel(item, monLabelText(item))}</g>`;
+  return `<g class="ms-item ms-label ms-act" data-label="${esc2(item.id)}" transform="${monLabelPlace(item)}">${GrafcetStudioMonitorSymbols.deviceLabel(item, monLabelText(item))}</g>`;
 }
 
 function monRenderScreen(): void {
@@ -148,7 +162,8 @@ function monRenderScreen(): void {
   svg.innerHTML = (mon.design ? '<defs><pattern id="ms-dots" width="20" height="20" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r="1"/></pattern></defs>'
     + '<rect class="ms-dots" x="-20000" y="-20000" width="40000" height="40000" fill="url(#ms-dots)"/>' : '')
     + screen.items.filter(isFrame).map(monNodeHtml).join('') + screen.items.filter(i => !isFrame(i)).map(monNodeHtml).join('')
-    + screen.items.filter(MON.hasLabel).map(monLabelHtml).join('') + '<g id="ms-over"></g>';
+    + screen.items.filter(MON.hasLabel).map(monLabelHtml).join('') + '<g id="ms-badges"></g><g id="ms-over"></g>';
+  mon.hidden.clear();
   mon.nodes = new Map(Array.from(svg.querySelectorAll<SVGGElement>('[data-id]')).map(e => [e.dataset.id || '', e] as [string, SVGGElement]));
   mon.labels = new Map(Array.from(svg.querySelectorAll<SVGGElement>('[data-label]')).map(e => [e.dataset.label || '', e] as [string, SVGGElement]));
   monApplyView();
@@ -159,17 +174,17 @@ function monRenderScreen(): void {
     hint.textContent = mon.design ? 'Kéo ký hiệu từ bên trái vào đây.' : 'Màn hình này chưa có gì. Bấm Thiết kế để vẽ.';
   }
   const foot = monEl('ms-foot');
-  if (foot) foot.textContent = mon.design
-    ? screen.items.length + '/' + MON.MAX_ITEMS + ' vật' + (MON.room(screen) ? '' : '. Đã đủ, hãy thêm màn hình mới để vẽ tiếp')
-    : 'Bản này chưa đọc PLC: màn hình chỉ hiện hình vẽ.';
+  if (!foot || !mon.design) return;
+  foot.dataset.html = '';   // no longer the line monitor-live-ui.ts wrote
+  foot.textContent = screen.items.length + '/' + MON.MAX_ITEMS + ' vật' + (MON.room(screen) ? '' : '. Đã đủ, hãy thêm màn hình mới để vẽ tiếp');
 }
 
 /** Frame and resize handle of the picked item. */
 function monRenderSelection(): void {
-  const item = mon.design ? monSelected() : undefined;
+  const item = monSelected();
   mon.nodes.forEach((node, id) => node.classList.toggle('ms-picked', !!item && id === item.id));
   mon.labels.forEach((node, id) => node.classList.toggle('ms-picked', !!item && id === item.id));
-  const over = monEl<SVGGElement>('ms-over'), handle = item && MON.handleOf(item);
+  const over = monEl<SVGGElement>('ms-over'), handle = mon.design && item && MON.handleOf(item);
   if (over) over.innerHTML = item && handle ? `<g transform="${monPlace(item)}"><circle class="ms-handle" data-handle cx="${handle.x}" cy="${handle.y}" r="6"/></g>` : '';
 }
 
@@ -189,6 +204,24 @@ function monView(): MonBox { return mon.views[mon.screenId] || (mon.views[mon.sc
 function monApplyView(): void {
   const v = monView();
   monEl<SVGSVGElement>('ms-svg')?.setAttribute('viewBox', [v.x, v.y, v.w, v.h].join(' '));
+  monCull();
+}
+
+/** While viewing, items out of view are taken out of the drawing. Coming back they show the values of now. */
+function monCull(): void {
+  const svg = monEl<SVGSVGElement>('ms-svg');
+  if (mon.design || !svg || !svg.clientWidth || !svg.clientHeight) return;
+  // The view is centred in the tab: with another shape than the tab's, more than the view is seen.
+  const v = monView(), scale = Math.min(svg.clientWidth / v.w, svg.clientHeight / v.h), w = svg.clientWidth / scale, h = svg.clientHeight / scale;
+  const x = v.x + (v.w - w) / 2, y = v.y + (v.h - h) / 2;
+  let back = false;
+  monScreen().items.forEach(item => {
+    const b = MON.extentOf(item), hide = b.x > x + w || b.x + b.w < x || b.y > y + h || b.y + b.h < y;
+    if (hide === mon.hidden.has(item.id)) return;
+    if (hide) mon.hidden.add(item.id); else { mon.hidden.delete(item.id); back = true; }
+    [mon.nodes.get(item.id), mon.labels.get(item.id)].forEach(node => { if (node) node.style.display = hide ? 'none' : ''; });
+  });
+  if (back) mlDraw(Date.now());
 }
 
 /** factor > 1 shows more; 0 fits the screen in the tab. `at` stays under the pointer. */
