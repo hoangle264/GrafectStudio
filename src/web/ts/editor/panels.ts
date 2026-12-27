@@ -6,6 +6,7 @@
 
 declare function drawGrid(): void;
 declare function loadProject(): void;
+declare function checkStorageSoon(): void;
 declare function renderTabs(): void;
 declare function renderTree(): void;
 declare function applyView(): void;
@@ -154,6 +155,7 @@ function initPanelResizers(): void {
 function init(): void {
   loadPanelState();
   loadProject();
+  checkStorageSoon();
   drawGrid();
   renderTabs();
   renderTree();

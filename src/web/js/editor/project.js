@@ -19,6 +19,11 @@ const TEMPLATE_TAB_ID = '__template__';
 /** Generate Code (header button): one tab, filled by codegen/modal. Not restored on reload. */
 const CODEGEN_TAB_ID = '__codegen__';
 
+/** The tab to open next time. Full storage must not stop openTab halfway: the old flow would be saved under the new id. */
+function rememberActiveTab(id) {
+  try { localStorage.setItem('gf2-active', id); } catch (_) { /* only the last tab is forgotten */ }
+}
+
 function showMainView(view) {
   const panels = {
     vars: document.getElementById('gvt-main-panel'),
@@ -79,7 +84,7 @@ function openVarsTab() {
   flushActiveDiagramIfNeeded();
   if(!openTabs.find(t=>t.id===VARS_TAB_ID)) openTabs.push({id:VARS_TAB_ID});
   activeDiagramId = VARS_TAB_ID;
-  localStorage.setItem('gf2-active', VARS_TAB_ID);
+  rememberActiveTab(VARS_TAB_ID);
   showMainView('vars');
   selIds.clear();
   renderTabs();
@@ -92,7 +97,7 @@ function openIOMappingTab() {
   flushActiveDiagramIfNeeded();
   if(!openTabs.find(t=>t.id===IO_MAPPING_TAB_ID)) openTabs.push({id:IO_MAPPING_TAB_ID});
   activeDiagramId = IO_MAPPING_TAB_ID;
-  localStorage.setItem('gf2-active', IO_MAPPING_TAB_ID);
+  rememberActiveTab(IO_MAPPING_TAB_ID);
   showMainView('iomap');
   selIds.clear();
   renderTabs();
@@ -104,7 +109,7 @@ function openMonitorTab() {
   flushActiveDiagramIfNeeded();
   if(!openTabs.find(t=>t.id===MONITOR_TAB_ID)) openTabs.push({id:MONITOR_TAB_ID});
   activeDiagramId = MONITOR_TAB_ID;
-  localStorage.setItem('gf2-active', MONITOR_TAB_ID);
+  rememberActiveTab(MONITOR_TAB_ID);
   showMainView('monitor');
   selIds.clear();
   renderTabs();
@@ -117,7 +122,7 @@ function openStructTab(devId) {
   const tabId = STRUCT_TAB_PREFIX + devId;
   if(!openTabs.find(t=>t.id===tabId)) openTabs.push({id:tabId});
   activeDiagramId = tabId;
-  localStorage.setItem('gf2-active', tabId);
+  rememberActiveTab(tabId);
   showMainView('struct');
   renderTabs();
   renderTree();
@@ -223,7 +228,7 @@ function openTab(id) {
   // Check if already open
   if (!openTabs.find(t=>t.id===id)) openTabs.push({id});
   activeDiagramId = id;
-  localStorage.setItem('gf2-active', id);
+  rememberActiveTab(id);
   // Load diagram data
   const data = loadDiagramData(id);
   if (data) {

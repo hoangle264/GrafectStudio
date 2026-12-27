@@ -581,19 +581,11 @@ function aiChatRender(): void {
   body.scrollTop = body.scrollHeight;
 }
 
-function aiChatDiagramKey(id: string): string {
-  return 'gf2-diag-' + id;
-}
-
-function aiChatReadStorage(key: string): string | null {
-  try { return localStorage.getItem(key); } catch (_) { return null; }
-}
-
 function aiChatTakeSnapshot(extraDiagramIds?: string[]): AiProjectSnapshot {
   if (typeof flushState === 'function' && activeDiagramId && !isVirtualTab(activeDiagramId)) flushState();
   const ids = (project.diagrams || []).map(function(d) { return d.id; }).concat(extraDiagramIds || []);
   const diagrams: Record<string, string | null> = {};
-  ids.forEach(function(id) { if (id) diagrams[id] = aiChatReadStorage(aiChatDiagramKey(id)); });
+  ids.forEach(function(id) { if (id) diagrams[id] = GrafcetStudioStorePersistence.readDiagramText(id); });
   return { project: JSON.stringify(project), diagrams };
 }
 
@@ -634,10 +626,8 @@ function aiChatUndoProposal(proposalId: string): void {
   const touched = Object.keys(before.diagrams).concat(Object.keys(record.undo.after.diagrams));
   touched.forEach(function(id) {
     const raw = Object.prototype.hasOwnProperty.call(before.diagrams, id) ? before.diagrams[id] : null;
-    try {
-      if (raw === null) localStorage.removeItem(aiChatDiagramKey(id));
-      else localStorage.setItem(aiChatDiagramKey(id), raw);
-    } catch (_) { /* storage unavailable */ }
+    if (raw === null) GrafcetStudioStorePersistence.deleteDiagramData(id);
+    else GrafcetStudioStorePersistence.writeDiagramText(id, raw);
   });
   project = JSON.parse(before.project);
   const context = aiChatMakeApplyContext();

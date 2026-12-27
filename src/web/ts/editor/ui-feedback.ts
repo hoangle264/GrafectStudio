@@ -6,6 +6,7 @@
 
 declare function openTab(id: string): void;
 declare function renderTabs(): void;
+declare function exportProject(): Promise<void>;
 
 interface DialogChoice<T> {
   label: string;
@@ -200,32 +201,69 @@ function runUndoableProjectChange(doneMessage: string, change: () => boolean | v
 // ── Save status (status bar) ───────────────────────────────
 
 let saveFailed = false;
+let savedAt = '';
+let storageShare = 0;
+let storageTimer: ReturnType<typeof setTimeout> | undefined;
+/** The highest storage level already announced: each one is announced once per start of the app. */
+let storageLevelShown = 0;
+
+function showSaveStatus(): void {
+  const el = document.getElementById('s-save');
+  if (!el) return;
+  const level = GrafcetStudioStorePersistence.storageLevel(storageShare);
+  el.classList.toggle('s-save-error', saveFailed || level === 2);
+  el.classList.toggle('s-save-warn', !saveFailed && level === 1);
+  if (saveFailed) {
+    el.textContent = '⚠ Not saved';
+    el.title = 'Last save failed — use File > Export Project to keep a copy';
+    return;
+  }
+  const percent = storageShare ? Math.max(1, Math.floor(storageShare * 100)) + '%' : '';
+  el.textContent = '✓ Saved' + (savedAt ? ' ' + savedAt : '') + (percent ? ' · ' + percent : '');
+  el.title = 'All changes are saved automatically in the app' + (percent ? '. Storage used: ' + percent : '');
+}
+
+/** Measures the storage a moment after the last save, and reminds the user to keep a file when it fills up. */
+function checkStorageSoon(): void {
+  clearTimeout(storageTimer);
+  storageTimer = setTimeout(function() {
+    storageShare = GrafcetStudioStorePersistence.storageShare();
+    showSaveStatus();
+    const level = GrafcetStudioStorePersistence.storageLevel(storageShare);
+    if (level <= storageLevelShown || saveFailed) return;
+    // There is one toast at a time: do not take the place of one with an Undo button.
+    if (document.querySelector('.toast')) { checkStorageSoon(); return; }
+    storageLevelShown = level;
+    const percent = Math.floor(storageShare * 100) + '%';
+    toast(level === 2
+      ? 'App storage is almost full (' + percent + '): new changes may soon not be saved. Export the project to a file.'
+      : 'App storage is ' + percent + ' full. Export the project to keep a copy on disk.', {
+      kind: level === 2 ? 'error' : 'warn',
+      duration: 15000,
+      action: { label: 'Export', run: function() { void exportProject(); } }
+    });
+  }, 1500);
+}
 
 /** Called after every localStorage write; shows the last save time or a failure. */
 function noteSaveResult(ok: boolean): void {
-  const el = document.getElementById('s-save');
+  checkStorageSoon();
   if (ok) {
     saveFailed = false;
-    if (!el) return;
     const t = new Date();
-    const hhmm = String(t.getHours()).padStart(2, '0') + ':' + String(t.getMinutes()).padStart(2, '0');
-    el.textContent = '✓ Saved ' + hhmm;
-    el.title = 'All changes are saved automatically';
-    el.classList.remove('s-save-error');
+    savedAt = String(t.getHours()).padStart(2, '0') + ':' + String(t.getMinutes()).padStart(2, '0');
+    showSaveStatus();
     return;
   }
   // Notify once per failure streak, not on every keystroke.
   if (!saveFailed) notifyError('Could not save: browser storage is full or unavailable. Export the project to keep your work.');
   saveFailed = true;
-  if (el) {
-    el.textContent = '⚠ Not saved';
-    el.title = 'Last save failed — use File > Export Project to keep a copy';
-    el.classList.add('s-save-error');
-  }
+  showSaveStatus();
 }
 
 Object.assign(window, {
   noteSaveResult,
+  checkStorageSoon,
   choiceDialog,
   confirmDialog,
   showBusy,
