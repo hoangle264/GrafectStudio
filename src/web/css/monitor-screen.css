@@ -64,6 +64,20 @@
 .ms-nopicture{fill:rgba(255,255,255,.03);stroke:#8d95a1;stroke-dasharray:4 4;}
 .ms-filename{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:var(--fs-sm);}
 .ms-lost{color:#facc15;}
+.ms-letter{font:700 12px var(--font-mono);fill:#d7dce3;}
+.ms-tank{fill:#33383f;stroke:#aab2bd;stroke-width:1.6;}
+.ms-level{fill:#5b6b7d;}
+.ms-liquid-water{fill:#3d6577;}
+.ms-liquid-chemical{fill:#8a7a35;}
+.ms-liquid-mud{fill:#7a5a33;}
+/* While viewing, a level is only shown once it was read */
+#monitor-main-panel:not(.ms-design) .ms-level{display:none;}
+.ms-limit{fill:none;stroke:#facc15;stroke-width:2;}
+.ms-limit-name{font:700 11px var(--font-mono);fill:#facc15;}
+.ms-pipe-line{fill:none;stroke:#8d95a1;stroke-width:2;stroke-linejoin:round;}
+.ms-pipe-arrow{fill:#8d95a1;}
+.ms-flow{fill:none;stroke:#fff;stroke-width:2.6;stroke-dasharray:7 13;display:none;}
+.ms-pipe-hit{fill:none;stroke:transparent;stroke-width:14;}
 .ms-iconline{stroke:#59616d;stroke-width:4;}
 .ms-tag,.ms-name,.ms-dim,.ms-state,.ms-value,.ms-note{font:12px var(--font-mono);fill:#d7dce3;}
 .ms-tag,.ms-state{font-weight:700;}
@@ -82,6 +96,14 @@
 .ms-design .ms-item{pointer-events:auto;cursor:move;}
 .ms-act:hover > .ms-hit{fill:rgba(255,255,255,.05);}
 .ms-picked > .ms-hit,.ms-item:focus-visible > .ms-hit{stroke:#93c5fd;stroke-width:2;}
+.ms-pipe.ms-picked > .ms-pipe-line,.ms-pipe:focus-visible > .ms-pipe-line{stroke:#93c5fd;stroke-width:3;}
+.ms-pipe.ms-picked > .ms-pipe-arrow,.ms-pipe:focus-visible > .ms-pipe-arrow{fill:#93c5fd;}
+.ms-pipe:hover > .ms-pipe-hit{stroke:rgba(255,255,255,.08);}
+.ms-design .ms-item.ms-pipe{cursor:pointer;}
+.ms-port{cursor:crosshair;outline:none;}
+.ms-port-dot{fill:#2b2f36;stroke:#93c5fd;stroke-width:2;}
+.ms-port:hover > .ms-port-dot,.ms-port:focus-visible > .ms-port-dot,.ms-port-on > .ms-port-dot{fill:#93c5fd;stroke:#fff;}
+.ms-lib button[aria-pressed=true]{border-color:#93c5fd;background:#3a4656;}
 .ms-handle{fill:#fff;stroke:#0067ab;stroke-width:2;cursor:ew-resize;}
 
 /* Values of the PLC (monitor-live-ui.ts) */
@@ -106,6 +128,19 @@
 .ms-err > .ms-state{fill:#f87171;}
 .ms-err > .ms-body,.ms-err > .ms-slide{fill:#5a3438;stroke:#f87171;}
 .ms-label.ms-err > .ms-hit{fill:rgba(248,113,113,.16);stroke:#f87171;}
+.ms-on > .ms-runs{fill:#9aa3ae;}
+.ms-on > .ms-letter{fill:#111;}
+#ms-svg .ms-on > .ms-letter{stroke:none;}
+.ms-on.ms-motor > .ms-state{fill:#4ade80;}
+.ms-chip.ms-motor.ms-on,.ms-big.ms-motor.ms-on{color:#4ade80;}
+.ms-warn > .ms-tank{stroke:#facc15;}
+.ms-flows > .ms-pipe-line{stroke:#aab2bd;}
+.ms-flows > .ms-pipe-arrow{fill:#e2e7ed;}
+.ms-flows > .ms-flow{display:inline;animation:ms-flow 1.2s steps(10) infinite;}
+@keyframes ms-flow{to{stroke-dashoffset:-20;}}
+/* Many items: lit without dashes that would have to run */
+.ms-still .ms-flows > .ms-flow{display:none;}
+.ms-still .ms-flows > .ms-pipe-line{stroke:#fff;}
 .ms-off{opacity:.5;}
 .ms-hide{visibility:hidden;}
 #ms-svg .ms-badge text{stroke:none;font:700 13px var(--font-mono);fill:#111;}
@@ -117,8 +152,8 @@
 @keyframes ms-blink{from{opacity:1;}to{opacity:.25;}}
 /* Connection lost: grey, and nothing moves, so it is not taken for a running machine */
 .ms-stale #ms-svg{filter:grayscale(1);opacity:.55;}
-.ms-stale .ms-blink{animation:none;}
-@media(prefers-reduced-motion:reduce){.ms-moves,.ms-jaw,.ms-mark{transition:none;}.ms-blink{animation:none;}}
+.ms-stale .ms-blink,.ms-stale .ms-flow{animation:none;}
+@media(prefers-reduced-motion:reduce){.ms-moves,.ms-jaw,.ms-mark{transition:none;}.ms-blink,.ms-flows > .ms-flow{animation:none;}}
 
 .ms-foot .ms-btn{height:22px;margin-left:8px;}
 .ms-alarms{flex-shrink:0;display:flex;flex-direction:column;max-height:150px;background:#23272d;border-top:1px solid #3d434d;font-size:var(--fs-sm);}

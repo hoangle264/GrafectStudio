@@ -31,8 +31,34 @@ namespace GrafcetStudioDeviceLibrary {
     ErrorSignal: 'errorSignal',
     ErrorIdSignal: 'errorIdSignal',
     ErrorCodeId: 'errorCodeId',
-    ErrorCode: 'errorCode'
+    ErrorCode: 'errorCode',
+    MonitorSymbol: 'monitorSymbol'
   } as const;
+  /** Field of a signal of the monitor section: 'monitor.' + its key. */
+  export const MONITOR_FIELD = 'monitor.';
+
+  // ---- Monitoring screens ("Giám sát" tab) -----------------------------------------------------------------
+
+  /** `role`: what the signal means to the monitoring screen (Roles in monitor-live.ts). */
+  export interface MonitorSignal { key: string; role: string; label: string; }
+
+  /**
+   * Symbols a device type can have on the monitoring screens, and the signals that tell its state: the keys of the
+   * optional "monitor" section, e.g. { "symbol": "valve", "open": "ZSO" }. DeviceLibraryFile.cs has the same symbols.
+   */
+  export const MONITOR_SYMBOLS: Record<string, { label: string; signals: MonitorSignal[] }> = {
+    cylinder: { label: 'Cylinder', signals: [{ key: 'work', role: 'work', label: 'At work' }, { key: 'home', role: 'home', label: 'At home' },
+      { key: 'toWork', role: 'toWork', label: 'Command to work' }, { key: 'toHome', role: 'toHome', label: 'Command to home' }] },
+    servo: { label: 'Servo', signals: [{ key: 'point', role: 'point', label: 'Point number' }, { key: 'inPosition', role: 'inPosition', label: 'In position' }] },
+    robot: { label: 'Robot', signals: [{ key: 'program', role: 'program', label: 'Program / point number' }, { key: 'busy', role: 'busy', label: 'Busy' },
+      { key: 'done', role: 'done', label: 'Done' }, { key: 'atHome', role: 'atHome', label: 'At home' }] },
+    pump: { label: 'Pump', signals: [{ key: 'run', role: 'work', label: 'Running' }, { key: 'toRun', role: 'toWork', label: 'Command to run' }] },
+    mixer: { label: 'Mixer', signals: [{ key: 'run', role: 'work', label: 'Running' }, { key: 'toRun', role: 'toWork', label: 'Command to run' }] },
+    valve: { label: 'Valve', signals: [{ key: 'open', role: 'work', label: 'Open' }, { key: 'closed', role: 'home', label: 'Closed' },
+      { key: 'toOpen', role: 'toWork', label: 'Command to open' }, { key: 'toClose', role: 'toHome', label: 'Command to close' }] }
+  };
+  const monitorSignals = (symbol: string): MonitorSignal[] =>
+    (Object.prototype.hasOwnProperty.call(MONITOR_SYMBOLS, symbol) ? MONITOR_SYMBOLS[symbol].signals : []);
 
   // ---- Devices.json form (as DeviceLibrary.cs reads it) ----------------------------------------------------
 
@@ -44,7 +70,9 @@ namespace GrafcetStudioDeviceLibrary {
   }
   export interface FileErrorCode { id?: string; code?: number | null; message?: string; }
   export interface FileError { errorSignal?: string; errorIdSignal?: string; codes?: FileErrorCode[] | null; }
-  export interface FileDevice { deviceId?: string; name?: string; commands?: Record<string, FileCommand | null> | null; error?: FileError | null; }
+  /** "symbol", and a signal per key of MONITOR_SYMBOLS. */
+  export type FileMonitor = Record<string, string | null | undefined>;
+  export interface FileDevice { deviceId?: string; name?: string; commands?: Record<string, FileCommand | null> | null; error?: FileError | null; monitor?: FileMonitor | null; }
   export interface FileLibrary { devices?: (FileDevice | null)[] | null; }
 
   // ---- Edited form -----------------------------------------------------------------------------------------
@@ -70,6 +98,8 @@ namespace GrafcetStudioDeviceLibrary {
     errorSignal: string;
     errorIdSignal: string;
     codes: ErrorCode[];
+    /** Monitoring screens: '' = symbol and signals are worked out from the Struct Data; signals by key of MONITOR_SYMBOLS. */
+    monitor: { symbol: string; signals: Record<string, string> };
   }
 
   /** commandIndex / row point at the edited rows; the host's issues carry the command name only. */
@@ -99,7 +129,7 @@ namespace GrafcetStudioDeviceLibrary {
   }
 
   export function newDevice(deviceId = ''): Device {
-    return { deviceId, name: deviceId, commands: [], errorSignal: '', errorIdSignal: '', codes: [] };
+    return { deviceId, name: deviceId, commands: [], errorSignal: '', errorIdSignal: '', codes: [], monitor: { symbol: '', signals: {} } };
   }
 
   /** A value command writes a register: it has a value signal or a data type (DeviceLibraryFile.IsValueKind). */
@@ -137,9 +167,25 @@ namespace GrafcetStudioDeviceLibrary {
           id: text(code.id),
           code: code.code === null || code.code === undefined ? '' : String(code.code),
           message: code.message || ''
-        }))
+        })),
+        monitor: monitorFrom(device.monitor)
       };
     });
+  }
+
+  /** A symbol of a later version stays, with its signals, until another one is picked. */
+  function monitorFrom(file: FileMonitor | null | undefined): Device['monitor'] {
+    const signals: Record<string, string> = {}, source = file || {};
+    Object.keys(source).forEach(key => { if (key !== 'symbol' && text(source[key])) signals[key] = text(source[key]); });
+    return { symbol: text(source.symbol), signals };
+  }
+
+  /** The section as it is written; nothing without a symbol. */
+  function monitorNode(device: Device): FileMonitor | null {
+    const { symbol, signals } = device.monitor, out: FileMonitor = { symbol: text(symbol) };
+    if (!out.symbol) return null;
+    Object.keys(signals).forEach(key => { if (text(signals[key])) out[key] = text(signals[key]); });
+    return out;
   }
 
   /** Whole number of 0 or more, else null (shown as an error). */
@@ -182,6 +228,8 @@ namespace GrafcetStudioDeviceLibrary {
             codes: device.codes.map(code => ({ id: text(code.id), code: parseCode(code.code), message: code.message }))
           };
         }
+        const monitor = monitorNode(device);
+        if (monitor) file.monitor = monitor;
         return file;
       })
     };
@@ -233,6 +281,7 @@ namespace GrafcetStudioDeviceLibrary {
         codes: error.codes.map(code => ({ id: text(code.id), code: code.code === undefined ? null : code.code, message: code.message || '' }))
       };
     }
+    if (file.monitor) out.monitor = file.monitor;
     return out;
   }
 
@@ -347,6 +396,11 @@ namespace GrafcetStudioDeviceLibrary {
         checkSignal(command.complete.sensor, Field.Complete, 'Complete signal', at);
       });
 
+      const symbol = text(device.monitor.symbol), roles = device.monitor.signals;
+      if (symbol && !Object.prototype.hasOwnProperty.call(MONITOR_SYMBOLS, symbol)) add(Level.Warning, `Monitor symbol '${symbol}' is not known, so the monitoring screens go by the signal names.`, { field: Field.MonitorSymbol });
+      if (!symbol && Object.keys(roles).length) add(Level.Warning, 'Monitor signals without a symbol are not used, and are dropped on Save.', { field: Field.MonitorSymbol });
+      if (symbol) Object.keys(roles).forEach(key => checkSignal(roles[key], MONITOR_FIELD + key, `Monitor signal ${key}`));
+
       checkSignal(device.errorSignal, Field.ErrorSignal, 'Error signal');
       checkSignal(device.errorIdSignal, Field.ErrorIdSignal, 'ErrorID signal');
       if (device.codes.length === 0) return;
@@ -392,6 +446,24 @@ namespace GrafcetStudioDeviceLibrary {
     const own = issues.filter(issue => issue.deviceIndex === deviceIndex && issue.row === row && issue.field === field);
     if (own.some(issue => issue.level === Level.Error)) return Level.Error;
     return own.length ? Level.Warning : '';
+  }
+
+  const isMonitorField = (field: string): boolean => field === Field.MonitorSymbol || field.indexOf(MONITOR_FIELD) === 0;
+
+  /** Worst level of the issues on the Monitor tab. */
+  export function monitorLevel(issues: Issue[], deviceIndex: number): string {
+    return deviceLevel(issues.filter(issue => isMonitorField(issue.field || '')), deviceIndex);
+  }
+
+  /** Signals to ask for in the form of a symbol. */
+  export function monitorSignalsOf(symbol: string): MonitorSignal[] { return monitorSignals(text(symbol)); }
+
+  /** The signals a device of the library names for its symbol, by role. Null when it names no symbol known here. */
+  export function monitorRoles(device: FileDevice | null | undefined): { symbol: string; roles: Record<string, string> } | null {
+    const section = device && device.monitor, symbol = text(section && section.symbol), roles: Record<string, string> = {};
+    if (!section || !Object.prototype.hasOwnProperty.call(MONITOR_SYMBOLS, symbol)) return null;
+    monitorSignals(symbol).forEach(signal => { if (text(section[signal.key])) roles[signal.role] = text(section[signal.key]); });
+    return { symbol, roles };
   }
 
   /** Worst level of the issues that belong to a tab: the commands, or the error signals and codes. */

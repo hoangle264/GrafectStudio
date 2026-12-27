@@ -74,6 +74,8 @@ function monSelect(id: string): void {
 
 /** `settle`: added by a click, so the item looks for a free spot. A drop stays where the user put it. */
 function monAdd(type: string, x: number, y: number, settle = false): void {
+  if (type === 'pipe') { monPiping(true); return; }
+  mon.piping = false;
   // The file first: without one there is nothing to put on the screen.
   if (type === 'picture') { monPickPicture('', x, y); return; }
   monCommit(() => {
@@ -125,7 +127,7 @@ function monAction(action: string): void {
   const item = monSelected(), screen = monScreen();
   if (action === 'undo' || action === 'redo') { monitorHistoryStep(action); return; }
   if (action === 'grid') { mon.grid = !mon.grid; monRenderBar(); return; }
-  if (!item) return;
+  if (!item || (action !== 'delete' && MON.isPipe(item))) return;
   monCommit(() => {
     if (action === 'copy') { const copy = MON.duplicateItem(screen, item.id); if (copy) mon.selected = copy.id; }
     if (action === 'turn') MON.rotateItem(item, 90, MON.clusterOf(screen.items, item));
@@ -139,7 +141,7 @@ function monitorKey(e: KeyboardEvent): void {
   if (monDrag || (e.target as HTMLElement).closest('input, textarea, select') || document.querySelector('.modal-bg.show')) return;
   const mod = e.ctrlKey || e.metaKey, key = e.key.toLowerCase(), item = monSelected();
   const arrow = ({ arrowleft: [-1, 0], arrowright: [1, 0], arrowup: [0, -1], arrowdown: [0, 1] } as Record<string, [number, number]>)[key];
-  const focused = (e.target as Element).closest('#ms-svg [data-id]');
+  const focused = (e.target as Element).closest('#ms-svg [data-id]'), port = (e.target as Element).closest<SVGGElement>('#ms-svg [data-port]');
   let run: (() => void) | null = null;
   if (!mon.design) {
     if (key === 'escape') run = () => monSelect('');
@@ -148,12 +150,14 @@ function monitorKey(e: KeyboardEvent): void {
   else if (mod && key === 'y') run = () => monAction('redo');
   else if (mod && key === 'd') run = () => monAction('copy');
   else if (mod || e.altKey) return;
+  else if (key === 'escape' && mon.piping) run = () => { if (mon.pipeFrom) { mon.pipeFrom = null; monRenderHint(); monRenderSelection(); } else monPiping(false); };
+  else if (port && (key === 'enter' || key === ' ')) run = () => monPortPicked(port);
   else if (key === 'escape') run = () => { if (mon.attaching) { mon.attaching = false; monRenderHint(); } else monSelect(''); };
   else if (focused && mon.attaching && (key === 'enter' || key === ' ')) run = () => monAttachTo(focused.getAttribute('data-id') || '');
   else if (focused && (key === 'enter' || key === ' ')) run = () => monSelect(focused.getAttribute('data-id') || '');
   else if (item && (key === 'delete' || key === 'backspace')) run = () => monAction('delete');
   else if (item && key === 'r') run = () => monAction('turn');
-  else if (item && arrow) run = () => monCommit(() => {
+  else if (item && arrow && !MON.isPipe(item)) run = () => monCommit(() => {
     const by = e.shiftKey ? 1 : MON.GRID, group = MON.clusterOf(monScreen().items, item);
     MON.setField(item, 'x', item.x + arrow[0] * by, group);
     MON.setField(item, 'y', item.y + arrow[1] * by, group);
@@ -168,18 +172,18 @@ function monRenderBar(): void {
   if (!screens || !tools || !mode) return;
   screens.innerHTML = monScreens().map(s => `<button type="button" class="ms-btn" data-screen="${esc2(s.id)}" aria-pressed="${s.id === mon.screenId}">${esc2(s.name)}</button>`).join('')
     + (mon.design ? '<button type="button" class="ms-btn" data-screen="">+ Màn hình</button>' : '');
-  const item = monSelected(), full = !MON.room(monScreen()), noCopy = !!item && MON.room(monScreen()) < MON.clusterOf(monScreen().items, item).length;
-  const off = (action: string): boolean => (action === 'undo' || action === 'redo' ? !monitorHistoryCan(action) : action !== 'grid' && (!item || (action === 'copy' && noCopy)));
+  const item = monSelected(), full = !MON.room(monScreen()), noCopy = !!item && MON.room(monScreen()) < MON.copiedWith(monScreen(), item).length;
+  const off = (action: string): boolean => (action === 'undo' || action === 'redo' ? !monitorHistoryCan(action) : action !== 'grid' && (!item || (action === 'copy' && noCopy) || (action !== 'delete' && MON.isPipe(item))));
   tools.innerHTML = mon.design ? MON_TOOLS.map(([action, text, title]) => `<button type="button" class="ms-btn" data-tool="${action}" title="${title}"${off(action) ? ' disabled' : ''}`
     + `${action === 'grid' ? ` aria-pressed="${mon.grid}"` : ''}>${text}</button>`).join('') : '';
   mode.textContent = mon.design ? 'Xong' : 'Thiết kế';
-  monEl('ms-lib')?.querySelectorAll('button').forEach(b => { b.disabled = full; });
+  monEl('ms-lib')?.querySelectorAll('button').forEach(b => { b.disabled = full; if (b.dataset.new === 'pipe') b.setAttribute('aria-pressed', String(mon.piping)); });
 }
 
 function monInitDesigner(panel: HTMLElement): void {
   const lib = monEl('ms-lib'), svg = monEl<SVGSVGElement>('ms-svg');
   if (!lib || !svg) return;
-  lib.innerHTML = '<h3>Kéo vào màn hình</h3><div class="ms-lib-grid">' + MON.TYPES.map(type =>
+  lib.innerHTML = '<h3>Kéo vào màn hình</h3><div class="ms-lib-grid">' + MON.TYPES.reduce<string[]>((all, type) => all.concat(type === 'pipeEnd' ? [type, 'pipe'] : type), []).map(type =>
     `<button type="button" data-new="${type}">${GrafcetStudioMonitorSymbols.icon(type)}<span>${esc2(MON.SPECS[type].name)}</span></button>`).join('') + '</div>';
   panel.querySelector('.ms-bar')?.addEventListener('click', e => {
     const button = (e.target as HTMLElement).closest<HTMLElement>('button');
@@ -225,6 +229,7 @@ function monInitDesigner(panel: HTMLElement): void {
     const button = (e.target as HTMLElement).closest<HTMLElement>('[data-new]');
     if (dragged) { dragged = false; return; }
     if (!button) return;
+    if (button.dataset.new === 'pipe') { monPiping(!mon.piping); return; }
     monAdd(button.dataset.new || '', mon.view.x + mon.view.w / 2, mon.view.y + mon.view.h / 2, true);
   });
   const file = document.createElement('input');
@@ -256,6 +261,11 @@ function monPointerDown(e: PointerEvent): void {
   // A field of the Properties panel being typed in is taken over first (its change event).
   if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
   if (!mon.design || e.button !== 0) { start('pan', mon.view.x, mon.view.y); return; }
+  if (mon.piping) {
+    const port = target.closest<SVGGElement>('[data-port]');
+    if (port) { e.preventDefault(); monPortPicked(port); } else start('pan', mon.view.x, mon.view.y);
+    return;
+  }
   if (mon.attaching) { e.preventDefault(); if (node) monAttachTo(id); return; }
   const picked = monSelected();
   if (picked && target.closest('[data-handle]')) { start('size', 0, 0, picked); return; }
@@ -263,6 +273,8 @@ function monPointerDown(e: PointerEvent): void {
     monSelect(id);
     const item = monSelected();
     if (!item) return;
+    // A pipe has no place of its own: it follows what it joins.
+    if (MON.isPipe(item)) { start('pan', mon.view.x, mon.view.y); return; }
     if (node.dataset.label) start('label', MON.numberOf(item, 'labelX'), MON.numberOf(item, 'labelY'), item);
     else start('move', item.x, item.y, item);
     return;
@@ -308,7 +320,56 @@ function monRedraw(group: MonItem[], resized: boolean): void {
     place.replaceWith(holder.firstElementChild!);
   } else place?.setAttribute('transform', monPlaceIn(item, carrier));
   group.forEach(i => mon.labels.get(i.id)?.setAttribute('transform', monLabelPlace(i)));
+  monMovePipes(group);
   monRenderSelection();
+}
+
+// ---- Pipes -------------------------------------------------------------------------------------------------
+
+/** "Ống nối" on or off: while it is on, a click on a port and another one joins them. */
+function monPiping(on: boolean): void {
+  if (on) monSelect('');
+  mon.piping = on && MON.room(monScreen()) > 0;
+  mon.pipeFrom = null;
+  monRenderHint();
+  monRenderSelection();
+  monRenderBar();
+}
+
+/** The mode stays on, so several pipes can be drawn one after the other. */
+function monPortPicked(node: SVGGElement): void {
+  const end: GrafcetStudioMonitorScreen.PipeEnd = { itemId: node.dataset.of || '', port: Number(node.dataset.port) }, from = mon.pipeFrom;
+  const again = !!from && from.itemId === end.itemId && from.port === end.port;
+  if (from && !again) {
+    const problem = MON.joinProblem(monScreen(), from, end);
+    if (problem) { toast(problem, { kind: 'warn' }); return; }
+    mon.pipeFrom = null;
+    monCommit(() => { MON.addPipe(monScreen(), from, end); });
+    return;
+  }
+  mon.pipeFrom = again ? null : end;
+  monRenderHint();
+  monRenderSelection();
+}
+
+function monPipeProps(pipe: MonItem): string {
+  const end = (key: 'from' | 'to', label: string): string => {
+    const item = monItem(MON.endOf(pipe, key).itemId);
+    return `<div class="pg-row"><div class="pg-name">${label}</div><div class="pg-val"><span class="ms-filename">${esc2(item ? monItemName(item) : '?')}</span></div></div>`;
+  };
+  return monGroup('ms-item', 'Ống nối', end('from', 'Từ') + end('to', 'Tới')
+    + '<div class="ms-prop-actions"><button type="button" class="btn" data-do="turnpipe">Đổi chiều</button><button type="button" class="btn r" data-do="droppipe">Xoá ống</button></div>')
+    + '<div class="pg-hint">Ống tự đi theo khi dời thiết bị. Ống sáng khi cả hai phía thông tới bồn hoặc đầu ống, qua bơm đang chạy và van đang mở.</div>';
+}
+
+/** Which signals tell the state of a pump, mixer or valve: a wrong guess shows before the PLC is there. */
+function monRolesHint(item: MonItem): string {
+  const device = MON.deviceOf(item, mon.catalog), roles = device && GrafcetStudioMonitorLive.rolesFor(item, device.signals.map(s => s.name), monLibraryDevice(device.format));
+  if (!roles || !roles.process) return '';
+  const valve = roles.process === 'valve';
+  const found = [[valve ? 'đã mở' : 'đang chạy', roles.work], ['đã đóng', roles.home], [valve ? 'lệnh mở' : 'lệnh chạy', roles.toWork], ['lệnh đóng', roles.toHome], ['lỗi', roles.error]]
+    .filter(([, name]) => name).map(([what, name]) => what + ': ' + name);
+  return '<div class="pg-hint">' + esc2(found.length ? 'Đọc ' + found.join(', ') + '.' : 'Không nhận ra tín hiệu nào.') + ' Chưa đúng thì chọn lại ở Device Library, tab Monitor.</div>';
 }
 
 // ---- Clusters ----------------------------------------------------------------------------------------------
@@ -418,7 +479,7 @@ function monVariableRow(item: MonItem, source: 'device' | 'bool' | 'number'): st
     .map(d => monOption(d.label, d.comment ? d.label + ' ' + d.comment : d.label, value)).join('');
   const others = list(false);
   return monChoice('variable', 'Thiết bị', monOption('', '(chưa gán)', value) + (current && !device ? monOption(current, current + ' (không còn trong project)', value) : '')
-    + list(true) + (others ? `<optgroup label="Loại khác">${others}</optgroup>` : ''));
+    + list(true) + (others ? `<optgroup label="Loại khác">${others}</optgroup>` : '')) + monRolesHint(item);
 }
 
 function monRenderProps(): void {
@@ -443,6 +504,7 @@ function monFillProps(box: HTMLElement): void {
       + '<div class="pg-hint">Kéo ký hiệu từ thư viện vào, rồi chọn thiết bị ở đây. Bấm một vật để sửa.</div>';
     return;
   }
+  if (MON.isPipe(item)) { box.innerHTML = monPipeProps(item); return; }
   const spec = MON.specOf(item.type);
   const fields = (spec ? spec.fields : []).filter(f => !f.hidden && !/^label[XY]$/.test(f.key));
   box.innerHTML = monGroup('ms-item', spec ? spec.name : 'Ký hiệu của bản mới hơn', (spec && spec.source ? monVariableRow(item, spec.source) : '')
@@ -474,6 +536,8 @@ function monPropClicked(e: Event): void {
   const item = monSelected();
   if (action === 'attach') { mon.attaching = true; monRenderHint(); }
   if (action === 'free' && item) monCommit(() => { MON.attachItem(monScreen(), item.id, ''); });
+  if (action === 'turnpipe' && item) monCommit(() => MON.turnPipe(item));
+  if (action === 'droppipe') monAction('delete');
   if (action === 'picture' && item) monPickPicture(item.id);
   if (action === 'start') { monTryReset(); monRenderProps(); }
   if (action === 'drop' && monScreens().length > 1) {

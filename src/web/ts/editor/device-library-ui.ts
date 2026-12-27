@@ -13,7 +13,7 @@ const DL = GrafcetStudioDeviceLibrary;
 const DL_MODAL_ID = 'modal-device-library';
 const DL_PATH_INPUT_ID = 'cg-device-library-path';
 
-const enum DlTab { Commands = 'commands', Errors = 'errors', Json = 'json' }
+const enum DlTab { Commands = 'commands', Errors = 'errors', Monitor = 'monitor', Json = 'json' }
 
 // Edited values that are not issue fields (DL.Field names those).
 const DL_KIND_FIELD = 'kind';
@@ -81,6 +81,7 @@ let dlPendingFocus: string | null = null;
 const DL_DEVICE_ID_KEY = 'device-id';
 const DL_ERROR_SIGNAL_KEY = 'error-signal';
 const DL_ERROR_ID_SIGNAL_KEY = 'error-id-signal';
+const dlMonitorKey = (field: string): string => 'mon-' + field;
 const DL_COMMAND_KEY_SUFFIX: Record<string, string> = {
   [GrafcetStudioDeviceLibrary.Field.Command]: 'name',
   [GrafcetStudioDeviceLibrary.Field.DriveSignal]: 'drive',
@@ -162,6 +163,8 @@ function receiveDeviceLibrarySaved(message: DlSavedMessage): void {
     state.unknownKeys = [];
     state.savedNote = message.backupPath ? `Saved (backup: ${wsFileName(message.backupPath)})` : 'Saved';
     if (typeof cgUpdateAssetPathStatus === 'function') cgUpdateAssetPathStatus();
+    // The "Giám sát" tab goes by this file too.
+    if (typeof flowStatusLoadLibrary === 'function') flowStatusLoadLibrary();
   } else {
     state.error = message.error || 'The device library was not saved.';
     state.hostIssues = message.issues || [];
@@ -266,6 +269,9 @@ function dlGoto(issue: DlIssue): void {
   } else if (field === DL.Field.ErrorCodeId || field === DL.Field.ErrorCode) {
     state.tab = DlTab.Errors;
     dlPendingFocus = issue.row === undefined || issue.row === null ? null : dlCodeKey(issue.row, field);
+  } else if (field === DL.Field.MonitorSymbol || field.startsWith(DL.MONITOR_FIELD)) {
+    state.tab = DlTab.Monitor;
+    dlPendingFocus = dlMonitorKey(field);
   } else if (commandIndex >= 0) {
     state.tab = DlTab.Commands;
     dlPendingFocus = field ? dlCommandKey(commandIndex, field) : dlCommandKey(commandIndex, DL.Field.Command);
@@ -376,16 +382,16 @@ function dlLevelClass(level: string): string {
  * A signal cell: a list of the Struct Data's leaf signals (plus empty), or a text box when the project has no
  * Struct Data of that name. A value missing from the list is still shown, marked "(not found)".
  */
-function dlSignalCell(signals: string[] | null, value: string, key: string, data: string, level: string, label: string): string {
+function dlSignalCell(signals: string[] | null, value: string, key: string, data: string, level: string, label: string, none = ''): string {
   const cls = dlLevelClass(level);
   if (!signals) {
-    return `<input class="dl-inp${cls}" data-key="${key}" ${data} value="${dlAttr(value)}" placeholder="signal path" aria-label="${dlAttr(label)}">`;
+    return `<input class="dl-inp${cls}" data-key="${key}" ${data} value="${dlAttr(value)}" placeholder="${none || 'signal path'}" aria-label="${dlAttr(label)}">`;
   }
   const current = value.trim();
   const missing = current && signals.indexOf(current) < 0
     ? `<option value="${dlAttr(current)}" selected>${esc(current)} (not found)</option>` : '';
   const options = signals.map(signal => `<option value="${dlAttr(signal)}"${signal === current ? ' selected' : ''}>${esc(signal)}</option>`).join('');
-  return `<select class="dl-sel${cls}" data-key="${key}" ${data} aria-label="${dlAttr(label)}"><option value=""${current ? '' : ' selected'}>—</option>${missing}${options}</select>`;
+  return `<select class="dl-sel${cls}" data-key="${key}" ${data} aria-label="${dlAttr(label)}"><option value=""${current ? '' : ' selected'}>${esc(none || '—')}</option>${missing}${options}</select>`;
 }
 
 function dlDeviceListHtml(state: DlState, issues: DlIssue[]): string {
@@ -481,6 +487,26 @@ function dlErrorsHtml(device: DlDevice, deviceIndex: number, issues: DlIssue[], 
     </div>`;
 }
 
+/** How the monitoring screens show the device type: only needed where the signal names do not tell. */
+function dlMonitorHtml(device: DlDevice, deviceIndex: number, issues: DlIssue[], signals: string[] | null): string {
+  const symbol = device.monitor.symbol.trim(), known = Object.keys(DL.MONITOR_SYMBOLS), field = DL.Field.MonitorSymbol;
+  const option = (value: string, label: string): string => `<option value="${dlAttr(value)}"${value === symbol ? ' selected' : ''}>${esc(label)}</option>`;
+  return `
+    <div class="dl-top dl-top-flat">
+      <label class="dl-field">Symbol on the monitoring screens
+        <select class="dl-sel${dlLevelClass(DL.fieldLevel(issues, deviceIndex, null, field))}" data-key="${dlMonitorKey(field)}" data-device-field="${field}">
+          ${option('', 'Automatic, from the signal names')}${known.map(key => option(key, DL.MONITOR_SYMBOLS[key].label)).join('')}${symbol && known.indexOf(symbol) < 0 ? option(symbol, symbol + ' (not known)') : ''}
+        </select></label>
+      ${DL.monitorSignalsOf(symbol).map(signal => {
+        const name = DL.MONITOR_FIELD + signal.key;
+        return `<label class="dl-field">${esc(signal.label)}
+        ${dlSignalCell(signals, device.monitor.signals[signal.key] || '', dlMonitorKey(name), `data-device-field="${name}"`, DL.fieldLevel(issues, deviceIndex, null, name), signal.label, 'found by its name')}</label>`;
+      }).join('')}
+    </div>
+    <div class="dl-under"><span class="dl-muted">Optional. Used by the “Giám sát” tab only, not by code generation. Pick a symbol when the tab does not know the device,
+      and a signal when the tab takes the wrong one.</span></div>`;
+}
+
 function dlJsonHtml(device: DlDevice): string {
   return `
     <p class="dl-muted dl-json-note">What Save writes for this device (read-only).</p>
@@ -515,9 +541,11 @@ function dlEditorHtml(state: DlState, issues: DlIssue[], structs: GrafcetStudioD
       <div class="dl-tabs" role="tablist">
         ${dlTabButton(state, DlTab.Commands, 'Commands', DL.tabLevel(issues, index, false), device.commands.length)}
         ${dlTabButton(state, DlTab.Errors, 'Errors', DL.tabLevel(issues, index, true), device.codes.length)}
+        ${dlTabButton(state, DlTab.Monitor, 'Monitor', DL.monitorLevel(issues, index), null)}
         ${dlTabButton(state, DlTab.Json, 'JSON preview', '', null)}
       </div>
       <div class="dl-body">${state.tab === DlTab.Errors ? dlErrorsHtml(device, index, issues, signals)
+        : state.tab === DlTab.Monitor ? dlMonitorHtml(device, index, issues, signals)
         : state.tab === DlTab.Json ? dlJsonHtml(device) : dlCommandsHtml(device, index, issues, signals)}</div>
     </div>`;
 }
@@ -717,6 +745,9 @@ function dlApply(target: HTMLInputElement | HTMLSelectElement): void {
   else if (deviceField === 'name') dlSetDeviceName(device, target.value);
   else if (deviceField === DL.Field.ErrorSignal) device.errorSignal = target.value;
   else if (deviceField === DL.Field.ErrorIdSignal) device.errorIdSignal = target.value;
+  // Other symbols read other signals.
+  else if (deviceField === DL.Field.MonitorSymbol) device.monitor = { symbol: target.value, signals: {} };
+  else if (deviceField && deviceField.startsWith(DL.MONITOR_FIELD)) device.monitor.signals[deviceField.slice(DL.MONITOR_FIELD.length)] = target.value;
   else if (codeRow !== null) {
     const code = device.codes[Number(codeRow)];
     const field = target.getAttribute('data-field');

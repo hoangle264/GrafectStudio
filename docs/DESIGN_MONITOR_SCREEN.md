@@ -1,6 +1,6 @@
 # Màn hình giám sát (tab Giám sát)
 
-Ngày: 2026-12-25, sửa 2026-12-27 · Trạng thái: **GĐ 1 đến 4 đã code** (nhánh `feat/monitor-screen`, `feat/monitor-screen-live`, `feat/monitor-screen-motion`, `feat/monitor-screen-picture`), GĐ 2 và 3 chưa thử với PLC thật. GĐ 5 chưa. Demo chạy với PLC mô phỏng: [monitor-screen/demo.html](monitor-screen/demo.html) (mở bằng trình duyệt).
+Ngày: 2026-12-25, sửa 2026-12-27 · Trạng thái: **GĐ 1 đến 5 đã code** (nhánh `feat/monitor-screen`, `feat/monitor-screen-live`, `feat/monitor-screen-motion`, `feat/monitor-screen-picture`, `feat/monitor-screen-process`), GĐ 2, 3 và 5 chưa thử với PLC thật. Demo chạy với PLC mô phỏng: [monitor-screen/demo.html](monitor-screen/demo.html) (mở bằng trình duyệt).
 
 | Trạm trộn | Van kẹt | Cụm chuyển động | Thiết kế |
 |---|---|---|---|
@@ -25,7 +25,7 @@ Trả lời nhanh ba câu: máy đang ở step nào, đang chờ tín hiệu gì
 | 8 | Phải tính trước chuyện **lag** khi có nhiều vật (mục 6) |
 | 9 | Máy có **bàn xoay servo / robot**: hỗ trợ trục xoay ở GĐ 3 (mục 5) |
 | 10 | Servo **không cần biến lỗi** (chỉ chạy mô phỏng). Thiết bị không khai báo `error` thì không có trạng thái lỗi và không sinh cảnh báo |
-| 11 | Bơm và van dùng **struct riêng**, chưa có trong project; thêm vào Excel trước GĐ 5 (mục 3) |
+| 11 | Bơm và van dùng **struct riêng**, chưa có trong project; thêm vào Excel khi dùng. App nhận tín hiệu theo tên, sai thì chọn ở Device Library (mục 3) |
 | 12 | **Giới hạn số vật** mỗi màn hình: tối đa 300, tính cả ống (mục 6). Máy lớn thì chia nhiều màn hình |
 | 13 | Ký hiệu xi lanh **không có mũi tên chiều chạy**. Chiều đi đọc ở dòng thông tin: "Tới LSH", "Tới LSL" |
 | 14 | **Giới hạn diện tích**: mỗi màn hình là một khung cố định 1280 × 720, không phải canvas vô hạn. Vẫn zoom được, nhưng chỉ trong khung (mục 5). Vẫn giữ giới hạn 300 vật |
@@ -45,7 +45,7 @@ interface MonitorItem {
   variable?: string;               // tên biến thiết bị, hoặc tag của đèn / ô số / bồn
   props: Record<string, unknown>;  // hành trình, góc xoay, ngưỡng, nhãn...
 }
-// ống: props.from / props.to = { itemId, port }. Không lưu đường đi, app tự tính.
+// ống: type 'pipe', props.from / props.to = { itemId, port }. Không lưu đường đi, app tự tính.
 ```
 
 - Lưu **tên biến**, không lưu địa chỉ. Địa chỉ lấy lúc đọc, nên đổi địa chỉ trong Excel không làm hỏng màn hình. Biến không còn → vật hiện "chưa gán", không xoá.
@@ -61,27 +61,37 @@ interface MonitorItem {
 - Chỉ `export.ts` đọc và ghi file project, nên không có đường nào khác phải mang ảnh theo.
 
 ### Loại thiết bị → ký hiệu
-Thêm mục tuỳ chọn `monitor` cho mỗi thiết bị trong `Devices.json`:
+Mục tuỳ chọn `monitor` cho mỗi thiết bị trong `Devices.json`, sửa ở **Device Library → tab Monitor**:
 
 ```json
-{ "deviceId": "cylinder", "monitor": { "symbol": "cylinder", "work": "LSH", "home": "LSL" } }
+{ "deviceId": "Valve", "monitor": { "symbol": "valve", "open": "ZSO", "closed": "ZSC", "toOpen": "Cmd.Open" } }
 ```
 
-- Không có mục này thì suy từ `commands[].complete.sensor` (đã có LSH/LSL, `Status.INP`). Không suy được thì người dùng chọn trong Device Library.
+| `symbol` | Tín hiệu |
+|---|---|
+| `cylinder` | `work`, `home`, `toWork`, `toHome` |
+| `servo` | `point`, `inPosition` |
+| `robot` | `program`, `busy`, `done`, `atHome` |
+| `pump`, `mixer` | `run` (đang chạy), `toRun` (lệnh) |
+| `valve` | `open`, `closed`, `toOpen`, `toClose` |
+
+- Không có mục này thì app suy từ tên struct, tên tín hiệu và `commands`. Chỉ cần điền chỗ app nhận sai: tín hiệu bỏ trống vẫn được tìm theo tên.
+- Mục này chỉ dùng cho tab Giám sát, sinh code không đọc.
+- Tín hiệu lỗi vẫn lấy từ mục `error`. Bơm, van, cánh khuấy không khai báo thì app tìm `Error`, `Alarm`, `Fault` trong struct.
 - Xi lanh xoay **không phải** loại thiết bị mới: vẫn là Cylinder, chỉ khác ký hiệu.
-- Băng tải, giác hút, cảm biến, cánh khuấy: chưa có trong `Devices.json`, phải thêm.
-- Bơm và van: struct riêng, xem ngay dưới.
+- Băng tải, giác hút, cảm biến: chưa có ký hiệu.
 
-### Struct bơm và van (đề xuất, chưa chốt)
-Tên dưới đây lấy từ demo, để có chỗ bắt đầu. Khi có struct thật thì dùng tên thật và khai báo vai trò của từng tín hiệu trong mục `monitor`.
+### Struct bơm và van
+Chưa có struct thật. Tên dưới đây lấy từ demo và app nhận ra ngay. Thêm theo cách đang có: sheet struct trong Excel → Sync → thêm thiết bị trong Device Library.
 
-| Struct | Tín hiệu tối thiểu | Tuỳ chọn |
-|---|---|---|
-| Bơm | `Cmd.Run`, `Status.Run` | `Status.Error`, `Status.ErrorID` |
-| Van | `Cmd.Open`, `ZSO`, `ZSC` | `Status.Error`, `Status.ErrorID` |
+| Struct | Tín hiệu tối thiểu | Tuỳ chọn | Tên khác cũng nhận |
+|---|---|---|---|
+| Bơm, cánh khuấy | `Cmd.Run`, `Status.Run` | `Status.Error`, `Status.ErrorID` | `Running`, `RunFB`; `Cmd.Start`, `CmdRun` |
+| Van | `Cmd.Open`, `ZSO`, `ZSC` | `Cmd.Close`, `Status.Error`, `Status.ErrorID` | `Opened`, `Closed`, `OpenFB`, `CloseFB` |
 
-Thêm theo cách đang có: sheet struct trong Excel → Sync → thêm thiết bị trong Device Library.
-Van không có công tắc hành trình thì hiện theo lệnh, ghi rõ "theo lệnh" để không hiểu nhầm là đã mở thật.
+- Struct có `ZSO` hoặc `ZSC` là van. Bơm nhận theo tên struct (`Pump`, `Bom`), cánh khuấy cũng vậy (`Mixer`, `Agitator`), vì tín hiệu của hai loại giống nhau.
+- Van không có công tắc hành trình, hoặc bơm không có phản hồi chạy, thì hiện theo lệnh và ghi "Theo lệnh" để không hiểu nhầm là đã mở / chạy thật.
+- Properties của bơm, van, cánh khuấy ghi rõ app đang đọc tín hiệu nào, thấy sai ngay khi chưa nối PLC.
 
 ### Bảng điểm servo
 Tên điểm và vị trí lấy từ **Excel**, app chỉ xem. Sheet `Points` (tuỳ chọn): `Variable | PointNo | Name | Position | Unit` (`mm` cho trục thẳng, `deg` cho bàn xoay).
@@ -107,8 +117,9 @@ Dùng lại PLC Monitor ([DESIGN_PLC_MONITOR.md](DESIGN_PLC_MONITOR.md)); **C# k
 | Servo, bàn xoay servo | `PointNo` + `INP`. Vạch điểm trên trục là các số điểm dùng trong flow, chia đều. Tuỳ chọn, chưa code: biến vị trí thực |
 | Tay kẹp | như xi lanh; "Kẹp khi" chọn Work (LSH) hoặc Home (LSL). Hiện KẸP / MỞ |
 | Robot | bit đang chạy → ĐANG CHẠY; hết chạy thì XONG, HOME, hoặc DỪNG. Dòng thông tin: "CT 3 · 1,2 s", chạy xong thì "CT 3 · hết 4,2 s". Không có bit đang chạy thì chỉ nói điều biết chắc: CHƯA XONG, RỜI HOME |
-| Van | ZSO → mở, ZSC → đóng, còn lại → đang đi |
-| Bơm, cánh khuấy, băng tải | có phản hồi chạy → RUN; mới có lệnh → START |
+| Van | ZSO → MỞ, ZSC → ĐÓNG, còn lại → ĐANG ĐI. Thiếu công tắc ở đầu nào thì đầu đó hiện theo lệnh |
+| Bơm, cánh khuấy | có phản hồi chạy → RUN; mới có lệnh → START; còn lại → STOP |
+| Bồn | một biến số. "Mức khi đầy" đổi giá trị thành chiều cao cột nước. Ngưỡng thấp / cao như ô số |
 | Ống | sáng khi cả hai phía thông tới bồn hoặc đầu ống qua bơm đang chạy và van đang mở |
 
 ### Cảnh báo
@@ -156,6 +167,14 @@ Khi code (2026-12-27) đổi so với bản thiết kế: toạ độ lưu theo 
 
 ### Ống
 Nối hai đầu nối, đường đi vuông góc tự tính lại khi dời thiết bị. Chưa cho chỉnh tay đường đi.
+
+Khi code (2026-12-27):
+- Bấm "Ống nối" trong thư viện thì các đầu nối hiện ra; bấm đầu ống đi ra rồi đầu ống đi tới. Chế độ này giữ nguyên để nối tiếp, Esc để thôi.
+- Bơm, van, đầu ống có 2 đầu nối; bồn có 5 (hai trên nắp, hai bên hông, một dưới đáy). Một đầu nối nhận nhiều ống. Cánh khuấy không có đầu nối: đặt lên bồn rồi gắn vào bồn.
+- Ống chỉ chọn, đổi chiều và xoá được; không dời, xoay hay nhân đôi riêng. Xoá thiết bị thì xoá luôn ống của nó. Nhân đôi cả cụm thì chép luôn các ống nằm trong cụm.
+- Ống sáng khi mỗi phía đi tiếp được, qua bơm đang chạy và van đang mở, tới bồn hoặc tới chỗ không còn ống nào nối tiếp; mạch vòng kín cũng tính. Bơm, van chưa gán thiết bị thì coi như chặn.
+- Ống tránh đi ngược và tránh ra ngoài khung, nhưng không tự tránh các thiết bị khác.
+- Bơm, van gắn trên trục chuyển động: khi trục chạy, ống vẫn đứng ở vị trí đầu.
 
 ### Ảnh máy
 SVG, PNG, JPG, WebP. SVG giữ dạng vector; thiếu `viewBox` thì tự thêm; vẽ qua thẻ `<image>` nên script trong file không chạy. Bản vẽ nét đen tự đổi thành nét sáng. DWG/DXF phải xuất ra SVG trước.
@@ -214,6 +233,13 @@ Quy tắc bắt buộc khi code:
 
 Máy dao động nhiều giữa các lượt, nên ba dòng đầu coi như ngang nhau.
 
+Đo ống ngày 2026-12-27 (Chrome headless, PLC giả lập, mỗi tin đổi mọi bơm, van và mức bồn):
+
+| Màn hình | Cập nhật (giữa / 90%) | Tin không đổi gì |
+|---|---|---|
+| 85 vật, 42 ống, có vạch chạy | 1,4 / 2,4 ms | 0,6 ms |
+| 292 vật, 144 ống, tắt vạch chạy | 3,4 / 6,5 ms | 1,0 ms |
+
 Chưa đo: tải OPC UA thật. Giới hạn PLC khoảng 2.000 mục theo dõi.
 
 ## 7. Hình thức (theo mẫu WWTP-01 DCS)
@@ -257,7 +283,7 @@ Mỗi giai đoạn dùng được ngay và là một nhánh riêng. Số dòng l
 | 2 (đã code, chờ thử với PLC) | Đọc PLC: trạng thái, chữ và khối chỉ hiện khi một bit = 1, khung chi tiết, cảnh báo, mất kết nối, quy tắc chống lag | ~700 | Thử với OPC UA server trong test, sau đó với PLC ở công ty |
 | 3 (đã code, chờ thử với PLC) | Cụm chuyển động, xi lanh xoay, bàn xoay servo, robot (ký hiệu), tay kẹp, "Thử chuyển động"; sheet `Points` | ~500 | Ba quy tắc cụm và quy tắc quay hết vòng ở mục 5 có test |
 | 4 (đã code) | Ảnh máy SVG, PNG, JPG, WebP | ~200 | Export rồi Import ở máy khác vẫn có ảnh |
-| 5 | Bơm, van, bồn, cánh khuấy, ống; mục `monitor` trong Device Library | ~600 | Dựng lại được màn Trạm trộn của demo. Cần có struct bơm và van trước |
+| 5 (đã code, chờ thử với PLC) | Bơm, van, bồn, cánh khuấy, ống; mục `monitor` trong Device Library | ~600 | Dựng lại được màn Trạm trộn của demo |
 
 Sau GĐ 2 nên dừng để dùng thử trên máy thật rồi mới làm tiếp.
 
@@ -272,7 +298,9 @@ Sau GĐ 2 nên dừng để dùng thử trên máy thật rồi mới làm tiế
 - [ ] Robot: app nhận đúng tín hiệu; ĐANG CHẠY / XONG / HOME, số chương trình và thời gian khớp với máy.
 - [ ] Cụm: các trục đi cùng nhau, tay kẹp hiện KẸP / MỞ đúng.
 - [ ] Bảng điểm: Sync sheet `Points`, vạch và tên điểm đúng.
+- [ ] Bơm: START rồi RUN, van: ĐÓNG / ĐANG ĐI / MỞ khớp với máy. Ống sáng đúng lúc có dòng chảy.
+- [ ] Bồn: mức và cảnh báo ngưỡng đúng.
 - [ ] Số tag của một màn hình thật và tốc độ cập nhật.
 
 **Câu hỏi**
-1. Trước GĐ 5: struct bơm và van thật có những tín hiệu nào?
+1. Struct bơm và van thật có những tín hiệu nào? Không chặn việc gì: khi có thì xem app có nhận đúng không, sai thì chọn ở Device Library, tab Monitor.

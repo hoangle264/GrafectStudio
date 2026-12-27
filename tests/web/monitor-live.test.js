@@ -3,7 +3,7 @@ const fs = require('fs'), vm = require('vm'), path = require('path');
 const repo = path.resolve(__dirname, '..', '..');
 const sandbox = { console, Date };
 vm.createContext(sandbox);
-for (const [file, name] of [['plc-monitor', 'GrafcetStudioPlcMonitor'], ['flow-status', 'GrafcetStudioFlowStatus'], ['monitor-screen', 'GrafcetStudioMonitorScreen'], ['monitor-live', 'GrafcetStudioMonitorLive']])
+for (const [file, name] of [['device-library', 'GrafcetStudioDeviceLibrary'], ['plc-monitor', 'GrafcetStudioPlcMonitor'], ['flow-status', 'GrafcetStudioFlowStatus'], ['monitor-screen', 'GrafcetStudioMonitorScreen'], ['monitor-live', 'GrafcetStudioMonitorLive']])
   vm.runInContext(fs.readFileSync(path.join(repo, 'src/web/js/editor/' + file + '.js'), 'utf8') + '\nthis.' + name + ' = ' + name + ';', sandbox);
 const M = sandbox.GrafcetStudioMonitorScreen, L = sandbox.GrafcetStudioMonitorLive;
 
@@ -84,6 +84,28 @@ run('robot: stopped half way is not a finished run', () => { const t = walk([[R(
 run('robot: another program while running starts a new time', () => L.infoText(walk([[R(1, 0, 1, 1), 0], [R(3, 1, 0, 0), 1000], [R(4, 1, 0, 0), 3000]]), rb(ROBOT), T0 + 3500), 'OK CT 4 · 0,5 s');
 run('robot: error by its own signals', () => L.errorOf(rb(ROBOT), reader({ 'Status.Alarm': 1, 'Status.AlarmCode': 12 })), 'OK Lỗi mã 12');
 run('robot: tags to read', () => { const k = M.catalog([{ label: 'RB01', format: 'Robot', signals: signals(ROBOT) }]), b = L.bind([{ id: 's', name: 's', items: [robotItem()] }], k, null, n => n); return L.tagsToRead(b, 's', '').join() + ' / ' + L.tagsToRead(b, null, '').join(); }, 'OK RB01.Status.ProgramNo,RB01.Status.Busy,RB01.Status.Done,RB01.Status.AtHome,RB01.Status.Alarm,RB01.Status.AlarmCode / RB01.Status.Alarm,RB01.Status.AlarmCode');
+
+// ---- Pumps, mixers, valves
+const kind = (type, signals, entry) => L.rolesFor({ id: 'i', type, props: {} }, signals, entry), named = r => [r.work, r.home, r.toWork, r.toHome].join();
+const VALVE = ['Cmd.Open', 'ZSO', 'ZSC', 'Status.Error'], vlv = kind('valve', VALVE), spring = kind('valve', ['Cmd.Open']), half = kind('valve', ['Cmd.Open', 'Cmd.Close', 'ZSO']);
+const pmp = kind('pump', ['Cmd.Run', 'Status.Run']), blind = kind('pump', ['Cmd.Run']);
+const V = (roles, values) => L.deviceState('valve', roles, reader(values)), P = (roles, run, cmd) => L.deviceState('pump', roles, reader({ 'Status.Run': run, 'Cmd.Run': cmd }));
+run('process roles: the command and what comes back are told apart', () => [named(pmp), named(vlv), vlv.error, named(kind('mixer', ['Running', 'CmdRun'])), named(kind('valve', ['Status.Opened', 'Status.Closed', 'Cmd.Open', 'Cmd.Close']))].join(' '), 'OK Status.Run,,Cmd.Run, ZSO,ZSC,Cmd.Open, Status.Error Running,,CmdRun, Status.Opened,Status.Closed,Cmd.Open,Cmd.Close');
+run('process roles: the monitor section wins, for its own symbol only, with signals the struct has', () => {
+  const entry = { deviceId: 'P', monitor: { symbol: 'pump', run: 'di_kontakt', toRun: 'nope' } }, s = ['Cmd.Run', 'Status.Run', 'DI_Kontakt'];
+  return [named(kind('pump', s, entry)), named(kind('mixer', s, entry)), named(L.rolesFor({ id: 'c', type: 'gripper', props: {} }, ['A', 'B'], { monitor: { symbol: 'cylinder', work: 'A', home: 'B' } }))].join(' ');
+}, 'OK DI_Kontakt,,Cmd.Run, Status.Run,,Cmd.Run, A,B,,');
+run('robot roles: item, then library, then name', () => { const entry = { monitor: { symbol: 'robot', busy: 'Status.X', done: 'Status.Y' } }, s = ROBOT.concat('Status.X', 'Status.Y'), r = L.rolesFor(robotItem({ sigBusy: 'Status.Done' }), s, entry); return [r.busy, r.done, r.atHome].join(); }, 'OK Status.Done,Status.Y,Status.AtHome');
+run('pump: RUN, START, STOP, unread', () => [P(pmp, 1, 1), P(pmp, 0, 1), P(pmp, 0, 0), P(pmp, null, 1), P(pmp, 1, null)].map(s => s.text + ':' + s.tone).join(' '), 'OK RUN:on START:go STOP: CHƯA ĐỌC ĐƯỢC:off RUN:on');
+run('pump without feedback: by the command, and it says so', () => [P(blind, null, 1), P(blind, null, 0)].map(s => s.text + ' ' + L.infoText(walk([[s, 0]]), blind, T0 + 3000)).join(' / '), 'OK RUN Theo lệnh · ≥ 3 s / STOP Theo lệnh · ≥ 3 s');
+run('pump: how long it runs, and how long it waits', () => { const t = [[P(pmp, 0, 0), 0], [P(pmp, 0, 1), 1000], [P(pmp, 1, 1), 1800]]; return L.infoText(walk(t.slice(0, 2)), pmp, T0 + 1500) + ' / ' + L.infoText(walk(t), pmp, T0 + 6800) + ' / ' + walk(t).took.work; }, 'OK Chờ chạy · 0,5 s / Đã 5 s / 800');
+run('valve: open, closed, under way, both, unread', () => [[1, 0], [0, 1], [0, 0], [1, 1], [0, null]].map(([ZSO, ZSC]) => V(vlv, { ZSO, ZSC, 'Cmd.Open': 1 }).text).join(), 'OK MỞ,ĐÓNG,ĐANG ĐI,CẢ 2 CẢM BIẾN,CHƯA ĐỌC ĐƯỢC');
+run('valve: where it goes, and told but not moving', () => { const shut = V(vlv, { ZSO: 0, ZSC: 1, 'Cmd.Open': 0 }), told = V(vlv, { ZSO: 0, ZSC: 1, 'Cmd.Open': 1 }), go = V(vlv, { ZSO: 0, ZSC: 0, 'Cmd.Open': 1 }); return L.infoText(walk([[shut, 0], [told, 1000]]), vlv, T0 + 3000) + ' / ' + L.infoText(walk([[shut, 0], [go, 1000]]), vlv, T0 + 1400); }, 'OK Có lệnh mở · ≥ 3 s / Tới ZSO · 0,4 s');
+run('valve without limit switches: by the command, marked', () => [1, 0, null].map(c => { const s = V(spring, { 'Cmd.Open': c }); return s.text + (s.told ? '*' : ''); }).join(), 'OK MỞ*,ĐÓNG*,CHƯA ĐỌC ĐƯỢC');
+run('valve with one switch: the other end by the command', () => [[1, 1, 0], [0, 1, 0], [0, 0, 1], [0, 0, 0]].map(([ZSO, open, close]) => { const s = V(half, { ZSO, 'Cmd.Open': open, 'Cmd.Close': close }); return s.text + (s.told ? '*' : ''); }).join(), 'OK MỞ,ĐANG ĐI,ĐÓNG*,CHƯA MỞ');
+run('nothing to go by', () => [L.deviceState('valve', kind('valve', ['X']), reader({})).text, L.deviceState('mixer', kind('mixer', ['X']), reader({})).text].join(), 'OK THIẾU ZSO, ZSC,THIẾU TÍN HIỆU');
+run('process tags, and one device drawn as two kinds', () => { const k = M.catalog([{ label: 'VL', format: 'Valve', signals: signals(VALVE) }]), one = (id, type) => ({ id, type, variable: 'VL', props: {} }), b = L.bind([{ id: 's', name: 's', items: [one('a', 'valve'), one('b', 'pump')] }], k, null, n => n); return L.tagsToRead(b, 's', '').join() + ' ' + b.map(x => x.roles.process).join(); }, 'OK VL.ZSO,VL.ZSC,VL.Cmd.Open,VL.Status.Error valve,motor');
+run('tank: level by its full mark, alarm by its limits', () => { const tank = { id: 't', type: 'tank', props: { max: 200, high: 180, low: null, unit: 'l' } }; return [-5, 50, 200, 999].map(v => L.levelAt(tank, v)).join() + ' ' + L.canAlarm({ item: tank, tags: {} }) + ' ' + L.limitText(tank, L.limitState('', tank, 181)); }, 'OK 0,0.25,1,1 true Cao hơn 180 l');
 
 const number = (low, high, unit = 'MPa') => ({ id: 'n', type: 'number', props: { low, high, unit } });
 run('limits: outside, and back only 2% inside', () => { let s = ''; return [0.5, 0.61, 0.599, 0.59, 0.39].map(v => (s = L.limitState(s, number(0.4, 0.6), v)) || '-').join(); }, 'OK -,high,high,-,low');

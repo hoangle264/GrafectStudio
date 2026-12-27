@@ -23,6 +23,8 @@ namespace GrafcetStudioMonitorLive {
     codes: FileErrorCode[];
     /** Robots only. */
     program?: string; busy?: string; done?: string; atHome?: string;
+    /** Pumps, mixers, valves: `work` = running / open, `home` = closed, `toWork` = told to run / open. */
+    process?: 'motor' | 'valve';
   }
 
   const same = (a: string | null | undefined, b: string | null | undefined): boolean => String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase();
@@ -55,6 +57,43 @@ namespace GrafcetStudioMonitorLive {
     };
   }
 
+  /** Names the signals of pumps, mixers and valves go by, best first; `told` = commands. */
+  const PROCESS_NAMES = {
+    motor: { work: ['Running', 'Run', 'IsRunning', 'RunFB', 'FbRun', 'FB_Run'], home: [], toWork: ['Run', 'Start', 'On'], toHome: [] },
+    valve: { work: ['ZSO', 'Opened', 'IsOpen', 'OpenFB', 'FbOpen', 'Open'], home: ['ZSC', 'Closed', 'IsClosed', 'CloseFB', 'FbClose', 'Close'], toWork: ['Open'], toHome: ['Close'] }
+  };
+  const COMMAND_GROUP = /^(cmd|command|ctrl|control|out|output)\./i;
+
+  function processRoles(process: 'motor' | 'valve', signals: string[], roles: Roles): Roles {
+    const names = PROCESS_NAMES[process], find = (list: string[], wanted: string[]): string => {
+      for (const name of wanted) { const hit = list.find(s => same(lastPart(s), name)); if (hit) return hit; }
+      return '';
+    };
+    const told = signals.filter(s => COMMAND_GROUP.test(s)), seen = signals.filter(s => !COMMAND_GROUP.test(s));
+    // "Cmd.Open" in a group of commands, else "CmdOpen", "OpenCmd" in a flat struct.
+    const command = (wanted: string[]): string => find(told, wanted.concat(wanted.map(n => 'Ctrl' + n)))
+      || find(signals, wanted.reduce<string[]>((all, n) => all.concat('Cmd' + n, n + 'Cmd', 'Ctrl' + n), []));
+    return { ...roles, process, work: find(seen, names.work), home: find(seen, names.home), toWork: command(names.toWork), toHome: command(names.toHome),
+      error: roles.error || find(seen, ['Error', 'Alarm', 'Fault']), errorId: roles.errorId || find(seen, ['ErrorID', 'ErrorCode', 'AlarmCode']) };
+  }
+
+  /**
+   * Roles of the signals for one item: by their names, over that the monitor section of Devices.json when it is for
+   * this kind of symbol, over that what is set on the item (robots).
+   */
+  export function rolesFor(item: Item, signals: string[], device?: FileDevice | null): Roles {
+    const kind = M.kindOf(item.type), base = rolesOf(signals, device), section = GrafcetStudioDeviceLibrary.monitorRoles(device);
+    const roles = kind === 'robot' ? robotRoles(item, signals, base) : kind === 'valve' ? processRoles('valve', signals, base)
+      : kind === 'pump' || kind === 'mixer' ? processRoles('motor', signals, base) : base;
+    if (!section || section.symbol !== kind) return roles;
+    const named: Record<string, string> = {}, setOn: Record<string, string> = { program: 'sigProgram', busy: 'sigBusy', done: 'sigDone', atHome: 'sigHome' };
+    Object.keys(section.roles).forEach(role => {
+      const hit = signals.find(s => same(s, section.roles[role]));
+      if (hit && !(kind === 'robot' && M.textOf(item, setOn[role]))) named[role] = hit;
+    });
+    return { ...roles, ...named };
+  }
+
   /** Names a robot's signals go by, best first, per setting of the item. No standard exists, so each can be picked by hand instead. */
   const ROBOT_NAMES: Record<string, string[]> = {
     sigProgram: ['ProgramNo', 'ProgNo', 'PrgNo', 'Program', 'JobNo', 'Job', 'PointNo', 'Point'],
@@ -80,7 +119,7 @@ namespace GrafcetStudioMonitorLive {
   /** The signals a symbol needs to show its state. */
   export function stateSignals(type: string, roles: Roles): string[] {
     const kind = M.kindOf(type);
-    const own = kind === 'cylinder' ? [roles.work, roles.home, roles.toWork, roles.toHome] : kind === 'servo' ? [roles.point, roles.inPosition]
+    const own = kind === 'cylinder' || roles.process ? [roles.work, roles.home, roles.toWork, roles.toHome] : kind === 'servo' ? [roles.point, roles.inPosition]
       : kind === 'robot' ? [roles.program || '', roles.busy || '', roles.done || '', roles.atHome || ''] : [];
     return own.concat(alarmSignals(roles)).filter(Boolean);
   }
@@ -106,6 +145,8 @@ namespace GrafcetStudioMonitorLive {
     toward: '' | 'work' | 'home';
     /** Target of a servo, program of a robot; null when it could not be read. */
     point: number | null;
+    /** No sensor says so, only the command. */
+    told?: boolean;
   }
 
   const UNREAD = 'CHƯA ĐỌC ĐƯỢC';
@@ -133,6 +174,14 @@ namespace GrafcetStudioMonitorLive {
       if (inPosition === null) return state('off', UNREAD, 'off');
       return inPosition ? state('at ' + point, point === null ? 'ĐÃ TỚI' : 'ĐIỂM ' + point, '', { point }) : state('go', 'ĐANG ĐI', 'go', { point });
     }
+    if (roles.process === 'motor') {
+      const run = value(roles.work), command = value(roles.toWork);
+      if (!roles.work && !roles.toWork) return state('none', 'THIẾU TÍN HIỆU', 'off');
+      if (roles.work ? run === null : command === null) return state('off', UNREAD, 'off');
+      if (roles.work ? run : command) return state('work', 'RUN', 'on', { told: !roles.work });
+      return command ? state('go', 'START', 'go') : state('home', 'STOP', '', { told: !roles.work });
+    }
+    if (roles.process === 'valve') return valveState(roles, value, state);
     if (!roles.work && !roles.home) return state('none', 'THIẾU LSH, LSL', 'off');
     const work = value(roles.work), home = value(roles.home);
     const toWork = value(roles.toWork), toHome = value(roles.toHome);
@@ -143,6 +192,26 @@ namespace GrafcetStudioMonitorLive {
     if (work === null || home === null) return state('off', UNREAD, 'off', more);
     // No sensor and no command: it stands somewhere between, which is not "going".
     return toWork === 0 && toHome === 0 ? state('between', 'GIỮA HÀNH TRÌNH', 'go', more) : state('go', 'ĐANG ĐI', 'go', more);
+  }
+
+  /** With both limit switches they alone decide. An end without one is only known from the command, and says so (`told`). */
+  function valveState(roles: Roles, value: (name: string) => number | null, state: (key: string, text: string, tone: Tone, more?: Partial<DeviceState>) => DeviceState): DeviceState {
+    const open = value(roles.work), closed = value(roles.home), toOpen = value(roles.toWork), toClose = value(roles.toHome);
+    // One command only: without it the valve goes back by its spring.
+    const toward = roles.toHome ? (toOpen && !toClose ? 'work' : toClose && !toOpen ? 'home' : '') : toOpen === null ? '' : toOpen ? 'work' : 'home';
+    const more: Partial<DeviceState> = { work: !!open, home: !!closed, toward };
+    if (!roles.work && !roles.home && !roles.toWork && !roles.toHome) return state('none', 'THIẾU ZSO, ZSC', 'off');
+    if (open && closed) return state('both', 'CẢ 2 CẢM BIẾN', 'go', more);
+    if (open) return state('work', 'MỞ', 'on', more);
+    if (closed) return state('home', 'ĐÓNG', '', more);
+    if ((roles.work && open === null) || (roles.home && closed === null)) return state('off', UNREAD, 'off', more);
+    if (roles.work && roles.home) return state('go', 'ĐANG ĐI', 'go', more);
+    if (!toward) {
+      if ((roles.toWork && toOpen === null) || (roles.toHome && toClose === null)) return state('off', UNREAD, 'off', more);
+      return state('between', roles.work ? 'CHƯA MỞ' : roles.home ? 'CHƯA ĐÓNG' : 'KHÔNG CÓ LỆNH', roles.work || roles.home ? 'go' : '', more);
+    }
+    if (roles[toward]) return state('go', 'ĐANG ĐI', 'go', more);
+    return toward === 'work' ? state('work', 'MỞ', 'on', { ...more, told: true }) : state('home', 'ĐÓNG', '', { ...more, told: true });
   }
 
   const upper = (text: string, max: number): string => (text.length > max ? text.slice(0, max - 1) + '…' : text).toUpperCase();
@@ -215,12 +284,14 @@ namespace GrafcetStudioMonitorLive {
       return (point === null ? '' : (/point|pos/i.test(lastPart(roles.program)) ? 'Điểm ' : 'CT ') + point + ' · ')
         + (kind === 'go' ? lastingText(t, now) : took !== undefined ? 'hết ' + FS.durationText(took) : 'đã ' + lastingText(t, now));
     }
+    if (t.state.told) return 'Theo lệnh · ' + lastingText(t, now);
+    if (roles.process === 'motor') return (kind === 'go' ? 'Chờ chạy · ' : 'Đã ') + lastingText(t, now);
     if (kind === 'go') {
       const goal = roles.inPosition && point !== null ? 'Tới điểm ' + point : headingFor(t, roles);
       return (goal ? goal + ' · ' : '') + lastingText(t, now);
     }
     // Sent the other way but still on its sensor: that is what one looks for when a cylinder does not start.
-    if ((key === 'work' && toward === 'home') || (key === 'home' && toward === 'work')) return 'Có lệnh ' + (toward === 'work' ? 'Work' : 'Home') + ' · ' + lastingText(t, now);
+    if ((key === 'work' && toward === 'home') || (key === 'home' && toward === 'work')) return 'Có lệnh ' + (roles.process ? (toward === 'work' ? 'mở' : 'đóng') : toward === 'work' ? 'Work' : 'Home') + ' · ' + lastingText(t, now);
     const took = t.took[kind as 'work' | 'home' | 'at'];
     return tone !== 'go' && took !== undefined ? 'Đi hết ' + FS.durationText(took) : 'Đã ' + lastingText(t, now);
   }
@@ -326,6 +397,12 @@ namespace GrafcetStudioMonitorLive {
     return low === null || high === null || high <= low ? null : Math.max(0, Math.min(1, 0.25 + 0.5 * (value - low) / (high - low)));
   }
 
+  /** How full a tank is, 0 to 1. */
+  export function levelAt(item: Item, value: number): number { return Math.max(0, Math.min(1, value / (M.numberOf(item, 'max') || 1))); }
+
+  /** Kinds that show a number with limits. */
+  export function isMeter(type: string): boolean { return type === 'number' || type === 'tank'; }
+
   // ---- Alarms ----------------------------------------------------------------------------------------------
 
   /** Something that can raise an alarm, as read now; `on` null = not read, the alarm stays as it was. */
@@ -377,7 +454,7 @@ namespace GrafcetStudioMonitorLive {
   export function bind(screens: GrafcetStudioMonitorScreen.Screen[], known: GrafcetStudioMonitorScreen.Catalog,
     library: GrafcetStudioDeviceLibrary.FileLibrary | null, resolve: (name: string) => string): Bound[] {
     const devices = new Map(known.devices.map(d => [d.label.toLowerCase(), d] as [string, GrafcetStudioMonitorScreen.Device]));
-    const cache = new Map<string, { roles: Roles; tags: Record<string, string> }>();
+    const cache = new Map<string, { entry?: FileDevice; roles: Map<string, Roles>; tags: Record<string, string> }>();
     const out: Bound[] = [];
     screens.forEach(screen => screen.items.forEach(item => {
       const source = M.specOf(item.type)?.source;
@@ -387,13 +464,15 @@ namespace GrafcetStudioMonitorLive {
       if (!device) return;
       let read = cache.get(device.label);
       if (!read) {
-        const entry = ((library && library.devices) || []).find(d => !!d && same(d.deviceId, device.format));
+        const entry = ((library && library.devices) || []).find((d): d is FileDevice => !!d && same(d.deviceId, device.format));
         const tags: Record<string, string> = {};
         device.signals.forEach(s => { tags[s.name] = resolve(device.label + '.' + s.name); });
-        cache.set(device.label, read = { roles: rolesOf(device.signals.map(s => s.name), entry), tags });
+        cache.set(device.label, read = { entry, roles: new Map(), tags });
       }
-      // Which signals a robot uses is set per item.
-      const roles = M.kindOf(item.type) === 'robot' ? robotRoles(item, device.signals.map(s => s.name), read.roles) : read.roles;
+      // The same for every item of a kind, only for a robot they are set per item.
+      const kind = M.kindOf(item.type), key = kind === 'robot' ? item.id : kind;
+      let roles = read.roles.get(key);
+      if (!roles) read.roles.set(key, roles = rolesFor(item, device.signals.map(s => s.name), read.entry));
       out.push({ item, screenId: screen.id, device, roles, tags: read.tags });
     }));
     return out;
@@ -401,7 +480,7 @@ namespace GrafcetStudioMonitorLive {
 
   export function canAlarm(bound: Bound): boolean {
     const { item, roles } = bound;
-    return roles ? alarmSignals(roles).length > 0 : item.type === 'number' ? hasLimit(item) : item.type === 'lamp' && M.textOf(item, 'meaning') !== 'on';
+    return roles ? alarmSignals(roles).length > 0 : isMeter(item.type) ? hasLimit(item) : item.type === 'lamp' && M.textOf(item, 'meaning') !== 'on';
   }
 
   /** Tags of the screen shown (null = none), what can raise an alarm on every screen, and all signals of the picked device. */

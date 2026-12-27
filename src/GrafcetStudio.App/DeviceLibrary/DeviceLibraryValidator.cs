@@ -26,6 +26,9 @@ public static class DeviceLibraryField
     public const string ErrorIdSignal = "errorIdSignal";
     public const string ErrorCodeId = "errorCodeId";
     public const string ErrorCode = "errorCode";
+    public const string MonitorSymbol = "monitorSymbol";
+    /// <summary>Followed by the key of a signal in the monitor section.</summary>
+    public const string MonitorPrefix = "monitor.";
 }
 
 /// <summary>One problem of the library being edited.</summary>
@@ -131,6 +134,15 @@ public static class DeviceLibraryValidator
                 CheckSignal(command.Interlock?.Signal, DeviceLibraryField.Interlock, "Interlock signal", name);
                 CheckSignal(command.Complete?.Sensor, DeviceLibraryField.Complete, "Complete signal", name);
             }
+
+            var symbol = DeviceLibraryFile.MonitorSymbol(device);
+            var monitorSignals = DeviceLibraryFile.MonitorSignals(device).ToList();
+            if (symbol.Length > 0 && !DeviceLibraryFile.MonitorSymbols.Contains(symbol))
+                Add(DeviceLibraryIssueLevel.Warning, $"Monitor symbol '{symbol}' is not known, so the monitoring screens go by the signal names.", field: DeviceLibraryField.MonitorSymbol);
+            if (symbol.Length == 0 && monitorSignals.Count > 0)
+                Add(DeviceLibraryIssueLevel.Warning, "Monitor signals without a symbol are not used, and are dropped on Save.", field: DeviceLibraryField.MonitorSymbol);
+            if (symbol.Length > 0)
+                foreach (var (key, signal) in monitorSignals) CheckSignal(signal, DeviceLibraryField.MonitorPrefix + key, $"Monitor signal {key}");
 
             var error = device.Error;
             if (error is null) continue;

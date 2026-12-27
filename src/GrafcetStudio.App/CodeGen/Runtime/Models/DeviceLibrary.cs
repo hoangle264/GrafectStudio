@@ -126,6 +126,13 @@ public class DeviceLibraryEntry
     /// <summary>Optional: the signals an Alarm reads for this device type (Error.mnm).</summary>
     [JsonPropertyName("error")]
     public DeviceErrorSignals? Error { get; init; }
+
+    /// <summary>
+    /// Optional: "symbol" and the signals that tell its state on the monitoring screens (device-library.ts,
+    /// MONITOR_SYMBOLS). Only the web side reads it; code generation does not.
+    /// </summary>
+    [JsonPropertyName("monitor")]
+    public IDictionary<string, string?>? Monitor { get; init; }
 }
 
 public class DeviceLibraryRoot

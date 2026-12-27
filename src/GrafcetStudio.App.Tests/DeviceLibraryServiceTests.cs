@@ -347,6 +347,47 @@ public class DeviceLibraryServiceTests : IDisposable
         Assert.Equal(Sample, File.ReadAllText(path));
     }
 
+    // ---------------------------------------------------------------- Monitor section
+
+    private static string WithMonitor(string monitor) => $$"""
+        { "devices": [ { "deviceId": "Cylinder", "name": "Cylinder", "commands": { "extend": { "driveSignal": "Cmd.CtrlWork" } }, "monitor": {{monitor}} } ] }
+        """;
+
+    [Fact]
+    public void Monitor_IsKeptBySave_AndIsNotAnUnknownKey()
+    {
+        var path = WriteFile(WithMonitor("""{ "symbol": "cylinder", "work": " Status.InCoilA ", "home": "" }"""));
+        var loaded = _service.Load(path);
+
+        Assert.True(_service.Save(path, loaded.Library, loaded.Hash, Structs).Ok);
+
+        Assert.Empty(loaded.UnknownKeys);
+        var monitor = JsonNode.Parse(File.ReadAllText(path))!["devices"]![0]!["monitor"]!.AsObject();
+        Assert.Equal(new[] { ("symbol", "cylinder"), ("work", "Status.InCoilA") }, monitor.Select(p => (p.Key, (string?)p.Value ?? "")));
+    }
+
+    [Theory]
+    [InlineData("{ }")]
+    [InlineData("null")]
+    [InlineData("{ \"work\": \"Status.InCoilA\" }")]
+    public void Monitor_WithoutASymbol_IsLeftOut(string monitor)
+    {
+        var path = WriteFile(WithMonitor(monitor));
+        var loaded = _service.Load(path);
+
+        Assert.True(_service.Save(path, loaded.Library, loaded.Hash, Structs).Ok);
+
+        Assert.False(JsonNode.Parse(File.ReadAllText(path))!["devices"]![0]!.AsObject().ContainsKey("monitor"));
+    }
+
+    [Theory]
+    [InlineData("{ \"symbol\": \"cylinder\", \"work\": \"Status.InCoilA\" }", "")]
+    [InlineData("{ \"symbol\": \"cylinder\", \"work\": \"LSH\" }", "error:monitor.work")]
+    [InlineData("{ \"symbol\": \"laser\" }", "warning:monitorSymbol")]
+    [InlineData("{ \"work\": \"Status.InCoilA\" }", "warning:monitorSymbol")]
+    public void Monitor_Rules(string monitor, string expected)
+        => Assert.Equal(expected, string.Join(" ", Validate(WithMonitor(monitor)).Select(i => $"{i.Level}:{i.Field}")));
+
     // ---------------------------------------------------------------- Validate: errors
 
     [Fact]

@@ -38,7 +38,7 @@ run('a variable that is gone leaves the item, unassigned', () => { const s = scr
 run('wrong values get the default, sizes stay in range', () => { const i = screenOf({ type: 'cylinder', x: 'abc', y: 1e9, angle: -90, props: { stroke: 'x"><script>', labelX: 5 } }).items[0]; return [i.x, i.y, i.angle, i.props.stroke, i.props.labelX, i.props.showLabel].join(); }, 'OK 17,630,270,40,5,true');
 run('not screens at all', () => [M.normalizeScreens(null), M.normalizeScreens({}), M.normalizeScreens([null, 5, []])].map(l => l.length).join(), 'OK 0,0,0');
 run('same id twice: each item gets its own', () => { const s = screenOf({ id: 'a', type: 'rect' }, { id: 'a', type: 'rect' }); return s.items[0].id === 'a' && s.items[1].id !== 'a'; }, 'OK true');
-run('a kind of a later version is kept as it came', () => { const i = screenOf({ type: 'pump', x: 1, y: 2, parentId: 'p', props: { flow: 6 } }, { id: 'p', type: 'tank' }).items[0]; return JSON.stringify([i.type, i.parentId, i.props]) + /ms-unknown/.test(S.symbol(i)); }, 'OK ["pump","p",{"flow":6}]true');
+run('a kind of a later version is kept as it came', () => { const i = screenOf({ type: 'laser', x: 1, y: 2, parentId: 'p', props: { flow: 6 } }, { id: 'p', type: 'stand' }).items[0]; return JSON.stringify([i.type, i.parentId, i.props]) + /ms-unknown/.test(S.symbol(i)); }, 'OK ["laser","p",{"flow":6}]true');
 run('"constructor" is not a kind', () => String(M.specOf('constructor')), 'OK undefined');
 run('text from a file is escaped', () => S.symbol(screenOf({ type: 'text', props: { text: '<img src=x onerror=1>' } }).items[0]), /&lt;img src=x onerror=1&gt;/);
 run('loading twice changes nothing', () => { const once = M.normalizeScreens([{ items: [{ type: 'lamp' }, { type: 'number', props: { low: '1,5' } }] }]); return JSON.stringify(once) === JSON.stringify(M.normalizeScreens(JSON.parse(JSON.stringify(once)))) && once[0].items[1].props.low; }, 'OK 1.5');
@@ -46,12 +46,12 @@ run('loading twice changes nothing', () => { const once = M.normalizeScreens([{ 
 // ---- Editing
 run('settings: text that is not a number is refused, empty clears only an optional one', () => { const i = screenOf({ type: 'number' }).items[0]; return [M.setField(i, 'low', '0,4'), i.props.low, M.setField(i, 'low', 'abc'), i.props.low, M.setField(i, 'low', ''), i.props.low, M.setField(i, 'width', ''), i.props.width, M.setField(i, 'width', '9999'), i.props.width].join(); }, 'OK true,0.4,false,0.4,true,,false,120,true,600');
 run('angle stays in 0..359', () => { const i = screenOf({ type: 'rect', angle: 300 }).items[0]; M.rotateItem(i, 90); const a = i.angle; M.setField(i, 'angle', '-45'); return a + ' ' + i.angle; }, 'OK 30 315');
-run('handle and resize agree, also when turned', () => ['cylinder', 'servo', 'number', 'rect', 'table', 'picture'].map(type => {
+run('handle and resize agree, also when turned', () => ['cylinder', 'servo', 'number', 'rect', 'table', 'picture', 'tank', 'mixer', 'pipeEnd'].map(type => {
   const i = screenOf({ type, x: 100, y: 50, angle: 90 }).items[0], before = JSON.stringify(i.props), h = M.handleOf(i);
   const p = M.toLocal(i, i.x - h.y, i.y + h.x);   // the handle on the screen for a quarter turn
   M.resizeItem(i, p.x, p.y, true);
   return JSON.stringify(i.props) === before;
-}).join(), 'OK true,true,true,true,true,true');
+}).join(), 'OK ' + Array(9).fill(true).join());
 run('added on a taken spot: moves on', () => { const s = screenOf(); M.addItem(s, 'lamp', 100, 100); const i = M.addItem(s, 'lamp', 100, 100); return i.x + ',' + i.y; }, 'OK 120,120');
 run('added by click: a free spot in the frame, blocks do not count', () => { const s = screenOf(); M.addItem(s, 'rect', 400, 300); M.addItem(s, 'cylinder', 400, 300); const i = M.addItem(s, 'step', 400, 300); M.settle(s, i); const lamp = M.addItem(screenOf(), 'lamp', 400, 300); M.settle(screenOf(), lamp); return (Math.abs(i.y - 300) >= 40 || Math.abs(i.x - 400) >= 40) + ' ' + (i.x >= 0 && i.x + 346 <= 1280 && i.y >= 0 && i.y <= 720) + ' ' + lamp.x + ',' + lamp.y; }, 'OK true true 400,300');
 run('added by click, no free spot: stays', () => { const s = screenOf(); for (let x = 50; x <= 1230; x += 98) for (let y = 20; y <= 690; y += 55) M.addItem(s, 'lamp', x, y); const i = M.addItem(s, 'lamp', 405, 305); M.settle(s, i); return i.x + ',' + i.y; }, 'OK 405,305');
@@ -113,6 +113,42 @@ run('a bitmap that was cut off is known', () => { const sign = Buffer.from([137,
   return [['png', whole], ['png', whole.subarray(0, 90)], ['jpeg', bytes(255, 216, 255, 218, 1, 255, 217, 255, 218, 5, 255, 217)], ['jpeg', bytes(255, 216, 255, 218, 1, 255, 217, 255, 218, 5)], ['webp', webp], ['webp', webp.subarray(0, 15)]].map(([t, d]) => P.isWhole('image/' + t, Uint8Array.from(d))).join(); }, 'OK true,false,true,false,true,false');
 const pixels = (count, on, back) => Array.from({ length: 400 }, (_, i) => (i % 4 === 0 && i / 4 < count ? on : back)).reduce((all, p) => all.concat(p), []);
 run('dark lines are known on nothing and on white; photos and light lines are left', () => [[10, [0, 0, 0, 255], [0, 0, 0, 0]], [10, [0, 0, 0, 255], [255, 255, 255, 255]], [50, [90, 120, 90, 255], [150, 140, 130, 255]], [10, [255, 255, 255, 255], [0, 0, 0, 0]], [10, [255, 255, 255, 255], [0, 0, 0, 255]], [0, [], [0, 0, 0, 0]]].map(a => String(P.isDarkDrawing(pixels(...a)))).join(), 'OK true,true,false,false,false,null');
+
+// ---- Pumps, valves, tanks and pipes: A > pump > valve > tank (port 0), tank (port 3) > valve > C
+const pipe = (id, from, a, to, b) => ({ id, type: 'pipe', props: { from: { itemId: from, port: a }, to: { itemId: to, port: b } } });
+const plant = (...more) => screenOf({ id: 'A', type: 'pipeEnd', x: 100, y: 150 }, { id: 'P', type: 'pump', x: 250, y: 150 }, { id: 'V', type: 'valve', x: 400, y: 150 }, { id: 'T', type: 'tank', x: 640, y: 400 },
+  { id: 'W', type: 'valve', x: 850, y: 445 }, { id: 'C', type: 'pipeEnd', x: 1000, y: 445 }, pipe('p1', 'A', 1, 'P', 0), pipe('p2', 'P', 1, 'V', 0), pipe('p3', 'V', 1, 'T', 0), pipe('p4', 'T', 3, 'W', 0), pipe('p5', 'W', 1, 'C', 0), ...more);
+const way = (s, id) => M.routeOf(at(s, id), k => at(s, k)).map(p => p.x + ',' + p.y).join(' ');
+const lit = (s, ...on) => Array.from(M.flowing(s.items, i => on.includes(i.id))).sort().join() || '-';
+run('symbols of pumps, valves and mixers', () => [M.symbolFor('Pump', ['Cmd.Run']), M.symbolFor('ST_Valve', []), M.symbolFor('X', ['ZSO', 'ZSC']), M.symbolFor('Mixer', []), M.symbolFor('VAN_2', []), M.symbolFor('Advanced', []), M.symbolFor('CylValve', ['LSH', 'LSL'])].join(), 'OK pump,valve,valve,mixer,valve,,cylinder');
+run('the symbol the device library names comes first, one not known here is left out', () => { const entry = [{ label: 'M1', format: 'Pump', signals: [{ name: 'Run' }] }]; return ['mixer', 'laser', 'lamp', ''].map(s => M.catalog(entry, () => s).devices[0].symbol).join(); }, 'OK mixer,pump,pump,pump');
+run('pipe: straight between ports in line, right angles else', () => { const s = plant(); return [way(s, 'p1'), way(s, 'p3')].join(' / '); }, 'OK 155,150 232,150 / 417,150 586.67,150 586.67,310');
+run('pipe: follows what is moved and turned', () => { const s = plant(); M.setField(at(s, 'P'), 'y', 250); const a = way(s, 'p1'); M.rotateItem(at(s, 'P'), 90); return a + ' / ' + way(s, 'p1'); }, 'OK 155,150 193.5,150 193.5,250 232,250 / 155,150 250,150 250,232');
+run('pipe: to a port that looks away it goes around, never back over itself', () => {
+  const s = screenOf({ id: 'a', type: 'pump', x: 600, y: 300 }, { id: 'b', type: 'pump', x: 400, y: 300 }, { id: 'c', type: 'pump', x: 640, y: 300 }, pipe('q', 'a', 1, 'b', 0), pipe('r', 'a', 1, 'c', 0));
+  const back = id => { const p = M.routeOf(at(s, id), k => at(s, k)); return p.some((b, i) => { const a = p[i - 1], c = p[i + 1]; return a && c && (b.x - a.x) * (c.x - b.x) + (b.y - a.y) * (c.y - b.y) < 0; }); };
+  return [back('q'), back('r'), way(s, 'r')].join(' ');
+}, 'OK false false 618,300 622,300');
+run('pipe: every way stays in right angles and in the frame', () => { let bad = 0; for (let n = 0; n < 400; n++) {
+  const s = screenOf({ id: 'a', type: 'pump', x: 30 + (n * 37) % 1220, y: 30 + (n * 53) % 660, angle: (n % 4) * 90 }, { id: 'b', type: 'tank', x: 90 + (n * 71) % 1100, y: 100 + (n * 29) % 520 }, pipe('q', 'a', n % 2, 'b', n % 5));
+  const p = M.routeOf(at(s, 'q'), k => at(s, k)); if (p.some((b, i) => i && Math.abs(b.x - p[i - 1].x) > 0.51 && Math.abs(b.y - p[i - 1].y) > 0.51) || p.length < 2 || p.length > 6) bad++; } return bad; }, 'OK 0');
+run('loaded: pipes to nothing, to a wrong port, to the same item or twice are dropped', () => plant(pipe('x1', 'A', 1, 'GONE', 0), pipe('x2', 'A', 7, 'T', 0), pipe('x3', 'T', 0, 'T', 1), pipe('x4', 'P', 0, 'A', 1), { id: 'x5', type: 'pipe' }, { id: 'x6', type: 'pipe', props: { from: 'A', to: null } }).items.map(i => i.id).join(), 'OK A,P,V,T,W,C,p1,p2,p3,p4,p5');
+run('loaded: a pipe to a kind of a later version stays, and is not drawn', () => { const s = screenOf({ id: 'a', type: 'pump' }, { id: 'z', type: 'filter' }, pipe('q', 'a', 1, 'z', 4)); return s.items.length + ' ' + M.routeOf(at(s, 'q'), k => at(s, k)); }, 'OK 3 null');
+run('pipes are kept by saving and loading, and do not move the drawing', () => { const s = plant(), again = M.normalizeScreens(JSON.parse(JSON.stringify([s])))[0]; return JSON.stringify(s) === JSON.stringify(again); }, 'OK true');
+run('joining: the reason when it is refused', () => { const s = plant(), end = (itemId, port) => ({ itemId, port }); return [M.joinProblem(s, end('A', 1), end('A', 0)), M.joinProblem(s, end('P', 0), end('A', 1)), M.joinProblem(s, end('A', 1), end('T', 9)), M.joinProblem(s, end('T', 4), end('A', 0))].map(p => p ? 1 : 0).join('') + ' ' + !!M.addPipe(s, end('T', 4), end('A', 0)) + ' ' + M.addPipe(s, end('T', 4), end('A', 0)) + ' ' + s.items.length; }, 'OK 1110 true null 12');
+run('pipes count among the 300', () => { const s = plant(); while (M.room(s)) M.addItem(s, 'lamp', 100, 600); return M.addPipe(s, { itemId: 'T', port: 4 }, { itemId: 'A', port: 0 }) + ' ' + s.items.length; }, 'OK null 300');
+run('deleted: its pipes go with it', () => { const s = plant(); M.removeItem(s, 'V'); return s.items.map(i => i.id).join(); }, 'OK A,P,T,W,C,p1,p4,p5');
+run('copied: a cluster takes the pipes between its items along, and needs room for them', () => {
+  const s = screenOf({ id: 'b', type: 'rect', x: 300, y: 300 }, { id: 'P', type: 'pump', x: 280, y: 300, parentId: 'b' }, { id: 'V', type: 'valve', x: 380, y: 300, parentId: 'b' }, { id: 'A', type: 'pipeEnd', x: 100, y: 300 }, pipe('in', 'P', 1, 'V', 0), pipe('out', 'A', 1, 'P', 0));
+  const c = M.duplicateItem(s, 'b'), fresh = s.items.slice(6), q = fresh.find(M.isPipe), ids = fresh.map(i => i.id);
+  while (s.items.length < 297) M.addItem(s, 'lamp', 100, 600);
+  return [fresh.length, ids.includes(q.props.from.itemId) && ids.includes(q.props.to.itemId), fresh.filter(i => i.parentId === c.id).length, M.duplicateItem(s, 'b'), s.items.length, M.duplicateItem(s, 'in')].join();
+}, 'OK 4,true,2,,297,');
+run('a pipe cannot be fixed to anything, and flows the other way when told', () => { const s = plant(), p = at(s, 'p1'); M.turnPipe(p); return M.attachItem(s, 'p1', 'T') + ' ' + p.props.from.itemId + p.props.to.itemId; }, 'OK false PA');
+run('flow: all the way through, or not at all', () => { const s = plant(); return [lit(s), lit(s, 'P'), lit(s, 'V'), lit(s, 'P', 'V'), lit(s, 'W'), lit(s, 'P', 'V', 'W')].join(' '); }, 'OK - - - p1,p2,p3 p4,p5 p1,p2,p3,p4,p5');
+run('flow: one open branch is enough, the shut one stays dark', () => { const s = plant({ id: 'V2', type: 'valve', x: 400, y: 250 }, { id: 'D', type: 'pipeEnd', x: 520, y: 250 }, pipe('b1', 'P', 1, 'V2', 0), pipe('b2', 'V2', 1, 'D', 0)); return [lit(s, 'P', 'V2'), lit(s, 'P', 'V')].join(' '); }, 'OK b1,b2,p1 p1,p2,p3');
+run('flow: a closed circle runs, an end joined on goes on', () => { const s = screenOf({ id: 'P', type: 'pump', x: 200, y: 200 }, { id: 'V', type: 'valve', x: 400, y: 200 }, { id: 'E', type: 'pipeEnd', x: 600, y: 200 }, pipe('a', 'P', 1, 'V', 0), pipe('b', 'V', 1, 'E', 0), pipe('c', 'E', 1, 'P', 0)); return [lit(s, 'P', 'V'), lit(s, 'P')].join(' '); }, 'OK a,b,c -');
+run('tank: carries its mixer; limits only where they are set', () => { const s = screenOf({ id: 't', type: 'tank', x: 400, y: 300, props: { high: 90 } }, { id: 'm', type: 'mixer', x: 400, y: 200, parentId: 't' }), svg = S.symbol(at(s, 't')); return at(s, 'm').parentId + ' ' + (svg.match(/ms-limit"/g) || []).length + ' ' + S.levelY(at(s, 't'), 0) + ' ' + S.levelY(at(s, 't'), 1) + ' ' + S.levelY(at(s, 't'), 7); }, 'OK t 1 88 -88 -88');
 
 // ---- Undo
 run('undo, redo, and a new change drops the redo', () => {

@@ -112,7 +112,7 @@ function monitorScreenTags(): string[] {
 }
 
 /** Devices.json arrived: only now it is known which signals mean an error or "done". */
-function monitorLibraryChanged(): void { if (pm.active) pmScheduleWatch(); }
+function monitorLibraryChanged(): void { monLibraryArrived(); if (pm.active) pmScheduleWatch(); }
 
 /** Another screen, item or drawing: asks for the tags that are not read yet. */
 function mlEnsureWatched(): void { if (pm.active && !mon.design && mlTags().some(tag => !pm.watched.has(tag))) pmScheduleWatch(); }
@@ -206,6 +206,7 @@ function mlDraw(now: number): void {
   if (!monitorTabOpen() || mon.design) return;
   if (mlShows()) {
     monScreen().items.forEach(item => mlDrawItem(item, now));
+    mlDrawPipes();
     mlDrawBadges();
   }
   mlFillPane();
@@ -251,11 +252,18 @@ function mlDrawItem(item: MonItem, now: number): void {
   } else if (item.type === 'lamp') {
     const on = LIVE.lampOn(item, value), meaning = MON.textOf(item, 'meaning');
     write([String(on)], () => { tone(on === null ? 'ms-off' : !on ? '' : meaning === 'on' ? 'ms-on' : 'ms-' + meaning); text(node, 'ms-state', LIVE.lampText(item, on)); });
-  } else if (item.type === 'number') {
+  } else if (LIVE.isMeter(item.type)) {
     const limit = ml.limits.get(item.id) || '', shown = value === null ? '–' : LIVE.numberText(value);
     write([shown, limit], () => {
       tone(value === null ? 'ms-off' : limit ? 'ms-warn' : '');
       text(node, 'ms-num', shown);
+      const level = node.querySelector<SVGElement>('.ms-level');
+      if (level) {
+        const y = GrafcetStudioMonitorSymbols.levelY(item, value === null ? 0 : LIVE.levelAt(item, value));
+        level.style.display = value === null ? 'none' : 'inline';
+        level.setAttribute('y', String(y));
+        level.setAttribute('height', String(MON.heightOf(item) / 2 - 2 - y));
+      }
       const mark = node.querySelector<SVGElement>('.ms-mark'), at = value === null ? null : LIVE.scaleAt(item, value);
       if (mark) { mark.style.display = at === null ? 'none' : ''; mark.style.transform = `translate(${(at || 0) * MON.scaleWidth(item)}px,0)`; }
     });
@@ -278,6 +286,21 @@ function mlDrawItem(item: MonItem, now: number): void {
       text(mon.labels.get(item.id), 'ms-info', info);
     });
   }
+}
+
+/** Lights the pipes something flows in; worked out again only when a pump or valve has changed. */
+function mlDrawPipes(): void {
+  const items = monScreen().items;
+  if (!items.some(MON.isPipe)) return;
+  const open = new Set(items.filter(i => {
+    const b = MON.gates(i.type) ? ml.byId.get(i.id) : undefined, t = b && b.roles && ml.tracks.get(mlTrackKey(b));
+    return !!t && t.state.tone === 'on';
+  }).map(i => i.id));
+  const key = Array.from(open).join();
+  if (ml.drawn.get('pipes') === key) return;
+  ml.drawn.set('pipes', key);
+  const flows = MON.flowing(items, i => open.has(i.id));
+  items.filter(MON.isPipe).forEach(i => mon.nodes.get(i.id)?.classList.toggle('ms-flows', flows.has(i.id)));
 }
 
 /** Third and fourth line of a label. */
@@ -389,7 +412,7 @@ function mlBuildPane(box: HTMLElement): void {
   if (!item) {
     const devices = monScreen().items.filter(i => MON.specOf(i.type)?.source === 'device');
     html = monGroup('ms-devices', 'Thiết bị', devices.map(i => `<button type="button" class="ms-dev" data-pick="${esc2(i.id)}"><span><b>${esc2(i.variable || '?')}</b>`
-      + `<small>${esc2(MON.deviceOf(i, mon.catalog)?.comment || '')}</small></span>${cell('ms-chip', chip(i.id))}</button>`).join('')
+      + `<small>${esc2(MON.deviceOf(i, mon.catalog)?.comment || '')}</small></span>${cell('ms-chip' + (i.type === 'pump' || i.type === 'mixer' ? ' ms-motor' : ''), chip(i.id))}</button>`).join('')
       + '<div class="pg-hint">' + (devices.length ? 'Bấm một thiết bị để xem tín hiệu.' : 'Màn hình này chưa có thiết bị.') + '</div>');
   } else if (item.type === 'step') {
     const id = MON.textOf(item, 'flowId'), known = (project.diagrams || []).some(d => d.id === id);
@@ -404,10 +427,11 @@ function mlBuildPane(box: HTMLElement): void {
       const kind = MON.kindOf(item.type), points = kind === 'servo' && mon.points.has(device.label.toLowerCase()) ? monStops(item) : [];
       const uses = mlUses(b), flows = new Set(uses.map(u => u.flowId));
       const running = (u: GrafcetStudioMonitorScreen.Use): MlCell => () => [mlShows() && ml.clocks[u.flowId]?.[u.stepId] ? 'đang chạy' : ''];
-      html = `<div class="ms-face"><b>${esc2(device.label)}</b><small>${esc2(device.comment)}</small>${cell('ms-big', () => { const [text, cls] = chip(item.id)(); return [text, cls]; })}`
+      html = `<div class="ms-face"><b>${esc2(device.label)}</b><small>${esc2(device.comment)}</small>${cell('ms-big' + (roles.process === 'motor' ? ' ms-motor' : ''), () => { const [text, cls] = chip(item.id)(); return [text, cls]; })}`
         + cell('ms-why', () => { const t = state(), alarm = mlAlarmOf(b); return [alarm ? alarm.text : t ? LIVE.infoText(t, roles, Date.now()) : '']; }) + '</div>'
         + monGroup('ms-live', 'Thông tin', row('Ở trạng thái này', () => { const t = state(); return [t && !t.lost && t.state.tone !== 'off' ? LIVE.lastingText(t, Date.now()) : '–']; })
-          + (kind === 'servo' ? row('Đi điểm gần nhất', took('at')) : kind === 'robot' ? row('Lần chạy gần nhất', took('at')) : row('Đi ra gần nhất', took('work')) + row('Đi về gần nhất', took('home'))))
+          + (kind === 'servo' ? row('Đi điểm gần nhất', took('at')) : kind === 'robot' ? row('Lần chạy gần nhất', took('at'))
+            : roles.process === 'motor' ? row('Khởi động gần nhất', took('work')) : roles.process === 'valve' ? row('Mở gần nhất', took('work')) + row('Đóng gần nhất', took('home')) : row('Đi ra gần nhất', took('work')) + row('Đi về gần nhất', took('home'))))
         + (points.length ? monGroup('ms-points', 'Bảng điểm', points.map(p => row(p.point + (p.name ? ' ' + p.name : ''), () => {
           const t = state(), here = !!t && !t.lost && t.state.point === p.point;
           return [(p.position === null ? '–' : LIVE.numberText(p.position) + (p.unit ? ' ' + p.unit : '')) + (here ? (t!.state.key === 'go' ? ' ← đang tới' : ' ←') : ''), here ? 'ms-here' : ''];
@@ -420,7 +444,7 @@ function mlBuildPane(box: HTMLElement): void {
       const tag = b ? b.tags[''] : '';
       html = `<div class="ms-face"><b>${esc2(MON.textOf(item, 'label') || item.variable || MON_UNASSIGNED)}</b></div>`
         + (b ? monGroup('ms-signals', 'Tín hiệu', mlSignalRow(item.variable || '', '', tag, item.variable || '', cell)) : '<div class="pg-hint">Vật này chưa được gán biến, hoặc biến không còn trong project.</div>')
-        + (b && item.type === 'number' && LIVE.hasLimit(item) ? monGroup('ms-live', 'Ngưỡng', row('Trạng thái', () => {
+        + (b && LIVE.isMeter(item.type) && LIVE.hasLimit(item) ? monGroup('ms-live', 'Ngưỡng', row('Trạng thái', () => {
           const limit = ml.limits.get(item.id) || '';
           return [mlShows() && mlRead(tag) !== null ? LIVE.limitText(item, limit) || 'Trong ngưỡng' : '–', limit ? 'ms-warn' : ''];
         })) : '');

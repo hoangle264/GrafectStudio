@@ -184,3 +184,13 @@ run('clone: no deviceId, generated labels cleared, hand labels kept, deep copy',
   copy.commands[0].driveSignal = 'X';
   return [copy.deviceId || '-', copy.commands[0].actionLabel || '-', copy.commands[1].actionLabel, device.commands[0].driveSignal, copy.codes.length].join(',');
 }, 'OK -,-,Mine,Cmd.CtrlWork,3');
+
+// ---- Monitor section (symbols of the monitoring screens) ----
+const mon = (monitor, id = 'Cylinder') => ({ deviceId: id, name: id, commands: { a: { driveSignal: 'Cmd.CtrlWork' } }, monitor });
+const monIssues = monitor => D.validate(D.fromFile({ devices: [mon(monitor)] }), structs).map(i => i.level + ':' + i.field).join(' ') || 'none';
+run('monitor: kept by the form, trimmed, empty signals left out', () => JSON.stringify(D.toFile(D.fromFile({ devices: [mon({ symbol: 'cylinder', work: ' Status.InCoilA ', home: '' })] })).devices[0].monitor), 'OK {"symbol":"cylinder","work":"Status.InCoilA"}');
+run('monitor: none for a device without it, nor without a symbol', () => [undefined, {}, { work: 'x' }].map(m => 'monitor' in D.preview(D.fromFile({ devices: [mon(m)] })[0])).join(), 'OK false,false,false');
+run('monitor: rules', () => [{ symbol: 'cylinder', work: 'Status.InCoilA' }, { symbol: 'cylinder', work: 'LSH' }, { symbol: 'laser' }, { work: 'Status.InCoilA' }].map(monIssues).join(' / '), 'OK none / error:monitor.work / warning:monitorSymbol / warning:monitorSymbol');
+run('monitor: levels on its own tab only', () => { const i = D.validate(D.fromFile({ devices: [mon({ symbol: 'cylinder', work: 'LSH' })] }), structs); return [D.monitorLevel(i, 0), D.tabLevel(i, 0, false), D.tabLevel(i, 0, true)].join(); }, 'OK error,,');
+run('monitor: roles by what they mean, none for an unknown symbol', () => JSON.stringify([D.monitorRoles(mon({ symbol: 'valve', open: 'A', toOpen: 'B', run: 'C' })), D.monitorRoles(mon({ symbol: 'laser' })), D.monitorRoles(null)]), 'OK [{"symbol":"valve","roles":{"work":"A","toWork":"B"}},null,null]');
+run('monitor: the host knows the same symbols', () => { const cs = fs.readFileSync(path.join(repo, 'src/GrafcetStudio.App/DeviceLibrary/DeviceLibraryFile.cs'), 'utf8'), list = /MonitorSymbols =[^{]*\{([^}]*)\}/.exec(cs)[1]; return JSON.stringify(list.match(/\w+/g).sort()) === JSON.stringify(Object.keys(D.MONITOR_SYMBOLS).sort()); }, 'OK true');
