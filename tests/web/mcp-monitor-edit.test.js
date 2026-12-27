@@ -101,6 +101,7 @@ async function operations() {
   await refused('flag as text', add('cylinder', { props: { showLabel: 'no' } }), /showLabel must be true or false/);
   await refused('place missing or not a number', add('text', { x: '5', y: undefined }), /x must be a number.*y must be a number/);
   await refused('variable that is not there', add('cylinder', { variable: 'CY99' }), /the project has no variable "CY99"/);
+  await refused('an axis too short for its size', add('servo', { props: { width: 100, scale: 200 } }), /props.width must be at least 140 at scale 200/);
   await refused('another kind of device', add('cylinder', { variable: 'SV01' }), /"SV01" is a servo, not a cylinder/);
   await refused('a signal where a device is wanted', add('cylinder', { variable: 'CY01.LSH' }), /is a single value/);
   await refused('a device where a value is wanted', add('lamp', { variable: 'CY01' }), /is a device.*"CY01\.Signal"/);

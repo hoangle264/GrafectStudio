@@ -54,36 +54,40 @@ namespace GrafcetStudioMonitorScreen {
   const labelFields = (x: number, y: number): Field[] => [
     { key: 'showLabel', label: 'Hiện nhãn', kind: 'flag', def: true },
     num('labelX', 'Nhãn X', x, -2000, 2000), num('labelY', 'Nhãn Y', y, -2000, 2000)];
+  /** The lamps of the two end sensors, LSL and LSH. */
+  const sensorsField: Field = { key: 'showSensors', label: 'Hiện cảm biến', kind: 'flag', def: true };
+  /** Size of the whole symbol. A length the kind has (stroke, width, height) stays what it is: the rest gets larger around it. */
+  const scaleField: Field = { ...num('scale', 'Cỡ (%)', 100, 50, 300), whole: true };
 
   export const SPECS: Record<string, Spec> = {
-    cylinder: { name: 'Xi lanh', source: 'device', carries: true, fields: [num('stroke', 'Hành trình', 40, 10, 300), ...labelFields(-71, 26)] },
-    rotary: { name: 'Xi lanh xoay', source: 'device', like: 'cylinder', carries: true, fields: [num('sweep', 'Góc xoay', 90, -360, 360), ...labelFields(34, -32)] },
+    cylinder: { name: 'Xi lanh', source: 'device', carries: true, fields: [num('stroke', 'Hành trình', 40, 10, 300), scaleField, sensorsField, ...labelFields(-71, 26)] },
+    rotary: { name: 'Xi lanh xoay', source: 'device', like: 'cylinder', carries: true, fields: [num('sweep', 'Góc xoay', 90, -360, 360), scaleField, sensorsField, ...labelFields(34, -32)] },
     gripper: { name: 'Tay kẹp', source: 'device', like: 'cylinder', carries: true, fields: [
-      { key: 'closed', label: 'Kẹp khi', kind: 'choice', def: 'work', choices: [['work', 'Ở Work (LSH)'], ['home', 'Ở Home (LSL)']] }, ...labelFields(46, -32)] },
-    servo: { name: 'Trục servo', source: 'device', carries: true, fields: [num('width', 'Dài', 150, 70, 1200),
+      { key: 'closed', label: 'Kẹp khi', kind: 'choice', def: 'work', choices: [['work', 'Ở Work (LSH)'], ['home', 'Ở Home (LSL)']] }, scaleField, ...labelFields(46, -32)] },
+    servo: { name: 'Trục servo', source: 'device', carries: true, fields: [num('width', 'Dài', 150, 70, 1200), scaleField,
       { key: 'rail', label: 'Thanh trục', kind: 'choice', def: 'full', choices: [['full', 'Hiện cả trục'], ['reach', 'Chỉ tới ô vuông']] }, ...labelFields(-71, 26)] },
     table: { name: 'Bàn xoay servo', source: 'device', like: 'servo', carries: true, fields: [num('width', 'Đường kính', 140, 60, 600),
       { ...num('stations', 'Số trạm', 4, 2, 24), whole: true },
       { key: 'way', label: 'Chiều quay', kind: 'choice', def: 'cw', choices: [['cw', 'Thuận kim đồng hồ'], ['ccw', 'Ngược kim đồng hồ']] }, ...labelFields(-71, 84)] },
-    robot: { name: 'Robot', source: 'device', carries: true, fields: [signal('sigProgram', 'Số CT / điểm'), signal('sigBusy', 'Đang chạy'),
+    robot: { name: 'Robot', source: 'device', carries: true, fields: [scaleField, signal('sigProgram', 'Số CT / điểm'), signal('sigBusy', 'Đang chạy'),
       signal('sigDone', 'Xong'), signal('sigHome', 'Ở Home'), signal('sigError', 'Lỗi'), signal('sigErrorId', 'Mã lỗi'), ...labelFields(-71, 26)] },
     lamp: { name: 'Đèn', source: 'bool', fields: [text('label', 'Tên hiển thị', 'Đèn'),
       { key: 'onWhen', label: 'Sáng khi', kind: 'choice', def: '1', choices: [['1', 'Bit = 1'], ['0', 'Bit = 0']] },
-      { key: 'meaning', label: 'Ý nghĩa', kind: 'choice', def: 'on', choices: [['on', 'Bình thường (trắng)'], ['warn', 'Cảnh báo (vàng)'], ['err', 'Lỗi (đỏ)']] }] },
+      { key: 'meaning', label: 'Ý nghĩa', kind: 'choice', def: 'on', choices: [['on', 'Bình thường (trắng)'], ['warn', 'Cảnh báo (vàng)'], ['err', 'Lỗi (đỏ)']] }, scaleField] },
     number: { name: 'Ô số', source: 'number', fields: [text('label', 'Tên hiển thị', 'Giá trị'), text('unit', 'Đơn vị', ''),
       { key: 'low', label: 'Ngưỡng thấp', kind: 'number', def: null, optional: true }, { key: 'high', label: 'Ngưỡng cao', kind: 'number', def: null, optional: true },
-      num('width', 'Dài', 120, 40, 600)] },
-    pump: { name: 'Bơm', source: 'device', fields: labelFields(-71, 22) },
-    valve: { name: 'Van', source: 'device', fields: labelFields(-71, 14) },
-    mixer: { name: 'Cánh khuấy', source: 'device', fields: [num('height', 'Dài trục', 120, 40, 600), ...labelFields(26, -60)] },
+      num('width', 'Dài', 120, 40, 600), scaleField] },
+    pump: { name: 'Bơm', source: 'device', fields: [scaleField, ...labelFields(-71, 22)] },
+    valve: { name: 'Van', source: 'device', fields: [scaleField, ...labelFields(-71, 14)] },
+    mixer: { name: 'Cánh khuấy', source: 'device', fields: [num('height', 'Dài trục', 120, 40, 600), scaleField, ...labelFields(26, -60)] },
     tank: { name: 'Bồn', source: 'number', sourceLabel: 'Mức', carries: true, fields: [text('label', 'Tên hiển thị', 'Bồn'), text('unit', 'Đơn vị', '%'),
       num('max', 'Mức khi đầy', 100, 0.001, 1e9), { key: 'low', label: 'Ngưỡng thấp', kind: 'number', def: null, optional: true }, { key: 'high', label: 'Ngưỡng cao', kind: 'number', def: null, optional: true },
       { key: 'liquid', label: 'Màu chất lỏng', kind: 'choice', def: 'gray', choices: [['gray', 'Xám xanh'], ['water', 'Xanh nước'], ['chemical', 'Vàng hoá chất'], ['mud', 'Nâu bùn']] },
       num('width', 'Dài', 160, 40, FRAME.w), num('height', 'Cao', 180, 40, FRAME.h)] },
-    pipeEnd: { name: 'Đầu ống', fields: [text('label', 'Tên hiển thị', 'Nguồn cấp'), num('width', 'Dài', 110, 40, 400)] },
+    pipeEnd: { name: 'Đầu ống', fields: [text('label', 'Tên hiển thị', 'Nguồn cấp'), num('width', 'Dài', 110, 40, 400), scaleField] },
     // Joins two ports: props.from and props.to name them, the way between is worked out (routeOf). Made by addPipe only.
     pipe: { name: 'Ống nối', fields: [] },
-    step: { name: 'Step của flow', fields: [{ key: 'flowId', label: 'Flow', kind: 'flow', def: '' }] },
+    step: { name: 'Step của flow', fields: [{ key: 'flowId', label: 'Flow', kind: 'flow', def: '' }, scaleField] },
     text: { name: 'Chữ', source: 'bool', sourceLabel: 'Chỉ hiện khi', fields: [text('text', 'Nội dung', 'Ghi chú'), num('size', 'Cỡ chữ', 15, 8, 200)] },
     rect: { name: 'Khối', source: 'bool', sourceLabel: 'Chỉ hiện khi', carries: true, fields: [num('width', 'Dài', 100, 5, FRAME.w), num('height', 'Cao', 40, 5, FRAME.h),
       { key: 'shade', label: 'Độ sáng', kind: 'choice', def: '1', choices: [['0', 'Khung nền'], ['1', 'Thân máy'], ['2', 'Phôi (sáng)']] }] },
@@ -134,6 +138,7 @@ namespace GrafcetStudioMonitorScreen {
 
   export function numberOf(item: Item, key: string): number { return Number(item.props[key]) || 0; }
   export function textOf(item: Item, key: string): string { const value = item.props[key]; return value === null || value === undefined ? '' : String(value); }
+  export function hasSensors(item: Item): boolean { return item.props.showSensors !== false; }
   /** The item has a label of its own beside the symbol, shown now. */
   export function hasLabel(item: Item): boolean { const spec = specOf(item.type); return !!spec && spec.source === 'device' && item.props.showLabel !== false; }
 
@@ -181,6 +186,7 @@ namespace GrafcetStudioMonitorScreen {
     });
     const item: Item = { ...raw, id, type, x: coord(raw.x), y: coord(raw.y), angle: turn(raw.angle), props };
     if (type === 'picture') fitPicture(item);
+    fitLength(item);
     if (isPipe(item)) { item.x = item.y = item.angle = 0; delete item.parentId; props.from = endFrom(props.from); props.to = endFrom(props.to); }
     if (typeof raw.variable !== 'string' || !raw.variable.trim()) delete item.variable;
     else item.variable = raw.variable.trim();
@@ -336,6 +342,8 @@ namespace GrafcetStudioMonitorScreen {
 
   /** Ports in the item's own axes; none = pipes cannot be joined to it. The order is part of the saved project. */
   export function portsOf(item: Item): NamedPort[] {
+    const s = scaleOf(item);
+    if (s !== 1) return portsOf(unscaled(item)).map(p => ({ ...p, x: p.x * s, y: p.y * s }));
     const w = numberOf(item, 'width'), h = heightOf(item);
     const side = (x: number): NamedPort[] => [{ name: 'left', x: -x, y: 0, dx: -1, dy: 0 }, { name: 'right', x, y: 0, dx: 1, dy: 0 }];
     switch (item.type) {
@@ -557,7 +565,9 @@ namespace GrafcetStudioMonitorScreen {
    * (clusterOf), which goes along. All of it stays in the frame.
    */
   export function setField(item: Item, key: string, raw: unknown, group: Item[] = [item]): boolean {
+    const before = key === 'scale' ? bareExtentOf(item) : null;
     if (!changeField(item, key, raw, group)) return false;
+    if (before) keepLabelBeside(item, before);
     if (key === 'labelX' || key === 'labelY') keepLabelInside(item); else if (key !== 'variable') keepInside(group);
     return true;
   }
@@ -588,7 +598,8 @@ namespace GrafcetStudioMonitorScreen {
     const from = carrySpot(item);
     item.props[key] = value;
     if (item.type === 'picture') fitPicture(item);
-    // A longer stroke or axis moves the spot things are fixed to: they keep their place on it.
+    fitLength(item);
+    // A longer stroke or axis, or another size, moves the spot things are fixed to: they keep their place on it.
     const by = carrySpot(item) - from, a = item.angle * Math.PI / 180;
     if (by) moveBy(group.slice(1), by * Math.cos(a), by * Math.sin(a));
     return true;
@@ -597,6 +608,26 @@ namespace GrafcetStudioMonitorScreen {
   // ---- Size and place --------------------------------------------------------------------------------------
 
   export interface Box { x: number; y: number; w: number; h: number; }
+
+  /** 1 = as drawn by monitor-symbols.ts. */
+  export function scaleOf(item: Item): number { return hasScale(item.type) ? (numberOf(item, 'scale') || 100) / 100 : 1; }
+  function hasScale(type: string): boolean { return !!specOf(type)?.fields.some(f => f.key === 'scale'); }
+
+  /** The item in the units its symbol is drawn in: drawn larger by scaleOf, it has the length that was set. */
+  export function unscaled(item: Item): Item {
+    const s = scaleOf(item), key = item.type === 'cylinder' ? 'stroke' : lengthKey(item.type);
+    return s === 1 ? item : { ...item, props: { ...item.props, scale: 100, ...(key ? { [key]: numberOf(item, key) / s } : {}) } };
+  }
+
+  /** The length a symbol of any size needs, '' = none: a slide of 300 % does not fit on the shortest axis. */
+  export function lengthKey(type: string): string { return type === 'mixer' ? 'height' : ['servo', 'number', 'pipeEnd'].indexOf(type) >= 0 ? 'width' : ''; }
+  export function leastLength(type: string, percent: number): number {
+    return (specOf(type)?.fields.find(f => f.key === lengthKey(type))?.min || 0) * Math.max(1, percent / 100);
+  }
+  function fitLength(item: Item): void {
+    const key = lengthKey(item.type);
+    if (key) item.props[key] = Math.max(numberOf(item, key), leastLength(item.type, scaleOf(item) * 100));
+  }
 
   /** Half the length of a cylinder body. */
   export function cylinderHalf(item: Item): number { return (numberOf(item, 'stroke') + 20) / 2; }
@@ -621,19 +652,25 @@ namespace GrafcetStudioMonitorScreen {
   }
 
   /** How far the moving part of a symbol goes. */
-  export function travelOf(item: Item): number { return item.type === 'cylinder' ? numberOf(item, 'stroke') : item.type === 'servo' ? Math.max(0, numberOf(item, 'width') - 32) : 0; }
+  export function travelOf(item: Item): number {
+    const s = scaleOf(item);
+    return s !== 1 ? travelOf(unscaled(item)) * s : item.type === 'cylinder' ? numberOf(item, 'stroke') : item.type === 'servo' ? Math.max(0, numberOf(item, 'width') - 32) : 0;
+  }
 
   /** From the start of a servo axis to the middle of its slide, when that stands at the start. */
   export const SLIDE_AT = 16;
-  /** How many times longer a rail that ends at the slide gets when the slide has gone `dx`. */
+  /** How many times longer a rail that ends at the slide gets when the slide has gone `dx`, in the units of the symbol. */
   export function railReach(dx: number): number { return 1 + dx / SLIDE_AT; }
 
   /** Where things are fixed to an item, along its own axis: the end of a rod, the slide of a servo. */
-  function carrySpot(item: Item): number { return item.type === 'cylinder' ? cylinderHalf(item) + 18 : item.type === 'servo' ? SLIDE_AT - numberOf(item, 'width') / 2 : 0; }
+  function carrySpot(item: Item): number {
+    const s = scaleOf(item);
+    return s !== 1 ? carrySpot(unscaled(item)) * s : item.type === 'cylinder' ? cylinderHalf(item) + 18 : item.type === 'servo' ? SLIDE_AT - numberOf(item, 'width') / 2 : 0;
+  }
 
   /** Where on the screen to put what the item is to carry: the end of a rod or arm, the slide of a servo, between the jaws. Null = no spot of its own. */
   export function mountOf(item: Item): Point | null {
-    const at = item.type === 'cylinder' || item.type === 'servo' ? carrySpot(item) : item.type === 'rotary' || item.type === 'gripper' ? 28 : null;
+    const at = item.type === 'cylinder' || item.type === 'servo' ? carrySpot(item) : item.type === 'rotary' || item.type === 'gripper' ? 28 * scaleOf(item) : null;
     if (at === null) return null;
     const a = item.angle * Math.PI / 180;
     return { x: hundredth(item.x + at * Math.cos(a)), y: hundredth(item.y + at * Math.sin(a)) };
@@ -664,14 +701,16 @@ namespace GrafcetStudioMonitorScreen {
     return { x, y };
   }
 
-  /** Length of the small scale under a number. */
+  /** Length of the small scale under a number, in the units of the symbol: give it the unscaled item. */
   export function scaleWidth(item: Item): number { return Math.min(80, numberOf(item, 'width') - 10); }
 
   /** The symbol without its label, in the item's own axes. */
   export function boxOf(item: Item): Box {
+    const s = scaleOf(item);
+    if (s !== 1) { const b = boxOf(unscaled(item)); return { x: b.x * s, y: b.y * s, w: b.w * s, h: b.h * s }; }
     const w = numberOf(item, 'width'), h = heightOf(item);
     switch (item.type) {
-      case 'cylinder': return { x: -cylinderHalf(item) - 5, y: -17, w: numberOf(item, 'stroke') + 48, h: 45 };
+      case 'cylinder': return { x: -cylinderHalf(item) - 5, y: -17, w: numberOf(item, 'stroke') + 48, h: hasSensors(item) ? 45 : 34 };
       case 'servo': return { x: -w / 2 - 24, y: -19, w: w + 30, h: 38 };
       case 'rotary': return { x: -30, y: -30, w: 60, h: 60 };
       case 'gripper': return { x: -4, y: -22, w: 48, h: 44 };
@@ -757,6 +796,18 @@ namespace GrafcetStudioMonitorScreen {
     if (Math.abs(toY - y) > 0.001) item.props.labelY = hundredth(toY - item.y);
   }
 
+  /** The size of the symbol was changed from `before`: a label beside it keeps its distance to that side. */
+  function keepLabelBeside(item: Item, before: Box): void {
+    if (!hasLabel(item)) return;
+    // A label set to its default lies a little over the box of its symbol.
+    const now = bareExtentOf(item), x = item.x + numberOf(item, 'labelX'), y = item.y + numberOf(item, 'labelY'), near = 6;
+    const move = (key: 'labelX' | 'labelY', by: number): void => { item.props[key] = hundredth(numberOf(item, key) + by); };
+    if (y >= before.y + before.h - near) move('labelY', now.y + now.h - before.y - before.h);
+    else if (y + LABEL_H <= before.y + near) move('labelY', now.y - before.y);
+    else if (x >= before.x + before.w - near) move('labelX', now.x + now.w - before.x - before.w);
+    else if (x + LABEL_W <= before.x + near) move('labelX', now.x - before.x);
+  }
+
   function overlap(a: Box, b: Box): boolean { return a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h; }
 
   const isGround = (item: Item): boolean => item.type === 'rect' || item.type === 'picture';
@@ -783,7 +834,7 @@ namespace GrafcetStudioMonitorScreen {
 
   /** Where the resize handle sits, in the item's own axes; null = this kind has no size to drag. */
   export function handleOf(item: Item): { x: number; y: number } | null {
-    if (item.type === 'cylinder') return { x: cylinderHalf(item) + 18, y: 0 };
+    if (item.type === 'cylinder') return { x: carrySpot(item), y: 0 };
     if (['servo', 'table', 'number', 'pipeEnd'].indexOf(item.type) >= 0) return { x: numberOf(item, 'width') / 2, y: 0 };
     if (item.type === 'mixer') return { x: 0, y: heightOf(item) };
     return isGround(item) || item.type === 'tank' ? { x: numberOf(item, 'width') / 2, y: heightOf(item) / 2 } : null;
@@ -791,7 +842,7 @@ namespace GrafcetStudioMonitorScreen {
 
   /** The handle dragged to x, y (the item's own axes); the middle of the item stays where it is. */
   export function resizeItem(item: Item, x: number, y: number, grid: boolean, group: Item[] = [item]): void {
-    if (item.type === 'cylinder') { setField(item, 'stroke', snap((Math.abs(x) - 18) * 2 - 20, grid), group); return; }
+    if (item.type === 'cylinder') { setField(item, 'stroke', snap((Math.abs(x) - 18 * scaleOf(item)) * 2 - 20 * scaleOf(item), grid), group); return; }
     if (!handleOf(item)) return;
     if (item.type === 'mixer') { setField(item, 'height', snap(Math.max(0, y), grid), group); return; }
     // Whichever side the pointer pulls further out decides.

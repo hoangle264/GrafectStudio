@@ -20,6 +20,7 @@ namespace GrafcetStudioAIMonitorScreen {
     'Places are those with every axis at its start, also for an item that is carried by another one: they are never relative to the carrier.',
     'Leave room for labels (142 x 64) and for the travel of cylinders. "box" includes both.',
     'A label does not turn with its symbol. For a cylinder or servo turned by 90 or 270 degrees move labelX / labelY beside it, or the label lies on the symbol.',
+    '"scale" (percent) draws a symbol larger or smaller. A length that is set (stroke, width, height) stays as it is, and so does the label: move labelX / labelY out for a larger symbol.',
     'Put an item that is carried by an axis at the "mount" of that axis, and name the axis as its carrier. Then it goes along when the axis moves.',
     'Items later in the list are drawn on top. A background block comes before the devices that stand on it. A rect with shade "0" and pipes always lie under the devices.',
     'ISA-101: red and yellow are for alarms only, so use the lamp meanings "warn" and "err" for nothing else. Group devices by station, let the flow go from left to right, and do not crowd the screen. A large machine gets one screen per station.',
@@ -329,6 +330,11 @@ namespace GrafcetStudioAIMonitorScreen {
           if (!device) { if (props[field.key] !== undefined) problem(`props.${field.key}: give the variable of the device first`); return; }
           if (!device.signals.some(s => s.name === value)) problem(`props.${field.key}: ${quote(shown)} has no signal ${props[field.key] === undefined ? 'with the name set before; set it again or to ""' : quote(value)}`);
         });
+        const length = M.lengthKey(type);
+        if (fields.has('scale') && length && (typeof props.scale === 'number' || typeof props[length] === 'number')) {
+          const valueOf = (key: string): number => Number(props[key] ?? item?.props[key] ?? fields.get(key)?.def), least = M.leastLength(type, valueOf('scale'));
+          if (valueOf(length) < least) problem(`props.${length} must be at least ${rounded(least)} at scale ${valueOf('scale')}`);
+        }
         if (item && type === 'picture' && typeof props.width === 'number') {
           const trial = copy(item);
           M.changeField(trial, 'width', props.width);

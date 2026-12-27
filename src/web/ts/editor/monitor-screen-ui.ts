@@ -261,10 +261,10 @@ function monKeepPictures(root: Element): void {
 
 /** An item with everything it carries: that lies in a group of its own, which goes with the moving part. */
 function monNodeHtml(view: MonView, item: MonItem, carrier?: MonItem): string {
-  const b = MON.boxOf(item), carried = (view.below.get(item.id) || []).map(i => monNodeHtml(view, i, item)).join('');
+  const drawn = MON.unscaled(item), scale = MON.scaleOf(item), b = MON.boxOf(drawn), carried = (view.below.get(item.id) || []).map(i => monNodeHtml(view, i, item)).join('');
   const act = view.acts(item), stops = view.stops(item).map(s => s.at);
-  return `<g data-at="${esc2(item.id)}" transform="${monPlaceIn(item, carrier)}"><g class="ms-item${act ? ' ms-act' : ''}" data-id="${esc2(item.id)}"${act ? ` tabindex="0" role="button" aria-label="${esc2(monItemName(item, view.find))}"` : ''}>`
-    + `<rect class="ms-hit" x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" rx="4"/>${GrafcetStudioMonitorSymbols.symbol(item, item.type === 'step' ? monFlowText(item) : undefined, stops, item.type === 'picture' ? monPictureText(item, view.arrived) : undefined)}</g>${carried ? `<g class="ms-moves">${carried}</g>` : ''}</g>`;
+  return `<g data-at="${esc2(item.id)}" transform="${monPlaceIn(item, carrier)}"><g class="ms-item${act ? ' ms-act' : ''}" data-id="${esc2(item.id)}"${scale === 1 ? '' : ` transform="scale(${scale})"`}${act ? ` tabindex="0" role="button" aria-label="${esc2(monItemName(item, view.find))}"` : ''}>`
+    + `<rect class="ms-hit" x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" rx="4"/>${GrafcetStudioMonitorSymbols.symbol(drawn, item.type === 'step' ? monFlowText(item) : undefined, stops, item.type === 'picture' ? monPictureText(item, view.arrived) : undefined)}</g>${carried ? `<g class="ms-moves">${carried}</g>` : ''}</g>`;
 }
 
 function monIndexNodes(root: Element): void {
@@ -285,10 +285,12 @@ function monMove(item: MonItem, at: number): void {
   if (!MON.moves(item)) return;
   const motion = MON.motionOf(item, at);
   mon.motion.set(item.id, motion);
-  const css = motion.deg || item.type === 'rotary' || item.type === 'table' ? `rotate(${motion.deg}deg)` : `translate(${motion.dx}px,0)`;
-  [node, place].forEach(e => e.querySelectorAll<SVGElement>(':scope > .ms-moves').forEach(part => { part.style.transform = css; }));
+  const turns = motion.deg || item.type === 'rotary' || item.type === 'table', own = motion.dx / MON.scaleOf(item);
+  // The symbol is drawn larger or smaller as a whole, its way with it; what it carries is not.
+  ([[node, own], [place, motion.dx]] as [SVGGElement, number][]).forEach(([e, dx]) => e.querySelectorAll<SVGElement>(':scope > .ms-moves')
+    .forEach(part => { part.style.transform = turns ? `rotate(${motion.deg}deg)` : `translate(${dx}px,0)`; }));
   const rail = item.type === 'servo' ? node.querySelector<SVGElement>('.ms-reach') : null;
-  if (rail) rail.style.transform = `scaleX(${MON.railReach(motion.dx)})`;
+  if (rail) rail.style.transform = `scaleX(${MON.railReach(own)})`;
 }
 
 function monLabelHtml(view: MonView, item: MonItem): string {

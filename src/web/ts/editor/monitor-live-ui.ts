@@ -265,7 +265,7 @@ function mlDrawItem(item: MonItem, now: number): void {
         level.setAttribute('height', String(MON.heightOf(item) / 2 - 2 - y));
       }
       const mark = node.querySelector<SVGElement>('.ms-mark'), at = value === null ? null : LIVE.scaleAt(item, value);
-      if (mark) { mark.style.display = at === null ? 'none' : ''; mark.style.transform = `translate(${(at || 0) * MON.scaleWidth(item)}px,0)`; }
+      if (mark) { mark.style.display = at === null ? 'none' : ''; mark.style.transform = `translate(${(at || 0) * MON.scaleWidth(MON.unscaled(item))}px,0)`; }
     });
   } else if (b.roles) {
     const t = ml.tracks.get(mlTrackKey(b));
