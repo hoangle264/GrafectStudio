@@ -77,6 +77,14 @@ Nếu sơ đồ đã sửa mà chưa nạp, app sẽ tô sai step mà không ai 
 Dùng mốc **"đã nạp"** của Output diff (docs/DESIGN_OUTPUT_DIFF.md): lúc đánh dấu, app lưu chữ ký step của sơ đồ;
 khi theo dõi, sơ đồ có chữ ký khác → cảnh báo "Sơ đồ có thể khác chương trình trong PLC" (chi tiết ở mục 6).
 
+### 3.7 Khóa sửa flow khi đang kết nối (2026-12-27)
+Khi app đã kết nối với PLC thì không sửa được flow, để sơ đồ trên màn hình luôn là chương trình đang được theo dõi.
+- Khóa từ lúc kết nối thành công đến khi bấm Ngắt hoặc kết nối báo lỗi. Mất kết nối tạm thời (đang thử lại) vẫn khóa.
+- Bị chặn: vẽ, kéo, xóa, dán, Undo/Redo, Properties của step/transition, thêm/xóa/đổi tên/nhân bản sơ đồ, Save Properties của sơ đồ,
+  xóa unit, chuyển sơ đồ sang unit khác, New/Import Project, Apply/Undo đề xuất flow và sơ đồ của AI.
+- Vẫn dùng được: chọn, zoom, đổi tab, copy, export, Generate Code, màn hình Monitoring, Variables, IO Mapping, Excel.
+- Code: `flow-lock.ts`. Lệnh mới có sửa flow phải gọi `flowEditBlocked()` ở đầu; `afterChange()` hoàn tác mọi sửa đổi lọt qua.
+
 ## 4. Chứng chỉ và bảo mật
 
 ### Chỉ đọc có làm chứng chỉ đơn giản hơn không?

@@ -177,6 +177,7 @@ function pgStepValue(step: PgElement): number {
 }
 
 function pgRenumber(ordered: PgElement[], key: 'number' | 'stepValue', start: number, by: number): void {
+  if (flowEditBlocked()) return;
   if (!Number.isInteger(start) || start < 1 || !Number.isInteger(by) || by < 1) { toast('Enter whole numbers of 1 or more', { kind: 'warn' }); return; }
   const next = ordered.map((_, i) => start + i * by);
   // The new numbers must not clash with steps outside the selection.
@@ -239,6 +240,7 @@ function pgMultiRow(field: PgField, targets: PgElement[]): HTMLElement {
 }
 
 function pgApply(field: PgField, targets: PgElement[], value: unknown): void {
+  if (flowEditBlocked()) return;
   targets.forEach(el => { el[field.key] = value; });
   afterChange();
   render();

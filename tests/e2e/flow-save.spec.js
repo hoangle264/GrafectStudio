@@ -1,18 +1,7 @@
 // A flow the user drew must survive: closing the app, export + import, and a full browser storage.
 const fs = require('fs'), path = require('path');
 const { test, expect } = require('./app');
-
-/** File > item, the way the user opens it. */
-async function fileMenu(page, item) {
-  await page.locator('.menu-btn', { hasText: 'File' }).hover();
-  await page.locator('.menu-pop button', { hasText: item }).click();
-}
-
-async function addFlow(page, steps) {
-  await page.locator('#ft-linear-flow').click();
-  await page.locator('#modal-flow-count').fill(String(steps));
-  await page.locator('#modal-linear-flow').getByText('Create').click();
-}
+const { fileMenu, addFlow } = require('./ui');
 
 /** What is drawn: step numbers, and how many transitions and connections. */
 async function drawn(page) {

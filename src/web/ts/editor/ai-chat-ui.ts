@@ -608,6 +608,9 @@ function aiChatSnapshotMatches(snapshot: AiProjectSnapshot): boolean {
   });
 }
 
+/** Proposals that draw or add flows: not while connected to a PLC (flow-lock.ts). */
+const AI_FLOW_INTENTS: string[] = ['create-flow', 'create-diagram'];
+
 function aiChatUndoProposal(proposalId: string): void {
   const record = AI_CHAT_STATE.proposals[proposalId];
   if (record && !record.undone && aiMonitorCanUndo(proposalId)) {
@@ -617,6 +620,7 @@ function aiChatUndoProposal(proposalId: string): void {
     return;
   }
   if (!record || !record.undo || record.undone) return;
+  if (AI_FLOW_INTENTS.indexOf(record.proposal.intent) >= 0 && flowEditBlocked()) return;
   if (!aiChatSnapshotMatches(record.undo.after)) {
     record.undoError = 'The project changed after this proposal was applied; undoing now would discard those edits. Revert them first, or undo manually.';
     aiChatRender();
@@ -643,6 +647,7 @@ function aiChatUndoProposal(proposalId: string): void {
 function aiChatApplyProposal(proposalId: string): void {
   const record = AI_CHAT_STATE.proposals[proposalId];
   if (!record || record.proposal.status === 'applied' || record.proposal.status === 'discarded') return;
+  if (AI_FLOW_INTENTS.indexOf(record.proposal.intent) >= 0 && flowEditBlocked()) return;
   record.preview = aiChatValidatePreview(record.proposal);
   if (!aiChatCanApply(record)) {
     aiChatRender();

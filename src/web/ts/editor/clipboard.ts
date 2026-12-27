@@ -78,6 +78,7 @@ function clipboardCopy(): boolean {
 
 function clipboardPaste(): boolean {
   if (!clipPayload) return false;
+  if (flowEditBlocked()) return true;
   const state = clipState();
   const src = clipPayload;
   const sameFlow = src.sourceDiagramId === activeDiagramId;

@@ -11,8 +11,9 @@ module.exports = defineConfig({
   outputDir: path.join(out, 'results'),
   // Each test starts its own app with its own profile folder, so they do not see each other's data.
   fullyParallel: true,
-  workers: 2,
+  workers: 3,
   timeout: 60000,
   expect: { timeout: 10000 },
+  use: { actionTimeout: 8000 },
   reporter: [['list'], ['html', { outputFolder: path.join(out, 'report'), open: 'never' }]]
 });

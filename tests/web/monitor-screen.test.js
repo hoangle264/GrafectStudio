@@ -189,7 +189,7 @@ run('undo, redo, and a new change drops the redo', () => {
 function app(project) {
   const box = {
     console, project, openTabs: [], activeDiagramId: null, saved: null, choice: 'replace', toast() {}, notifyError(m) { throw new Error(m); }, data: {},
-    flushState() {}, historyReset() {}, saveProject() {}, renderTree() {}, renderTabs() {}, openTab() {}, captureProjectSnapshot() {}, restoreProjectSnapshot() {},
+    flowEditBlocked: () => false, flushState() {}, historyReset() {}, saveProject() {}, renderTree() {}, renderTabs() {}, openTab() {}, captureProjectSnapshot() {}, restoreProjectSnapshot() {},
     choiceDialog: async () => box.choice, loadDiagramData: id => box.data[id] || null, saveDiagramData(id, state) { box.data[id] = { state }; }, deleteDiagramData(id) { delete box.data[id]; },
     Blob: function(parts) { box.saved = parts[0]; }, URL: { createObjectURL: () => 'blob:x' }, document: { createElement: () => ({ click() {} }) }, window: {},
     crypto: globalThis.crypto, TextDecoder, TextEncoder, atob, btoa, kept: new Map(), toasts: []

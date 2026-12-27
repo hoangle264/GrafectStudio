@@ -184,6 +184,7 @@ function diagramNameTaken(name, exceptId) {
 }
 
 function addDiagram(isFirst=false, unitId=null, mode='Auto') {
+  if (flowEditBlocked()) return;
   const id = 'diag-'+Date.now();
   const num = project.diagrams.length + 1;
   const unit = unitId ? (project.units.find(u=>u.id===unitId)?.name||'') : '';
@@ -299,6 +300,7 @@ function renameProject() {
   showModal('modal-rename');
 }
 function renameCurrentDiagram(id) {
+  if (flowEditBlocked()) return;
   renameMode='diagram:'+id;
   const d = project.diagrams.find(x=>x.id===id);
   document.getElementById('modal-input').value = d?.name||'';
@@ -310,6 +312,7 @@ function confirmRename() {
   if (!val) return;
   if (renameMode==='project') { project.name=val; saveProject(); renderTree(); }
   else if (renameMode?.startsWith('diagram:')) {
+    if (flowEditBlocked()) return;
     const id=renameMode.split(':')[1];
     const d=project.diagrams.find(x=>x.id===id);
     if (diagramNameTaken(val, id)) { toast('Another diagram is already named "'+val+'": pick another name', { kind: 'error' }); return; }
@@ -322,7 +325,9 @@ function showModal(id) { document.getElementById(id).classList.add('show'); setT
 document.addEventListener('keydown', e=>{ if(e.key==='Enter'&&document.getElementById('modal-rename').classList.contains('show')) confirmRename(); });
 
 async function newProject() {
+  if (flowEditBlocked()) return;
   if (!(await confirmDialog('New project', 'Create a new project? The current project will be cleared.', 'Create', true))) return;
+  if (flowEditBlocked()) return; // connected while the question was open
   runUndoableProjectChange('New project created', () => {
     project.diagrams.forEach(d=>deleteDiagramData(d.id));
     project = { id:'proj-'+Date.now(), name:'New Project', machineName:'Machine', diagrams:[], units:[], devices:[], variables:{imported:[], user:[]}, excelVars:[], unitConfig:{}, ioMapping:{ physicalIOs:[], entries:[] } };

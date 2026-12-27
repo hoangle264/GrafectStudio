@@ -1856,3 +1856,6 @@ button.fr-finding:hover{border-color:var(--text3);}
 .tl-tip{position:fixed;z-index:460;max-width:320px;padding:6px 10px;pointer-events:none;background:#111;border:1px solid var(--border2);border-radius:var(--radius);box-shadow:var(--shadow-md);font:var(--fs-sm)/1.45 var(--font-ui);color:var(--text);}
 .tl-tip b{color:#fff;}
 .tl-tip .tl-wait{color:var(--amber);}
+/* Connected to a PLC (flow-lock.ts): editing tools look off, but still answer a click with the reason */
+.flow-locked .ft-btn[data-tool]:not([data-tool="select"]),.flow-locked #ft-quick-append,.flow-locked #ft-insert-step,.flow-locked #ft-linear-flow,.flow-locked #ft-align-group .ft-btn,.flow-locked .tab-new{opacity:.35;}
+.flow-locked #step-props :disabled,.flow-locked #trans-props :disabled,.flow-locked #par-props :disabled,.flow-locked #multi-props :disabled{opacity:.6;cursor:not-allowed;}

@@ -80,6 +80,18 @@ class App {
   }
 }
 
+/** WebView2's last helper processes hold files for some seconds after the window is gone. */
+async function removeProfile(profile) {
+  try {
+    await waitFor('the profile folder to be free', 20000, () => {
+      try { fs.rmSync(profile, { recursive: true, force: true }); return true; } catch (e) { return false; }
+    });
+  } catch (e) {
+    // Says nothing about the app: the test keeps its own result.
+    console.warn('Could not delete the temporary profile ' + profile);
+  }
+}
+
 const test = base.test.extend({
   app: async ({}, use, testInfo) => {
     const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'grafcet-e2e-'));
@@ -94,7 +106,7 @@ const test = base.test.extend({
       }
     } finally {
       await app.close();
-      fs.rmSync(profile, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
+      await removeProfile(profile);
     }
     base.expect(app.errors, 'errors thrown in the page').toEqual([]);
   }

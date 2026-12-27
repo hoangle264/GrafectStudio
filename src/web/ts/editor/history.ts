@@ -72,6 +72,7 @@ function historyIsMonitor(): boolean { return typeof monitorTabOpen === 'functio
 function historyStep(direction: 'undo' | 'redo'): boolean {
   if (historyIsMonitor()) return monitorHistoryStep(direction);
   if (!historyIsCanvasDiagram(activeDiagramId)) return false;
+  if (flowEditBlocked()) return false;
   // Capture any change that bypassed afterChange() so it is not lost.
   historyCommit();
   const entry = diagramHistories.get(activeDiagramId);
@@ -90,6 +91,12 @@ function historyStep(direction: 'undo' | 'redo'): boolean {
   historyApply(snapshot);
   historyUpdateUi();
   return true;
+}
+
+/** Puts the open diagram back to its last committed state (an edit made while flows are locked). */
+function historyDiscard(): void {
+  const entry = historyIsCanvasDiagram(activeDiagramId) ? diagramHistories.get(activeDiagramId) : undefined;
+  if (entry && historySerialize() !== entry.last) historyApply(entry.last);
 }
 
 function historyUndo(): boolean { return historyStep('undo'); }
@@ -111,8 +118,8 @@ function historyUpdateUi(): void {
   const redoBtn = document.getElementById('menu-redo') as HTMLButtonElement | null;
   const ftUndo = document.getElementById('ft-undo') as HTMLButtonElement | null;
   const ftRedo = document.getElementById('ft-redo') as HTMLButtonElement | null;
-  const canUndo = historyIsMonitor() ? monitorHistoryCan('undo') : !!entry && entry.undo.length > 0;
-  const canRedo = historyIsMonitor() ? monitorHistoryCan('redo') : !!entry && entry.redo.length > 0;
+  const canUndo = historyIsMonitor() ? monitorHistoryCan('undo') : !!entry && entry.undo.length > 0 && !flowEditLocked();
+  const canRedo = historyIsMonitor() ? monitorHistoryCan('redo') : !!entry && entry.redo.length > 0 && !flowEditLocked();
   if (undoBtn) undoBtn.disabled = !canUndo;
   if (redoBtn) redoBtn.disabled = !canRedo;
   if (ftUndo) ftUndo.disabled = !canUndo;
@@ -121,6 +128,7 @@ function historyUpdateUi(): void {
 
 Object.assign(window, {
   historyCommit,
+  historyDiscard,
   historyUndo,
   historyRedo,
   historyForget,

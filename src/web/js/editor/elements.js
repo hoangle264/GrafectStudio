@@ -4,6 +4,7 @@
 //  ELEMENT CREATION
 // ═══════════════════════════════════════════════════════════
 function addStep(x,y,init=false, kind='normal', macroFlowId=null){
+  if(flowEditBlocked()) return null;
   const id='S'+(nextId++);
   const isMacro = kind === 'macro';
   state.steps.push({id,x:snap(x-SW/2),y:snap(y-SH/2),number:Math.max(1, nextStepNum++),label:isMacro?'Macro Step':'',actions:[],initial:init,kind:isMacro?'macro':'normal',macroFlowId:isMacro?null:macroFlowId});
@@ -13,17 +14,20 @@ function addMacroStep(x,y){
   return addStep(x, y, false, 'macro', null);
 }
 function addTransition(x,y){
+  if(flowEditBlocked()) return null;
   const id='T'+(nextId++);
   state.transitions.push({id,x:snap(x-TW/2),y:snap(y-TH/2),condition:'',label:''});
   afterChange(); return id;
 }
 function addParallel(x,y,type){
+  if(flowEditBlocked()) return null;
   if(isNumericFlow()){ toast('Numeric step mode has one step register per flow: AND branches are not allowed. Split them into separate flows.',{kind:'warn'}); return null; }
   const id='B'+(nextId++);
   state.parallels.push({id,x:snap(x-100),y:snap(y),type,width:200,ports:3});
   afterChange(); return id;
 }
 function addConn(from,fromPort,to,toPort){
+  if(flowEditBlocked()) return false;
   const ft=getElType(from), tt=getElType(to);
   // Validate
   const ok=(ft==='step'&&tt==='transition')||(ft==='transition'&&tt==='step')||
@@ -60,6 +64,7 @@ function _qaHasOutgoing(id){
 }
 // Selected step → add Transition + Step below; selected transition → add Step below.
 function quickAppend(srcId){
+  if(flowEditBlocked()) return null;
   srcId = srcId || (selIds.size===1 ? [...selIds][0] : null);
   const type = srcId && getElType(srcId);
   if(type!=='step' && type!=='transition'){ toast('⚠ Select one step or transition to quick-add after'); return null; }
@@ -93,6 +98,7 @@ function quickAppend(srcId){
 //  Nothing below the element yet → same as quickAppend.
 // ═══════════════════════════════════════════════════════════
 function insertStepAfter(srcId){
+  if(flowEditBlocked()) return null;
   srcId = srcId || (selIds.size===1 ? [...selIds][0] : null);
   let type = srcId && getElType(srcId);
   if(type!=='step' && type!=='transition'){ toast('⚠ Select one step or transition to insert after'); return null; }
@@ -206,6 +212,7 @@ function _insRelationsWarning(baseNum){
 }
 // Build a straight flow: N steps joined by N-1 transitions, placed below existing content.
 function addLinearFlow(count){
+  if(flowEditBlocked()) return;
   count=Math.floor(Number(count));
   if(!(count>=1&&count<=200)){ toast('⚠ Step count must be between 1 and 200'); return; }
   const bottoms=[...state.steps.map(s=>s.y+SH),...state.transitions.map(t=>t.y+TH),...state.parallels.map(p=>p.y+PH*2)];
@@ -228,6 +235,7 @@ function addLinearFlow(count){
   toast(`✓ Added flow with ${count} step${count>1?'s':''}`);
 }
 function openLinearFlowModal(){
+  if(flowEditBlocked()) return;
   const inp=document.getElementById('modal-flow-count');
   inp.value=inp.value||'5';
   document.getElementById('modal-linear-flow').classList.add('show');
@@ -424,12 +432,13 @@ function setPropCoord(coord, val) {
   const p=state.parallels.find(x=>x.id===id);
   if(p){p[coord]=v;afterChange();}
 }
-function delSelected(){const n=selIds.size;[...selIds].forEach(id=>{deleteEl(id);});selIds.clear();updateProps();notifyDeleted(n);}
+function delSelected(){if(flowEditBlocked()) return;const n=selIds.size;[...selIds].forEach(id=>{deleteEl(id);});selIds.clear();updateProps();notifyDeleted(n);}
 // Toast with a one-click Undo after a canvas delete
 function notifyDeleted(n){
   if(n>0) toast(`Deleted ${n} element${n>1?'s':''}`,{kind:'info',action:{label:'Undo',run:historyUndo}});
 }
 function deleteEl(id){
+  if(flowEditBlocked()) return;
   state.steps=state.steps.filter(s=>s.id!==id);
   state.transitions=state.transitions.filter(t=>t.id!==id);
   state.parallels=state.parallels.filter(p=>p.id!==id);
@@ -451,6 +460,7 @@ function getElRect(id) {
   return null;
 }
 function alignSel(mode) {
+  if(flowEditBlocked()) return;
   const ids=[...selIds].filter(id=>getElType(id)!=='connection');
   if(ids.length<2) return;
   const rects=ids.map(id=>({id,...getElRect(id)})).filter(r=>r.x!==undefined);
