@@ -91,7 +91,7 @@ run('robot: program and how long it ran', () => { const t = walk([[R(1, 0, 1, 1)
 run('robot: stopped half way is not a finished run', () => { const t = walk([[R(1, 0, 1, 1), 0], [R(3, 1, 0, 0), 1000], [R(3, 0, 0, 0), 5200]]); return t.took.at + ' ' + L.infoText(t, rb(ROBOT), T0 + 9200); }, 'OK undefined CT 3 · đã 4 s');
 run('robot: another program while running starts a new time', () => L.infoText(walk([[R(1, 0, 1, 1), 0], [R(3, 1, 0, 0), 1000], [R(4, 1, 0, 0), 3000]]), rb(ROBOT), T0 + 3500), 'OK CT 4 · 0,5 s');
 run('robot: error by its own signals', () => L.errorOf(rb(ROBOT), reader({ 'Status.Alarm': 1, 'Status.AlarmCode': 12 })), 'OK Lỗi mã 12');
-run('robot: tags to read', () => { const k = M.catalog([{ label: 'RB01', format: 'Robot', signals: signals(ROBOT) }]), b = L.bind([{ id: 's', name: 's', items: [robotItem()] }], k, null, n => n); return L.tagsToRead(b, 's', '').join() + ' / ' + L.tagsToRead(b, null, '').join(); }, 'OK RB01.Status.ProgramNo,RB01.Status.Busy,RB01.Status.Done,RB01.Status.AtHome,RB01.Status.Alarm,RB01.Status.AlarmCode / RB01.Status.Alarm,RB01.Status.AlarmCode');
+run('robot: tags to read', () => { const k = M.catalog([{ label: 'RB01', format: 'Robot', signals: signals(ROBOT) }]), b = L.bind([{ id: 's', name: 's', items: [robotItem()] }], k, null, n => n); return L.tagsToRead(b, 's').join() + ' / ' + L.tagsToRead(b, null).join(); }, 'OK RB01.Status.ProgramNo,RB01.Status.Busy,RB01.Status.Done,RB01.Status.AtHome,RB01.Status.Alarm,RB01.Status.AlarmCode / RB01.Status.Alarm,RB01.Status.AlarmCode');
 
 // ---- Pumps, mixers, valves
 const kind = (type, signals, entry) => L.rolesFor({ id: 'i', type, props: {} }, signals, entry), named = r => [r.work, r.home, r.toWork, r.toHome].join();
@@ -112,7 +112,7 @@ run('valve: where it goes, and told but not moving', () => { const shut = V(vlv,
 run('valve without limit switches: by the command, marked', () => [1, 0, null].map(c => { const s = V(spring, { 'Cmd.Open': c }); return s.text + (s.told ? '*' : ''); }).join(), 'OK MỞ*,ĐÓNG*,CHƯA ĐỌC ĐƯỢC');
 run('valve with one switch: the other end by the command', () => [[1, 1, 0], [0, 1, 0], [0, 0, 1], [0, 0, 0]].map(([ZSO, open, close]) => { const s = V(half, { ZSO, 'Cmd.Open': open, 'Cmd.Close': close }); return s.text + (s.told ? '*' : ''); }).join(), 'OK MỞ,ĐANG ĐI,ĐÓNG*,CHƯA MỞ');
 run('nothing to go by', () => [L.deviceState('valve', kind('valve', ['X']), reader({})).text, L.deviceState('mixer', kind('mixer', ['X']), reader({})).text].join(), 'OK THIẾU ZSO, ZSC,THIẾU TÍN HIỆU');
-run('process tags, and one device drawn as two kinds', () => { const k = M.catalog([{ label: 'VL', format: 'Valve', signals: signals(VALVE) }]), one = (id, type) => ({ id, type, variable: 'VL', props: {} }), b = L.bind([{ id: 's', name: 's', items: [one('a', 'valve'), one('b', 'pump')] }], k, null, n => n); return L.tagsToRead(b, 's', '').join() + ' ' + b.map(x => x.roles.process).join(); }, 'OK VL.ZSO,VL.ZSC,VL.Cmd.Open,VL.Status.Error valve,motor');
+run('process tags, and one device drawn as two kinds', () => { const k = M.catalog([{ label: 'VL', format: 'Valve', signals: signals(VALVE) }]), one = (id, type) => ({ id, type, variable: 'VL', props: {} }), b = L.bind([{ id: 's', name: 's', items: [one('a', 'valve'), one('b', 'pump')] }], k, null, n => n); return L.tagsToRead(b, 's').join() + ' ' + b.map(x => x.roles.process).join(); }, 'OK VL.ZSO,VL.ZSC,VL.Cmd.Open,VL.Status.Error valve,motor');
 run('tank: level by its full mark, alarm by its limits', () => { const tank = { id: 't', type: 'tank', props: { max: 200, high: 180, low: null, unit: 'l' } }; return [-5, 50, 200, 999].map(v => L.levelAt(tank, v)).join() + ' ' + L.canAlarm({ item: tank, tags: {} }) + ' ' + L.limitText(tank, L.limitState('', tank, 181)); }, 'OK 0,0.25,1,1 true Cao hơn 180 l');
 
 const number = (low, high, unit = 'MPa') => ({ id: 'n', type: 'number', props: { low, high, unit } });
@@ -136,7 +136,7 @@ const screens = [{ id: 's1', name: '1', items: [item('c', 'cylinder', 'cy01'), i
 const address = { 'CY01.LSH': 'R34100', 'CY01.Status.Error': 'Flags.3' };
 const bounds = L.bind(screens, known, library, name => address[name] || name);
 run('bound: only items with a variable the project has', () => bounds.map(b => b.item.id).join(''), 'OK cltvpqe');
-run('tags: the screen shown, and what can raise an alarm elsewhere', () => L.tagsToRead(bounds, 's1', '').join(), 'OK R34100,CY01.LSL,CY01.Cmd.CtrlWork,CY01.Cmd.CtrlHome,Flags,CY01.Status.ErrorID,Auto,Show,Air,Stop');
-run('tags: tab closed = alarms only', () => L.tagsToRead(bounds, null, 'c').join(), 'OK Flags,CY01.Status.ErrorID,Air,Stop');
-run('tags: all signals of the picked device', () => L.tagsToRead(bounds, 's2', 'v').join(), 'OK Flags,CY01.Status.ErrorID,SV01.Cmd.PointNo,SV01.Status.INP,SV01.Pos,Air,Count,Stop');
+run('tags: the screen shown, and what can raise an alarm elsewhere', () => L.tagsToRead(bounds, 's1').join(), 'OK R34100,CY01.LSL,CY01.Cmd.CtrlWork,CY01.Cmd.CtrlHome,Flags,CY01.Status.ErrorID,Auto,Show,Air,Stop');
+run('tags: tab closed = alarms only', () => L.tagsToRead(bounds, null).join(), 'OK Flags,CY01.Status.ErrorID,Air,Stop');
+run('tags: another screen, only what its symbols need', () => L.tagsToRead(bounds, 's2').join(), 'OK Flags,CY01.Status.ErrorID,SV01.Cmd.PointNo,SV01.Status.INP,Air,Count,Stop');
 run('uses: actions by device', () => { const u = M.usesByDevice([{ id: 'f', steps: [{ id: 'a', number: 3, actions: [{ variable: 'CY01.Cmd.CtrlWork' }, { variable: 'Lamp' }, { variable: 'SV01.Cmd.PointNo', value: '2' }] }, { id: 'b', number: 4 }] }]); return [...u].map(([k, v]) => k + ':S' + v[0].stepNumber + v[0].signal + '=' + v[0].value).join(); }, 'OK cy01:S3Cmd.CtrlWork=,sv01:S3Cmd.PointNo=2');

@@ -502,15 +502,14 @@ namespace GrafcetStudioMonitorLive {
     return roles ? alarmSignals(roles).length > 0 : isMeter(item.type) ? hasLimit(item) : item.type === 'lamp' && M.textOf(item, 'meaning') !== 'on';
   }
 
-  /** Tags of the screen shown (null = none), what can raise an alarm on every screen, and all signals of the picked device. */
-  export function tagsToRead(bounds: Bound[], screenId: string | null, pickedId: string): string[] {
+  /** Tags of the screen shown (null = none), and what can raise an alarm on every screen. */
+  export function tagsToRead(bounds: Bound[], screenId: string | null): string[] {
     const tags = new Set<string>();
     const add = (tag: string | undefined): void => { if (tag) tags.add(GrafcetStudioPlcMonitor.parseStepAddress(tag).tag); };
     bounds.forEach(b => {
       const shown = b.screenId === screenId;
       if (!b.roles) { if (shown || canAlarm(b)) add(b.tags['']); return; }
-      if (shown && b.item.id === pickedId) Object.keys(b.tags).forEach(name => add(b.tags[name]));
-      else (shown ? stateSignals(b.item.type, b.roles) : alarmSignals(b.roles)).forEach(name => add(b.tags[name]));
+      (shown ? stateSignals(b.item.type, b.roles) : alarmSignals(b.roles)).forEach(name => add(b.tags[name]));
     });
     return Array.from(tags);
   }

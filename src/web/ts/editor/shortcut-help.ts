@@ -53,6 +53,8 @@ const SHORTCUT_GROUPS: Array<{ title: string; rows: ShortcutRow[] }> = [
     ['R', 'Turn the picked item 90°'],
     ['Arrows', 'Move it 5 px (with Shift: 1 px)'],
     ['Ctrl+D', 'Duplicate it'],
+    ['Ctrl+] / Ctrl+[', 'Bring it forward / send it backward, past the next item that overlaps it'],
+    ['Ctrl+Shift+] / Ctrl+Shift+[', 'Bring it to the front / send it to the back'],
     ['Delete', 'Delete it'],
     ['Ctrl+Z / Ctrl+Y', 'Undo / redo'],
     ['Wheel', 'Zoom at the pointer; drag an empty spot to pan'],

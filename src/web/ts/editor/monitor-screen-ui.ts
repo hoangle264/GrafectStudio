@@ -290,9 +290,8 @@ function monRenderScreen(): void {
   if (!svg) return;
   const screen = monScreen();
   // Frames lie under everything, labels above: neither hides a device.
-  const isFrame = (item: MonItem): boolean => item.type === 'rect' && MON.numberOf(item, 'shade') === 0;
   // Pictures below every device lie under the frames as well, or they would hide them.
-  const roots = screen.items.filter(i => !i.parentId && !MON.isPipe(i)), firstUp = roots.findIndex(i => i.type !== 'picture' && !isFrame(i));
+  const roots = screen.items.filter(i => !i.parentId && !MON.isPipe(i)), firstUp = roots.findIndex(i => i.type !== 'picture' && !MON.isFrame(i));
   const isUnder = (item: MonItem, at: number): boolean => item.type === 'picture' && (firstUp < 0 || at < firstUp);
   const below = monBelow(), draw = (item: MonItem): string => monNodeHtml(item, below);
   // Everything is drawn at its start again.
@@ -300,7 +299,7 @@ function monRenderScreen(): void {
   // ms-lines: the darker a spot, the less of it is seen through, all in one light colour. White and empty paper vanish.
   svg.innerHTML = '<defs><filter id="ms-lines" x="0" y="0" width="1" height="1" color-interpolation-filters="sRGB"><feColorMatrix values="0 0 0 0 .87 0 0 0 0 .9 0 0 0 0 .93 -.2126 -.7152 -.0722 1 0"/></filter>'
     + (mon.design ? '<pattern id="ms-dots" width="20" height="20" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r="1"/></pattern>' : '') + '</defs>' + ['ms-frame', mon.design ? 'ms-dots' : ''].filter(Boolean).map(cls => `<rect class="${cls}" width="${MON.FRAME.w}" height="${MON.FRAME.h}"/>`).join('')
-    + roots.filter(isUnder).map(draw).join('') + roots.filter(isFrame).map(draw).join('') + screen.items.filter(MON.isPipe).map(monPipeHtml).join('') + roots.filter((i, at) => !isFrame(i) && !isUnder(i, at)).map(draw).join('')
+    + roots.filter(isUnder).map(draw).join('') + roots.filter(MON.isFrame).map(draw).join('') + screen.items.filter(MON.isPipe).map(monPipeHtml).join('') + roots.filter((i, at) => !MON.isFrame(i) && !isUnder(i, at)).map(draw).join('')
     + screen.items.filter(MON.hasLabel).map(monLabelHtml).join('') + '<g id="ms-badges"></g><g id="ms-over"></g>';
   monIndexNodes(svg);
   mon.images.forEach((image, id) => { if (!image.isConnected) mon.images.delete(id); });
