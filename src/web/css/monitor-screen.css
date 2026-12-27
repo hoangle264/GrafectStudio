@@ -37,6 +37,14 @@
 .ms-link{fill:none;stroke:#93c5fd;stroke-width:1.5;stroke-dasharray:2 4;pointer-events:none;}
 .ms-link-end{fill:#93c5fd;pointer-events:none;}
 .ms-try{display:grid;gap:2px;padding:0 4px;color:var(--text2);font-size:var(--fs-sm);}
+.ms-pick{display:grid;gap:2px;max-height:50vh;overflow-y:auto;margin-bottom:18px;}
+.ms-pick label{display:flex;align-items:center;gap:8px;padding:5px 6px;border-radius:var(--radius-sm);color:var(--text);font-size:var(--fs-md);cursor:pointer;}
+.ms-pick label:hover{background:var(--s1);}
+.ms-pick .ms-pick-all{color:var(--text2);border-bottom:1px solid var(--border);border-radius:0;}
+.ms-pick span{flex:1;overflow-wrap:anywhere;}
+.ms-pick small{color:var(--text2);}
+.ms-pick input[type=checkbox]{width:auto;flex-shrink:0;}
+.ui-dialog .btn:disabled{opacity:.4;cursor:default;}
 .ms-foot{flex-shrink:0;padding:4px 12px;background:var(--s1);border-top:1px solid var(--border);color:var(--text2);font-size:var(--fs-sm);}
 
 /* Symbols: also in the library and under the pointer while dragging one from it */

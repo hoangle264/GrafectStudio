@@ -202,7 +202,9 @@ function monRenderBar(): void {
   const screens = monEl('ms-screens'), tools = monEl('ms-tools'), mode = monEl('ms-mode');
   if (!screens || !tools || !mode) return;
   screens.innerHTML = monScreens().map(s => `<button type="button" class="ms-btn" data-screen="${esc2(s.id)}" aria-pressed="${s.id === mon.screenId}">${esc2(s.name)}</button>`).join('')
-    + (mon.design ? '<button type="button" class="ms-btn" data-screen="">+ Màn hình</button>' : '');
+    + (mon.design ? '<button type="button" class="ms-btn" data-screen="">+ Màn hình</button>'
+      + '<button type="button" class="ms-btn" data-file="import" title="Thêm màn hình từ file màn hình hoặc file project khác">Import</button>'
+      + '<button type="button" class="ms-btn" data-file="export" title="Lưu màn hình ra file, kèm ảnh máy, để dùng cho project khác">Export</button>' : '');
   const item = monSelected(), full = !MON.room(monScreen()), noCopy = !!item && MON.room(monScreen()) < MON.copiedWith(monScreen(), item).length;
   const stuck = (action: string): boolean => { const order = monOrder(action); return !!order && !!item && !MON.canOrder(monScreen(), item, order); };
   const off = (action: string): boolean => (action === 'undo' || action === 'redo' ? !monitorHistoryCan(action) : action !== 'grid' && (!item || stuck(action) || (action === 'copy' && noCopy) || (action !== 'delete' && MON.isPipe(item))));
@@ -223,6 +225,8 @@ function monInitDesigner(panel: HTMLElement): void {
     if (button.id === 'ms-mode') { mon.design = !mon.design; mon.selected = ''; monRenderAll(); }
     else if (button.dataset.tool) monAction(button.dataset.tool);
     else if (button.dataset.screen) { mon.screenId = button.dataset.screen; mon.selected = ''; monRenderAll(); }
+    else if (button.dataset.file === 'export') void monExportScreens();
+    else if (button.dataset.file === 'import') monImportScreens();
     else if (button.dataset.screen === '') {
       monCommit(() => { const screen = MON.newScreen(monScreens()); monScreens().push(screen); mon.screenId = screen.id; mon.selected = ''; });
     }

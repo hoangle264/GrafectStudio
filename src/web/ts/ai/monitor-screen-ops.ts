@@ -111,18 +111,13 @@ namespace GrafcetStudioAIMonitorScreen {
     return { item: end.itemId, port: port ? port.name : end.port };
   };
 
-  function known(item: Item, catalog: GrafcetStudioMonitorScreen.Catalog): boolean {
-    const name = (item.variable || '').toLowerCase(), source = M.specOf(item.type)?.source;
-    return !name || !source || (source === 'device' ? !!M.deviceOf(item, catalog) : catalog.tags.some(t => t.name.toLowerCase() === name));
-  }
-
   function itemInfo(item: Item, screen: Screen, catalog: GrafcetStudioMonitorScreen.Catalog): Json {
     if (M.isPipe(item)) return { id: item.id, type: item.type, from: portName(screen.items, M.endOf(item, 'from')), to: portName(screen.items, M.endOf(item, 'to')) };
     const withheld: string[] = [], info: Json = { id: item.id };
     share(info, 'type', item.type, withheld);
     Object.assign(info, { x: item.x, y: item.y, angle: item.angle });
     share(info, 'variable', item.variable, withheld);
-    if (!known(item, catalog)) info.variableMissing = true;
+    if (!M.isKnown(item, catalog)) info.variableMissing = true;
     if (item.parentId) info.carrier = item.parentId;
     if (M.specOf(item.type)) {
       const props: Json = {};

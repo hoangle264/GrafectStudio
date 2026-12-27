@@ -926,6 +926,12 @@ namespace GrafcetStudioMonitorScreen {
   /** The variable the item names; undefined when it names none or the project no longer has it. */
   export function deviceOf(item: Item, known: Catalog): Device | undefined { return item.variable ? known.devices.find(d => sameName(item.variable, d.label)) : undefined; }
 
+  /** False when the item names a variable the project does not have. */
+  export function isKnown(item: Item, known: Catalog): boolean {
+    const source = specOf(item.type)?.source;
+    return !item.variable || !source || (source === 'device' ? !!deviceOf(item, known) : known.tags.some(t => sameName(item.variable, t.name)));
+  }
+
   /** Devices with a known symbol that are not on the screen yet. */
   export function missingDevices(screen: Screen, known: Catalog): Device[] {
     return known.devices.filter(d => d.symbol && !screen.items.some(i => specOf(i.type)?.source === 'device' && sameName(i.variable, d.label)));
