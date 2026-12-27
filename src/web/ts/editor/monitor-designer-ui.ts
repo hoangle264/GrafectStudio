@@ -47,6 +47,31 @@ function monCommit(change: () => void, before = JSON.stringify(monScreens()), pr
   monRenderAll(props);
 }
 
+/**
+ * Screens changed from outside the tab (an AI proposal applied or undone), `at` = the one to show, '' = any. They must
+ * be normalized. It is one step of Ctrl+Z, and what was done before can still be undone. The caller opens the tab.
+ */
+function monitorTakeScreens(screens: MonScreen[], at: string): void {
+  if ((project.monitorScreens || []).length && screens.length) {
+    // Another project or an import since the tab was last drawn: that starts the history afresh.
+    monSync();
+    const there = monScreens().some(s => s.id === at);
+    MON.record(mon.history, JSON.stringify(monScreens()), there ? at : mon.screenId);
+    project.monitorScreens = screens;
+    mon.known = JSON.stringify(screens);
+  } else {
+    // No screens before, or none left: written first, so that monSync does not add an empty one beside them.
+    project.monitorScreens = screens;
+    if (screens.length || monitorTabOpen()) monSync();
+  }
+  if (screens.length) mon.screenId = screens.some(s => s.id === at) ? at : screens[0].id;
+  mon.selected = '';
+  saveProject();
+  if (monitorTabOpen()) renderMonitorTab();
+  // The new devices have tags and alarm bits of their own, wanted also while the tab is closed or in design mode.
+  if (pm.active) pmScheduleWatch();
+}
+
 function monitorHistoryCan(direction: 'undo' | 'redo'): boolean { return mon.design && mon.history[direction].length > 0; }
 
 /** Edit > Undo / Redo and Ctrl+Z / Ctrl+Y while the tab is open (history.ts). */
@@ -322,7 +347,7 @@ function monRedraw(group: MonItem[], resized: boolean): void {
   const item = group[0], place = mon.places.get(item.id), carrier = monItem(item.parentId);
   if (place && resized) {
     const holder = document.createElementNS('http://www.w3.org/2000/svg', 'g');
-    holder.innerHTML = monNodeHtml(item, monBelow(), carrier);
+    holder.innerHTML = monNodeHtml(monTabView(), item, carrier);
     monIndexNodes(holder);
     place.replaceWith(holder.firstElementChild!);
   } else place?.setAttribute('transform', monPlaceIn(item, carrier));

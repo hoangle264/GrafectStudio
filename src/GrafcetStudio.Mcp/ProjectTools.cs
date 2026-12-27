@@ -76,6 +76,21 @@ public sealed class ProjectTools
         CancellationToken cancellationToken = default)
         => CallAsync(McpPipeMethods.GetFlowRelations, Args(("flow", flow)), cancellationToken);
 
+    [McpServerTool(Name = McpPipeMethods.GetMonitorSymbols, ReadOnly = true, Idempotent = true, OpenWorld = false)]
+    [Description("What a monitoring screen (the \"Giám sát\" tab, an operator view of the machine) can be drawn from: every kind of symbol with the variable it takes, its settings with their limits, its size, " +
+                 "where carried items are fixed and the names of its pipe ports, plus the layout rules. Contains no project data. Read it before designing a screen.")]
+    public Task<string> GetMonitorSymbols(CancellationToken cancellationToken)
+        => CallAsync(McpPipeMethods.GetMonitorSymbols, null, cancellationToken);
+
+    [McpServerTool(Name = McpPipeMethods.GetMonitorScreens, ReadOnly = true, Idempotent = true, OpenWorld = false)]
+    [Description("Monitoring screens of the project. Without screenId: the screens, and the devices with the symbol suggested for each and the screens it is already on. " +
+                 "With screenId: every item of that screen in drawing order (the last one is on top) with the box it takes, and the revision of the screen. " +
+                 "Names listed under \"withheld\" have a value that was not shared: leave those settings alone." + PermissionNote)]
+    public Task<string> GetMonitorScreens(
+        [Description("Id of one screen (a unique name also works). Omit for the list of screens and devices.")] string? screenId = null,
+        CancellationToken cancellationToken = default)
+        => CallAsync(McpPipeMethods.GetMonitorScreens, Args(("screenId", screenId)), cancellationToken);
+
     [McpServerTool(Name = McpPipeMethods.ReviewDiagram, ReadOnly = true, Idempotent = true, OpenWorld = false)]
     [Description("Runs GrafcetStudio's structural review of one diagram (unreachable steps, dangling transitions, unknown variables...) and returns its errors and warnings." + ConventionsNote + PermissionNote)]
     public Task<string> ReviewDiagram(

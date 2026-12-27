@@ -39,7 +39,8 @@
     'create-flow': ['variable', 'unit', 'diagram', 'step', 'io'],
     'create-structure': ['structure'],
     'create-diagram': ['unit', 'diagram', 'variable'],
-    'edit-flow-relations': ['diagram']
+    'edit-flow-relations': ['diagram'],
+    'edit-monitor-screen': ['variable', 'diagram']
   };
 
   function isRecord(value: unknown): value is Record<string, unknown> {

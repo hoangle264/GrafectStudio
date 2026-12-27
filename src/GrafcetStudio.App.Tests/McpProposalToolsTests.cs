@@ -61,6 +61,8 @@ public class McpProposalToolsTests
         Assert.NotEqual(true, submit.ProtocolTool.Annotations?.ReadOnlyHint);
         Assert.NotEqual(true, submit.ProtocolTool.Annotations?.DestructiveHint);
         Assert.Contains("edit-flow-relations", submit.Description);
+        Assert.Contains("edit-monitor-screen", submit.Description);
+        Assert.Contains("get_monitor_symbols", submit.Description);
         Assert.NotEqual(true, result.IsError);
         Assert.Equal("mcp-1", JsonNode.Parse(Text(result))!["proposalId"]!.GetValue<string>());
         var args = Assert.Single(seen)!;

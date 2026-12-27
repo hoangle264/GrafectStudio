@@ -19,7 +19,7 @@ public class McpReadToolsTests
     private static readonly string[] AllTools =
     {
         "get_status", "get_project_summary", "list_units", "list_diagrams", "get_diagram", "list_variables", "get_io_mapping",
-        "list_device_types", "get_plc_config", "get_flow_relations", "review_diagram", "validate_project", "generate_preview"
+        "list_device_types", "get_plc_config", "get_flow_relations", "get_monitor_symbols", "get_monitor_screens", "review_diagram", "validate_project", "generate_preview"
     };
 
     // ---- Page bridge ------------------------------------------------------------------------------
@@ -319,6 +319,32 @@ public class McpReadToolsTests
         Assert.Equal(1, JsonNode.Parse(Assert.IsType<TextContentBlock>(Assert.Single(diagram.Content)).Text)!["steps"]![0]!["number"]!.GetValue<int>());
         Assert.True(denied.IsError);
         Assert.Contains("The user denied", Assert.IsType<TextContentBlock>(Assert.Single(denied.Content)).Text);
+    }
+
+    [Fact]
+    public async Task McpServerExe_MonitorScreens_ForwardsTheScreenId_AndLeavesItOutWhenEmpty()
+    {
+        // The app hands the page every tool in PageTools; one missing there is answered "unknown method".
+        Assert.Contains(McpPipeMethods.GetMonitorSymbols, McpPipeMethods.PageTools);
+        Assert.Contains(McpPipeMethods.GetMonitorScreens, McpPipeMethods.PageTools);
+
+        var pipeName = "GrafcetStudio.Mcp.test." + Guid.NewGuid().ToString("N");
+        var seen = new List<string?>();
+        var dispatcher = new McpRequestDispatcher(TimeSpan.FromSeconds(5))
+            .Register(McpPipeMethods.GetMonitorScreens, (args, _) =>
+            {
+                seen.Add(args?["screenId"]?.GetValue<string>());
+                return Task.FromResult<JsonNode?>(new JsonObject { ["name"] = "Trạm cấp phôi" });
+            });
+        await using var server = new McpPipeServer(pipeName, dispatcher.DispatchAsync);
+        server.Start();
+        await using var client = await StartMcpServerExeAsync(pipeName);
+
+        await client.CallToolAsync("get_monitor_screens", new Dictionary<string, object?>());
+        var one = await client.CallToolAsync("get_monitor_screens", new Dictionary<string, object?> { ["screenId"] = " ms-1 " });
+
+        Assert.Equal(new string?[] { null, "ms-1" }, seen);
+        Assert.Equal("Trạm cấp phôi", JsonNode.Parse(Assert.IsType<TextContentBlock>(Assert.Single(one.Content)).Text)!["name"]!.GetValue<string>());
     }
 
     internal static async Task<McpClient> StartMcpServerExeAsync(string pipeName)

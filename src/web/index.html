@@ -10,7 +10,10 @@
     <link rel="stylesheet" href="css/monitor-screen.css">
 </head>
 
-<body> <!-- Header -->
+<body>
+    <!-- For .ms-look-lines (monitor-screen.css), in the tab and in the previews of AI proposals: the darker a spot, the less of it is seen through, all in one light colour. White and empty paper vanish. -->
+    <svg width="0" height="0" style="position:absolute" aria-hidden="true"><filter id="ms-lines" x="0" y="0" width="1" height="1" color-interpolation-filters="sRGB"><feColorMatrix values="0 0 0 0 .87 0 0 0 0 .9 0 0 0 0 .93 -.2126 -.7152 -.0722 1 0"/></filter></svg>
+    <!-- Header -->
     <header class="app-header">
         <nav class="header-right menubar" aria-label="Application menu">
             <div class="menu"> <button class="menu-btn">File</button>
@@ -552,6 +555,13 @@
             </div>
         </div>
     </div>
+    <!-- A monitoring screen proposed by an AI client, large (mcp-monitor.ts) -->
+    <div class="modal-bg" id="modal-ai-screen">
+        <section class="modal-wide ai-screen-modal" role="dialog" aria-modal="true" aria-labelledby="ai-screen-title">
+            <div class="modal-header"><span id="ai-screen-title"></span><div class="modal-actions"><button class="btn" onclick="aiMonitorCloseLarge()">Close</button></div></div>
+            <div id="ai-screen-picture"></div>
+        </section>
+    </div>
     <div class="modal-bg" id="modal-plc-monitor">
         <section class="modal pm-modal" aria-labelledby="pm-title">
             <h2 id="pm-title">PLC Monitor <span class="pm-muted pm-readonly">chỉ đọc · OPC UA</span></h2>
@@ -668,12 +678,14 @@
     <script src="js/editor/flow-status-ui.js"></script>
     <script src="js/editor/flow-timeline-ui.js"></script>
     <script src="js/editor/monitor-screen.js"></script>
+    <script src="js/ai/monitor-screen-ops.js"></script>
     <script src="js/editor/monitor-picture.js"></script>
     <script src="js/editor/monitor-live.js"></script>
     <script src="js/editor/monitor-symbols.js"></script>
     <script src="js/editor/monitor-screen-ui.js"></script>
     <script src="js/editor/monitor-live-ui.js"></script>
     <script src="js/editor/monitor-designer-ui.js"></script>
+    <script src="js/editor/mcp-monitor.js"></script>
     <div class="tl-tip is-hidden" id="tl-tip"></div>
 </body>
 

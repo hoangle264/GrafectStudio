@@ -1,6 +1,6 @@
 # Kế hoạch: thay AI gọi API (Gemini) bằng MCP
 
-Ngày chốt: 12/12/2026. P1 (dọn dẹp) xong trên nhánh `chore/mcp-p1-cleanup`. P2 (khung MCP) xong trên nhánh `feat/mcp-p2-skeleton`, hướng dẫn cấu hình ở [MCP_SETUP.md](MCP_SETUP.md). P3 (tool đọc và kiểm tra) xong trên nhánh `feat/mcp-p3-read-tools`. P4 (đề xuất) xong trên nhánh `feat/mcp-p4-proposals`.
+Ngày chốt: 12/12/2026. P1 (dọn dẹp) xong trên nhánh `chore/mcp-p1-cleanup`. P2 (khung MCP) xong trên nhánh `feat/mcp-p2-skeleton`, hướng dẫn cấu hình ở [MCP_SETUP.md](MCP_SETUP.md). P3 (tool đọc và kiểm tra) xong trên nhánh `feat/mcp-p3-read-tools`. P4 (đề xuất) xong trên nhánh `feat/mcp-p4-proposals`. Mục 8 (AI thiết kế màn hình Giám sát): thiết kế đã duyệt, phần đọc đã code, phần ghi chưa.
 
 ## 1. Mục tiêu
 
@@ -174,3 +174,152 @@ Mỗi giai đoạn làm trên nhánh riêng, mở PR, và chỉ xong khi qua `np
 | AI gửi đề xuất sai | Validator, Xem trước, và người dùng bấm Apply |
 | Một khoảng thời gian không có AI (từ P1 đến hết P3) | Làm liền P1 đến P3 |
 | Mất tính năng robot | Đã chấp nhận, đây là quyết định của người dùng |
+
+
+## 8. Thiết kế màn hình Giám sát qua MCP
+
+Ngày: 27/12/2026 · Trạng thái: **đã duyệt, đã code đủ; chưa thử trong app thật và với Claude Desktop** · Nhánh `feat/mcp-monitor-screen`
+
+Người dùng nói "vẽ màn hình cho trạm cấp phôi". AI đọc thiết bị trong project và gửi đề xuất, người dùng xem hình rồi bấm Apply. Mô hình màn hình ở [DESIGN_MONITOR_SCREEN.md](DESIGN_MONITOR_SCREEN.md).
+
+### 8.1 Chỗ khác với đề nghị ban đầu
+| # | Đổi | Vì sao |
+|---|---|---|
+| 1 | Sửa màn hình đang có thì phải gửi kèm `revision` lấy từ `get_monitor_screens`. Lệch thì từ chối, AI đọc lại | Không có nó thì chỗ người dùng sửa **giữa lúc AI đọc và lúc AI gửi** bị đè. Nó cũng buộc AI đọc trước khi sửa |
+| 2 | Chồng lấn tính riêng cho ký hiệu (kèm hành trình) và cho nhãn, không dùng `extentOf`. Lấn dưới 5 đơn vị thì bỏ qua | `extentOf` gộp cả hai: servo dài thì góc trống cũng bị báo chồng, còn nhãn đè lên chính ký hiệu của nó thì không thấy. Xi lanh và servo xoay 90° đều bị lỗi thứ hai nếu giữ chỗ nhãn mặc định. Vật cha và vật nó mang: ký hiệu chạm nhau thì không tính, nhưng nhãn bị đè vẫn báo |
+| 3 | Chữ bị bộ lọc giữ lại thì ghi tên trường vào `withheld` | Bộ lọc coi `mm/s`, `l/min`, `OK/NG` là đường dẫn và bỏ đi. AI sẽ tưởng ô trống rồi "sửa" mất |
+| 4 | Thẻ xem trước có nút **Xem lớn** | Khung AI Preview hẹp: khung 1280 co còn khoảng 320 px, nhãn không đọc được |
+| 5 | Undo của loại này chỉ so và trả lại **đúng màn hình đó**, không so cả project | Mở tab hay sửa biến ở chỗ khác không còn làm Undo bị từ chối |
+| 6 | Apply được ghi thành một bước Ctrl+Z của tab | Giữ được lịch sử trước đó. Theo cách cũ (`monSync`) thì lịch sử bị xoá |
+| 7 | Kết quả của `submit_proposal` chỉ kể đủ về vật mà đề xuất đụng tới; vật khác chỉ có id và loại | Tool này không hỏi quyền, nên không được làm lộ tên biến và chữ trên màn hình |
+| 8 | Thêm cảnh báo: khối đặc hoặc ảnh **nằm trên** thiết bị. `order` nhận cả `ref` | Khối không tính là chồng, nhưng khối thêm sau được vẽ đè lên và che thiết bị |
+| 9 | Vật mang được vật khác có thêm `mount`: điểm gắn (đầu ty xi lanh, bàn trượt servo) | AI không nhìn thấy hình nên không biết đặt tay kẹp vào đâu |
+| 10 | Thẻ này không có nút Edit | Sửa bằng chuột trong tab sau khi Apply dễ hơn sửa JSON |
+
+### 8.2 Tool đọc
+**`get_monitor_symbols`**, không hỏi quyền. Sinh từ `SPECS`, mỗi loại:
+- `type`, `name`, `variable` (`device` / `bool` / `number` / không có), với `device` thì kèm ký hiệu thiết bị mà nó nhận;
+- `props`: kiểu, mặc định, min, max, lựa chọn. Trường ẩn (`ratio`) và mã ảnh không đưa ra;
+- `box` quanh gốc toạ độ ở cỡ mặc định (gồm nhãn và hành trình), `symbolBox` là phần không có nhãn, `carries`, `mount`, `ports`. Loại không thêm được (`picture`, `pipe`) có `cannotAdd` nói lý do.
+
+Kèm `frame`, `maxItems`, `label`, `grid` và quy tắc bố cục (8.6). Tên đầu nối đặt ngay trong `portsOf`, tính theo ký hiệu ở góc 0: bơm, van, đầu ống có `left`, `right`; bồn có `topLeft`, `topRight`, `left`, `right`, `bottom`. File project vẫn lưu số thứ tự như cũ.
+
+**`get_monitor_screens(screenId?)`**, quyền `variable` và `diagram`.
+- Không có `screenId`: `screens` (id, tên, số vật còn thêm được) và `devices` (tên biến, mô tả, ký hiệu gợi ý, đang nằm trên màn hình nào). Thiết bị app không nhận ra ký hiệu nằm riêng ở `unrecognized`, chỉ có tên và kiểu.
+- Có `screenId`: `revision` và mọi vật theo thứ tự vẽ (dưới lên trên), mỗi vật có `box` (`extentOf`), `carrier`, `mount`. Ống trả theo tên đầu nối. Biến không còn trong project thì có `variableMissing`.
+- Chỉ đọc: không thêm màn hình trống, không chuẩn hoá đè lên project.
+- Chờ `Devices.json` (tối đa 3 giây) trước khi trả lời, vì file này đổi được ký hiệu của thiết bị. Không chờ thì AI và tab Giám sát có thể hiểu khác nhau. Không đọc được thì vẫn trả lời, kèm `warning`.
+
+### 8.3 Intent `edit-monitor-screen`
+`data` = `{ screenId, revision, operations }` hoặc `{ newScreen: { name }, operations }`.
+
+| `op` | Trường | Ghi chú |
+|---|---|---|
+| `add` | `ref`, `type`, `x`, `y`, `angle?`, `variable?`, `carrier?`, `props?` | Props không gửi thì lấy mặc định |
+| `update` | `id`, `x?`, `y?`, `angle?`, `variable?`, `carrier?`, `props?` | `variable` hoặc `carrier` là `""` thì bỏ gán / tháo ra |
+| `remove` | `id` | Ống của vật bị xoá theo, vật nó mang chuyển lên cha phía trên (như xoá bằng tay) |
+| `connect` | `from`, `to`: `{ item, port }` | Muốn bỏ ống thì `remove` id của ống |
+| `order` | `id`, `to` | `front`, `forward`, `backward`, `back` |
+
+- Các thao tác chạy **lần lượt**. Chỗ nào nhận id cũng nhận `ref` đã khai báo ở thao tác trước đó.
+- Dời, xoay hay đổi hành trình của vật cha thì vật nó mang đi theo, như khi kéo bằng tay. Muốn đặt lại vật con thì để `update` của con sau cha.
+- `x`, `y` luôn là toạ độ trên màn hình, kể cả vật đang được mang.
+- Ví dụ nối ống: `{ "op": "connect", "from": { "item": "bom", "port": "right" }, "to": { "item": "bon", "port": "topLeft" } }`
+
+**Từ chối.** Trả mọi lỗi trong một lần, dạng `operations[3] (add "nang"): …`, đếm từ 0:
+- `op`, `type`, tên trường, kiểu giá trị sai; số ngoài min / max; lựa chọn không có. `add` với `picture` (báo người dùng tự thêm) và `pipe` (báo dùng `connect`).
+- Biến không có trong project, sai kiểu Bool / số, hoặc là thiết bị loại khác. Tín hiệu robot không có trong struct. `flowId` không có.
+- Id, `ref` không có hoặc trùng; vật cha không mang được hoặc tạo vòng; ống không nối được; tên màn hình mới bị trùng.
+- Vật, nhãn hoặc hành trình ra ngoài khung sau thao tác cuối. Lỗi nói thừa bao nhiêu ở cạnh nào.
+- Hơn 300 vật sau thao tác cuối. Màn hình đã quá 300 từ trước thì vẫn dời và xoá được.
+
+Chỉ xét những gì đề xuất đụng tới: một biến đã mất từ trước trên màn hình không làm đề xuất bị từ chối.
+
+**Cảnh báo**, vẫn cho xem trước:
+- Ký hiệu hoặc nhãn chồng nhau, kể cả nhãn đè lên chính ký hiệu của nó. Không tính `rect`, `picture`, ống, và hai vật trong cùng một cụm khi ký hiệu chạm ký hiệu.
+- Khối đặc hoặc ảnh nằm trên thiết bị.
+- Một thiết bị xuất hiện hai lần trên cùng màn hình. Có ở màn hình khác thì không báo.
+- Thiết bị app không nhận ra ký hiệu (nhắc chọn ở Device Library, tab Monitor).
+
+**Kết quả khi nhận:** `proposalId`, `items` (vật mới / đổi: id hoặc ref, `box`, `mount`), `alsoRemoved`, `overlaps`, `warnings`. Sau Apply, `get_proposal_status` trả thêm `created` (`ref` → id thật) và `revision` mới, để AI sửa tiếp.
+
+### 8.4 Xem trước, Apply, Undo
+**Xem trước.** Thẻ vẽ màn hình sau khi sửa bằng chính `monitor-symbols.ts`. Vật mới viền liền, vật đổi viền đứt, có chú thích. Màn hình mới thì mọi vật đều mới, nên không kẻ viền cho đỡ rối. Dưới hình là danh sách vật bị xoá và cảnh báo. Nút Enlarge mở hình lớn. Thẻ đã Apply hoặc Discard chỉ còn chữ, để khung không nặng dần.
+
+**Apply** chạy lại toàn bộ kiểm tra trên màn hình lúc bấm:
+
+| Màn hình từ lúc gửi đề xuất | Bấm Apply |
+|---|---|
+| Không đổi | Ghi |
+| Đổi, nhưng không đụng vật đề xuất sửa, xoá, nối hay gắn vào | Vẽ lại hình trên màn hình mới, nhắc xem lại rồi bấm Apply lần nữa |
+| Đã đổi đúng những vật đó, hoặc màn hình đã bị xoá | Từ chối, nói rõ vật nào, bảo AI đọc lại |
+
+Các thao tác chạy trên bản sao; đúng hết mới thay vào project một lần. Sau đó mở tab Giám sát ở đúng màn hình, giữ chế độ xem / thiết kế đang dùng.
+
+**Dữ liệu ghi ra phải chuẩn hoá sẵn.** Kết quả đi qua `normalizeScreens`. Nếu việc đó còn làm đổi một vật mà đề xuất đụng tới thì đó là lỗi và bị từ chối. Nhờ vậy mở tab sau đó không đổi gì nữa. Project chưa có màn hình nào thì ghi màn hình mới trước rồi mới mở tab, để không sinh thêm "Màn hình 1" trống.
+
+**Ctrl+Z của tab.** Apply là một bước trong lịch sử, các bước cũ vẫn còn. Như mọi bước khác, Ctrl+Z chỉ chạy ở chế độ thiết kế. Project đổi từ đường khác (Import) vẫn xoá lịch sử như hiện nay.
+
+**Undo trên thẻ.** Màn hình đó còn đúng như sau Apply thì trả lại bản trước (màn hình mới thì xoá đi), và cũng là một bước Ctrl+Z. Đã sửa tiếp thì từ chối như các loại khác. Nếu người dùng đã Ctrl+Z đề xuất trong tab thì trạng thái báo cho AI là `undone`.
+
+**Đang nối PLC.** Sau Apply và Undo gọi `pmScheduleWatch`, để đọc tag mới và bit cảnh báo của thiết bị mới, kể cả khi tab đang ở chế độ thiết kế. Màn hình chỉ lưu tên biến, địa chỉ vẫn tra lúc đọc.
+
+### 8.5 Ví dụ: trạm có 2 xi lanh, 1 servo, 1 đèn
+CY01 đẩy phôi. SV01 là trục X, mang CY02 (nâng hạ, quay xuống). Đèn báo đủ phôi. Đã chạy thử với hình học thật của app: nằm trọn trong khung, không có cảnh báo, chuẩn hoá không đổi gì.
+
+```json
+{
+  "intent": "edit-monitor-screen",
+  "summary": "Màn hình trạm cấp phôi: đẩy phôi, trục X mang xi lanh nâng, đèn đủ phôi",
+  "data": {
+    "newScreen": { "name": "Trạm cấp phôi" },
+    "operations": [
+      { "op": "add", "ref": "khung", "type": "rect", "x": 640, "y": 360, "props": { "width": 1200, "height": 560, "shade": "0" } },
+      { "op": "add", "ref": "tieu_de", "type": "text", "x": 60, "y": 120, "props": { "text": "TRẠM CẤP PHÔI", "size": 20 } },
+      { "op": "add", "ref": "day", "type": "cylinder", "x": 240, "y": 460, "variable": "CY01", "props": { "stroke": 100 } },
+      { "op": "add", "ref": "truc_x", "type": "servo", "x": 760, "y": 220, "variable": "SV01", "props": { "width": 420, "labelX": 60, "labelY": 26 } },
+      { "op": "add", "ref": "nang", "type": "cylinder", "x": 566, "y": 285, "angle": 90, "variable": "CY02", "carrier": "truc_x",
+        "props": { "stroke": 60, "labelX": 30, "labelY": -30 } },
+      { "op": "add", "ref": "du_phoi", "type": "lamp", "x": 1080, "y": 460, "variable": "Part_Ready", "props": { "label": "Đủ phôi" } }
+    ]
+  }
+}
+```
+
+Trả lời (rút gọn):
+
+```json
+{
+  "accepted": true, "proposalId": "mcp-…", "status": "pending",
+  "items": [
+    { "ref": "truc_x", "type": "servo", "box": { "x": 526, "y": 201, "w": 450, "h": 109 }, "mount": { "x": 566, "y": 220 } },
+    { "ref": "nang", "type": "cylinder", "box": { "x": 538, "y": 240, "w": 200, "h": 168 }, "mount": { "x": 566, "y": 343 } }
+  ],
+  "overlaps": [], "warnings": []
+}
+```
+
+Nếu `nang` giữ chỗ nhãn mặc định thì nhãn đè lên chính xi lanh, và cảnh báo sẽ nói điều đó.
+
+### 8.6 Quy tắc bố cục gửi cho AI
+- Khung 1280 × 720, gốc ở góc trên trái. `x`, `y` là gốc toạ độ của ký hiệu, xem `box` để biết nó nằm đâu. Góc theo độ, thuận kim đồng hồ. Lưới 5.
+- Toạ độ là lúc mọi trục ở vị trí đầu. Chừa chỗ cho nhãn (142 × 64) và hành trình xi lanh.
+- Nhãn không xoay theo ký hiệu: xoay 90° thì phải dời `labelX`, `labelY` sang bên cạnh.
+- Vật gắn trên trục thì đặt ở `mount` của vật cha.
+- Vật thêm sau nằm trên. Khối nền thì thêm trước, hoặc dùng `order` với `back`.
+- Theo ISA-101: đỏ và vàng chỉ dành cho cảnh báo, gom thiết bị theo trạm, dòng chảy từ trái sang phải, đừng nhồi quá dày. Máy lớn thì mỗi trạm một màn hình.
+- Gọi `get_monitor_symbols` và `get_monitor_screens` trước khi đề xuất. Không bịa tên biến; thiếu thì hỏi người dùng.
+
+### 8.7 Thành phần
+| File | Việc |
+|---|---|
+| `ts/ai/monitor-screen-ops.ts` (mới) | Logic thuần: nội dung hai tool đọc, chạy thao tác, lỗi, cảnh báo, chồng lấn, xung đột |
+| `monitor-screen.ts` | Tên đầu nối, `mount`, kiểm tra giá trị không tự ép. Tách phần đổi giá trị của `setField` khỏi phần tự đẩy vào khung; `setField` cho người dùng vẫn chạy như cũ |
+| `monitor-screen-ui.ts` | Hàm dựng SVG nhận màn hình và dữ liệu qua tham số thay vì đọc `mon`; tab và thẻ xem trước dùng chung |
+| `monitor-designer-ui.ts` | Một hàm ghi màn hình từ ngoài vào: lưu, thêm bước Ctrl+Z, đọc lại tag |
+| `editor/mcp-monitor.ts` (mới) | Phần trang: kiểm tra lúc nhận, hình xem trước, Xem lớn, Apply, Undo, trạng thái |
+| `contracts.ts`, `sanitizer.ts`, `apply.ts`, `mcp-read.ts`, `mcp-tools.ts`, `mcp-proposals.ts`, `ai-chat-ui.ts` | Nối intent và hai tool vào đường đi có sẵn |
+| `McpPipeProtocol.cs`, `ProjectTools.cs`, `ProposalTools.cs` | Hai tool mới, mô tả ngắn của intent (chi tiết nằm ở `get_monitor_symbols`) |
+| `tests/web/mcp-monitor-screen.test.js` (đọc), `mcp-monitor-edit.test.js` (ghi), `McpReadToolsTests`, `McpProposalToolsTests` | Test |
+
+**Không làm ở bản này:** thêm ảnh, đổi tên hoặc xoá màn hình, kiểm tra va chạm khi các trục đang chạy, sửa nhiều màn hình trong một đề xuất.

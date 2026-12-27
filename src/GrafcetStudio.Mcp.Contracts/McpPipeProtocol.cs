@@ -51,6 +51,10 @@ public static class McpPipeMethods
     public const string GetPlcConfig = "get_plc_config";
     public const string GetFlowRelations = "get_flow_relations";
 
+    // Monitoring screens ("Giám sát" tab): what can be drawn, and what is drawn already.
+    public const string GetMonitorSymbols = "get_monitor_symbols";
+    public const string GetMonitorScreens = "get_monitor_screens";
+
     // Checks and code preview.
     public const string ReviewDiagram = "review_diagram";
     public const string ValidateProject = "validate_project";
@@ -64,7 +68,7 @@ public static class McpPipeMethods
     public static readonly IReadOnlyList<string> PageTools = new[]
     {
         GetProjectSummary, ListUnits, ListDiagrams, GetDiagram, ListVariables, GetIoMapping,
-        ListDeviceTypes, GetPlcConfig, GetFlowRelations, ReviewDiagram, SubmitProposal, GetProposalStatus
+        ListDeviceTypes, GetPlcConfig, GetFlowRelations, GetMonitorSymbols, GetMonitorScreens, ReviewDiagram, SubmitProposal, GetProposalStatus
     };
 }
 
