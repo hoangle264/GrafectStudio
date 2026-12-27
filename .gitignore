@@ -127,6 +127,7 @@ src/web/js/ai/flow-review.js
 src/web/js/editor/plc-monitor.js
 src/web/js/editor/plc-monitor-ui.js
 src/web/js/editor/flow-constants.js
+src/web/js/editor/flow-lock.js
 src/web/js/editor/flow-status.js
 src/web/js/editor/flow-status-ui.js
 src/web/js/editor/flow-timeline.js

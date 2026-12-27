@@ -328,6 +328,7 @@ function pmRenderBanner(banner: HTMLElement, watch: PmDiagramWatch, reading: Gra
     const marks = GrafcetStudioPlcMonitor.api.changedSinceMarked({ diagrams: [watch], tags: [] }, baseline ? baseline.stepSignatures : null);
     if (marks.changed.length) { text += ' · ⚠ sơ đồ đã đổi sau lần "Đánh dấu đã nạp"'; kind = 'warn'; }
   }
+  if (typeof flowEditLocked === 'function' && flowEditLocked()) text += ' · 🔒 đang khóa sửa flow';
   banner.className = 'pm-banner pm-' + kind;
   banner.textContent = text;
   banner.onclick = showPlcMonitor;
@@ -379,7 +380,15 @@ function plcMonitorApplyListMarks(): void {
   });
 }
 
+/** Flows cannot be edited from the first contact with the PLC until Disconnect or a failure: a short loss of the connection keeps the lock. */
+function pmUpdateFlowLock(): void {
+  if (typeof flowLockSet !== 'function') return;
+  const waiting = pm.status.state === 'reconnecting' || pm.status.state === 'connecting';
+  flowLockSet(pm.active && (pmIsConnected() || (waiting && flowEditLocked())));
+}
+
 function pmRefresh(): void {
+  pmUpdateFlowLock();
   pmRenderStatusBar();
   flowStatusUpdate();
   flowTimelineUpdate();

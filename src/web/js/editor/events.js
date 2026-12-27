@@ -26,6 +26,7 @@ const runPlacementTool = ({ x, y }) => {
   };
 
   if (!placementActions[tool]) return false;
+  if (flowEditBlocked()) return true;
   placementActions[tool]();
   return true;
 };
@@ -231,6 +232,32 @@ const cvDown = (e) => {
   }
 };
 
+/** Ends a drag of elements, whether it moved them or not. */
+const endElementDrag = () => {
+  dragging = false;
+  dragMap.clear();
+  dragSnapCandidates = [];
+  dragSnapPrimaryId = null;
+  clearSnapGuideLine();
+};
+
+// A press only becomes a drag after this many pixels: a hand that shakes while clicking must not move anything.
+const DRAG_START_PX = 4;
+let dragPress = null; // { x, y, moved, narrowTo } of the press on an element
+
+/** True once the pressed elements really are being dragged. */
+const isElementDragStarted = ({ clientX, clientY }) => {
+  if (dragPress.moved) return true;
+  if (Math.hypot(clientX - dragPress.x, clientY - dragPress.y) < DRAG_START_PX) return false;
+  if (flowEditBlocked()) {
+    endElementDrag();
+    render();
+    return false;
+  }
+  dragPress.moved = true;
+  return true;
+};
+
 const cvMove = (e) => {
   if (dragging || panning || connecting || resizingBar) e.preventDefault();
   const point = getCanvasPoint(e);
@@ -251,7 +278,7 @@ const cvMove = (e) => {
     return;
   }
   if (dragging && dragMap.size > 0) {
-    dragSelectedElements(point);
+    if (isElementDragStarted(e)) dragSelectedElements(point);
     return;
   }
   if (resizingBar) {
@@ -269,12 +296,18 @@ const cvUp = () => {
   }
   if (panning) panning = false;
   if (dragging) {
-    dragging = false;
-    dragMap.clear();
-    dragSnapCandidates = [];
-    dragSnapPrimaryId = null;
-    clearSnapGuideLine();
-    afterChange();
+    endElementDrag();
+    if (dragPress.moved) {
+      afterChange();
+    } else {
+      // A click inside a group picks that one element. Done here: render() replaces the element, so its own click event never comes.
+      if (dragPress.narrowTo) {
+        selIds.clear();
+        selIds.add(dragPress.narrowTo);
+      }
+      render();
+      updateProps();
+    }
   }
   if (resizingBar) {
     resizingBar = null;
@@ -325,6 +358,9 @@ const cvRClick = (e) => {
 };
 
 const startElementDrag = (e, id) => {
+  // Pressing an element of a selected group keeps the group, so that it can be dragged as a whole.
+  const inGroup = selIds.has(id) && selIds.size > 1 && !e.shiftKey;
+  dragPress = { x: e.clientX, y: e.clientY, moved: false, narrowTo: inGroup ? id : null };
   if (!selIds.has(id)) {
     if (!e.shiftKey) selIds.clear();
     selIds.add(id);
@@ -372,6 +408,7 @@ const elDown = (e, id, type) => {
   e.stopPropagation();
 
   if (tool === 'delete') {
+    if (flowEditBlocked()) return;
     deleteEl(id);
     notifyDeleted(1);
     return;
@@ -411,6 +448,7 @@ const getNearestParPort = (pb, mx, my) => {
 let portDragging = false;
 
 function startPortDragConnect(id, type, port, wx, wy, e) {
+  if (flowEditBlocked()) return;
   if(connecting) {
     handlePortClick(id, type, port);
     return;
@@ -471,6 +509,7 @@ function findElementAt(wx, wy) {
 
 const startResize = (e, id, side) => {
   e.stopPropagation();
+  if (flowEditBlocked()) return;
   const pb = state.parallels.find((item) => item.id === id);
   if (!pb) return;
   resizingBar = { id, side, origX: pb.x };
@@ -481,6 +520,7 @@ const startResize = (e, id, side) => {
 
 // ─── Connect ───
 const handlePortClick = (id, type, port) => {
+  if (flowEditBlocked()) return;
   if (!connecting) {
     connecting = true;
     connFrom = { id, type, port: port || 'bottom' };
@@ -549,6 +589,7 @@ const setToolIndicator = (nextTool) => {
 };
 
 const setTool = (nextTool) => {
+  if (nextTool !== 'select' && flowEditBlocked()) return;
   tool = nextTool;
   clearToolButtonState();
 
@@ -669,7 +710,7 @@ const ctxEdit = () => {
 
 const ctxDup = () => {
   hideCtx();
-  if (!ctxTarget) return;
+  if (!ctxTarget || flowEditBlocked()) return;
 
   const { id, type } = ctxTarget;
   const rect = getElRect(id);
@@ -698,7 +739,7 @@ const ctxConn = () => {
 
 const ctxDel = () => {
   hideCtx();
-  if (ctxTarget) { deleteEl(ctxTarget.id); notifyDeleted(1); }
+  if (ctxTarget && !flowEditBlocked()) { deleteEl(ctxTarget.id); notifyDeleted(1); }
 };
 
 // ═══════════════════════════════════════════════════════════

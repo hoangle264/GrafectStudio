@@ -97,6 +97,7 @@ interface ImportRawProjectPayload {
 //  IMPORT / EXPORT
 // ───────────────────────────────────────────────────────────
 function triggerImport(): void {
+  if (flowEditBlocked()) return;
   (document.getElementById('file-input') as HTMLInputElement).click();
 }
 
@@ -106,6 +107,7 @@ function handleImport(e: Event): void {
   if (!file) return;
   const reader = new FileReader();
   reader.onload = async ev => {
+    if (flowEditBlocked()) return;
     try {
       const raw = JSON.parse(String((ev.target as FileReader).result)) as ImportRawDiagramV1 & ImportRawProjectPayload;
       if (raw.state && raw.state.steps !== undefined) {
@@ -170,6 +172,7 @@ async function importProjectFile(raw: ImportProjectFile): Promise<void> {
   // Pictures first: they are written while waiting, everything after this happens in one go.
   const pictures = await GrafcetStudioMonitorPictures.fromFile(raw.monitorPictures);
   raw.monitorScreens = GrafcetStudioMonitorPictures.renamed(GrafcetStudioMonitorScreen.normalizeScreens(raw.monitorScreens), pictures.ids);
+  if (flowEditBlocked()) return; // connected while the question was open
   const beforeImport = captureProjectSnapshot();
 
   if (replace) replaceProjectWithImport(raw);

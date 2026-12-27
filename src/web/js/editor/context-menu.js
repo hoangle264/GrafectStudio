@@ -56,8 +56,8 @@
     }
 
     items.push(_hasNext(step.id)
-      ? { icon: '⤵', label: 'Insert Step after (Shift+N)', action: () => insertStepAfter(step.id) }
-      : { icon: '⤓', label: 'Add Transition + Step below (N)', action: () => quickAppend(step.id) });
+      ? { icon: '⤵', disabled: flowEditLocked(), label: 'Insert Step after (Shift+N)', action: () => insertStepAfter(step.id) }
+      : { icon: '⤓', disabled: flowEditLocked(), label: 'Add Transition + Step below (N)', action: () => quickAppend(step.id) });
 
     items.push({
       icon: '✏',
@@ -69,7 +69,7 @@
 
     items.push({
       icon: '🗑',
-      label: 'Delete',
+      label: 'Delete', disabled: flowEditLocked(),
       danger: true,
       action: () => {
         selectEl(step.id, 'step', null);
@@ -87,8 +87,8 @@
   function _buildTransitionItems(transition) {
     return [
       _hasNext(transition.id)
-        ? { icon: '⤵', label: 'Insert Step after (Shift+N)', action: () => insertStepAfter(transition.id) }
-        : { icon: '⤓', label: 'Add Step below (N)', action: () => quickAppend(transition.id) },
+        ? { icon: '⤵', disabled: flowEditLocked(), label: 'Insert Step after (Shift+N)', action: () => insertStepAfter(transition.id) }
+        : { icon: '⤓', disabled: flowEditLocked(), label: 'Add Step below (N)', action: () => quickAppend(transition.id) },
       {
         icon: '✏',
         label: 'Properties',
@@ -96,7 +96,7 @@
       },
       {
         icon: '🗑',
-        label: 'Delete',
+        label: 'Delete', disabled: flowEditLocked(),
         danger: true,
         action: () => {
           selectEl(transition.id, 'transition', null);

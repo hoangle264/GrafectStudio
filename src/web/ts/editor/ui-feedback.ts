@@ -180,6 +180,16 @@ function restoreProjectSnapshot(snap: ProjectSnapshot): void {
   else { renderTree(); renderTabs(); }
 }
 
+/** True when restoring the snapshot changes no flow: same diagrams with the same drawing (the view may differ). */
+function snapshotKeepsFlows(snap: ProjectSnapshot): boolean {
+  const flows = function(s: ProjectSnapshot): string {
+    return JSON.stringify([JSON.parse(s.project).diagrams, s.diagrams.map(function(entry) {
+      return [entry[0], ((entry[1] || {}) as { state?: unknown }).state];
+    })]);
+  };
+  return flows(snap) === flows(captureProjectSnapshot());
+}
+
 /**
  * Run a destructive project change and offer a one-shot Undo in the toast.
  * `change` returns false when it did nothing (then no toast is shown).
@@ -191,6 +201,7 @@ function runUndoableProjectChange(doneMessage: string, change: () => boolean | v
     action: {
       label: 'Undo',
       run: function() {
+        if (flowEditLocked() && !snapshotKeepsFlows(snap)) { flowEditBlocked(); return; }
         restoreProjectSnapshot(snap);
         toast('Restored');
       }

@@ -24,6 +24,7 @@ function editor(opts) {
     function snap(v) { return Math.round(v / GRID) * GRID; }
     function toast(msg, o) { toasts.push(msg + (o && o.kind ? ' [' + o.kind + ']' : '')); }
     function afterChange() {}
+    function flowEditBlocked() { return false; }
     function isNumericFlow() { return numeric; }
     function getStepValue(s) { return Number.isInteger(s.stepValue) && s.stepValue > 0 ? s.stepValue : Math.max(1, s.number || 1) * 10; }
     function frCanvasMarks() { return marks; }

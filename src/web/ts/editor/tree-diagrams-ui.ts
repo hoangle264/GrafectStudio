@@ -128,10 +128,12 @@ function confirmUnit(): void {
 }
 async function removeUnit(id: string, e?: Event): Promise<void> {
   if(e) e.stopPropagation();
+  if (flowEditBlocked()) return;
   const u=(project.units||[]).find(x=>x.id===id);
   const diagsIn=(project.diagrams||[]).filter(d=>d.unitId===id);
   const detail = diagsIn.length>0 ? ` ${diagsIn.length} diagram(s) will be unassigned.` : '';
   if(!(await confirmDialog('Delete unit', `Delete unit "${u?.name}"?${detail}`, 'Delete', true))) return;
+  if (flowEditBlocked()) return; // connected while the question was open
   runUndoableProjectChange(`Deleted unit "${u?.name}"`, () => {
     const result = treeGetApi().removeUnit(treeGetContext(), id);
     if (!result.ok) { notifyError(result.message || 'Unable to delete unit.'); return false; }
@@ -166,6 +168,8 @@ function moveDiagramTo(diagramId: string, unitId: string, folderId: string): voi
   const u = tdFindUnit(unitId);
   if (!d || !u) return;
   if ((d.unitId||'') === unitId && (d.folderId||'') === (folderId||'')) return;
+  // Another folder of the same unit is only tidying; another unit changes the flow.
+  if ((d.unitId||'') !== unitId && flowEditBlocked()) return;
   const folderName = folderId ? (u.folders||[]).find(x=>x.id===folderId)?.name : '';
   runUndoableProjectChange('Moved "'+d.name+'" to '+u.name+(folderName ? ' / '+folderName : ''), () => {
     d.unitId = unitId;
@@ -219,6 +223,7 @@ function toggleFolderOpen(unitId: string, folderId: string): void {
   saveProject(); renderTree();
 }
 function addDiagramInFolder(unitId: string, folderId: string): void {
+  if (flowEditBlocked()) return;
   const result = treeGetApi().addDiagramInUnit(treeGetContext(), unitId, 'Auto');
   result.diagram.folderId = folderId;
   saveDiagramData(result.diagram.id, result.emptyState, result.nextId, result.nextStepNum, result.viewX, result.viewY, result.viewScale);
@@ -250,6 +255,7 @@ function toggleUnitOpen(id: string): void {
   if(result.ok){ saveProject(); renderTree(); }
 }
 function addDiagramInUnit(unitId: string | null | undefined, mode: string): void {
+  if (flowEditBlocked()) return;
   const result = treeGetApi().addDiagramInUnit(treeGetContext(), unitId, mode);
   saveDiagramData(result.diagram.id, result.emptyState, result.nextId, result.nextStepNum, result.viewX, result.viewY, result.viewScale);
   saveProject(); renderTree(); openTab(result.diagram.id);
@@ -522,7 +528,7 @@ function dpSetActionDisplay(mode: string): void {
 }
 
 function saveDiagPropsPanel(): void {
-  if(!diagPropsId) return;
+  if(!diagPropsId || flowEditBlocked()) return;
   const d = project.diagrams.find(x=>x.id===diagPropsId);
   if(!d) return;
   const newName = (document.getElementById('dp-name') as HTMLInputElement).value.trim()||d.name;
@@ -566,10 +572,12 @@ function saveDiagPropsPanel(): void {
 
 async function removeDiagram(id: string, e?: Event): Promise<void> {
   if (e) e.stopPropagation();
+  if (flowEditBlocked()) return;
   const allDiags = project.diagrams.length;
   if (allDiags <= 1) { toast('Cannot delete the last diagram', { kind: 'warn' }); return; }
   const name = project.diagrams.find(d=>d.id===id)?.name;
   if (!(await confirmDialog('Delete diagram', 'Delete diagram "'+name+'"?', 'Delete', true))) return;
+  if (flowEditBlocked()) return; // connected while the question was open
   runUndoableProjectChange('Deleted diagram "'+name+'"', () => {
     deleteDiagramData(id);
     historyForget(id);
@@ -634,7 +642,7 @@ function tctxOpen(): void { if(treeCtxTarget?.type==='diagram') openTab(treeCtxT
 function tctxRename(): void { if(!treeCtxTarget) return; hideTreeCtx(); if(treeCtxTarget.type==='diagram') renameCurrentDiagram(treeCtxTarget.id); }
 function tctxDup(): void {
   hideTreeCtx();
-  if(!treeCtxTarget||treeCtxTarget.type!=='diagram') return;
+  if(!treeCtxTarget||treeCtxTarget.type!=='diagram'||flowEditBlocked()) return;
   const d=project.diagrams.find(x=>x.id===treeCtxTarget!.id); if(!d) return;
   const newId='diag-'+Date.now();
   const srcData=loadDiagramData(d.id);
