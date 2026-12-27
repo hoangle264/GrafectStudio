@@ -1,13 +1,13 @@
 // Monitoring screens (docs/DESIGN_MONITOR_SCREEN.md, phase 1): model, limit, loading what a file holds, undo, and
-// that Export / Import (Replace and Merge) keep the screens.
+// that Export / Import (Replace and Merge) keep the screens and their pictures.
 const fs = require('fs'), vm = require('vm'), path = require('path');
 const repo = path.resolve(__dirname, '..', '..');
 const read = file => fs.readFileSync(path.join(repo, 'src/web/js', file), 'utf8');
-const sandbox = { console };
+const sandbox = { console, TextDecoder, TextEncoder };
 vm.createContext(sandbox);
-vm.runInContext(read('core/utils.js') + '\n' + read('editor/monitor-screen.js') + '\n' + read('editor/monitor-symbols.js')
-  + '\nthis.M = GrafcetStudioMonitorScreen; this.S = GrafcetStudioMonitorSymbols;', sandbox);
-const M = sandbox.M, S = sandbox.S;
+vm.runInContext(read('core/utils.js') + '\n' + read('editor/monitor-screen.js') + '\n' + read('editor/monitor-symbols.js') + '\n' + read('editor/monitor-picture.js')
+  + '\nthis.M = GrafcetStudioMonitorScreen; this.S = GrafcetStudioMonitorSymbols; this.P = GrafcetStudioMonitorPictures;', sandbox);
+const M = sandbox.M, S = sandbox.S, P = sandbox.P;
 
 const run = (name, fn, expect) => {
   let got;
@@ -46,12 +46,12 @@ run('loading twice changes nothing', () => { const once = M.normalizeScreens([{ 
 // ---- Editing
 run('settings: text that is not a number is refused, empty clears only an optional one', () => { const i = screenOf({ type: 'number' }).items[0]; return [M.setField(i, 'low', '0,4'), i.props.low, M.setField(i, 'low', 'abc'), i.props.low, M.setField(i, 'low', ''), i.props.low, M.setField(i, 'width', ''), i.props.width, M.setField(i, 'width', '9999'), i.props.width].join(); }, 'OK true,0.4,false,0.4,true,,false,120,true,600');
 run('angle stays in 0..359', () => { const i = screenOf({ type: 'rect', angle: 300 }).items[0]; M.rotateItem(i, 90); const a = i.angle; M.setField(i, 'angle', '-45'); return a + ' ' + i.angle; }, 'OK 30 315');
-run('handle and resize agree, also when turned', () => ['cylinder', 'servo', 'number', 'rect', 'table'].map(type => {
+run('handle and resize agree, also when turned', () => ['cylinder', 'servo', 'number', 'rect', 'table', 'picture'].map(type => {
   const i = screenOf({ type, x: 100, y: 50, angle: 90 }).items[0], before = JSON.stringify(i.props), h = M.handleOf(i);
   const p = M.toLocal(i, i.x - h.y, i.y + h.x);   // the handle on the screen for a quarter turn
   M.resizeItem(i, p.x, p.y, true);
   return JSON.stringify(i.props) === before;
-}).join(), 'OK true,true,true,true,true');
+}).join(), 'OK true,true,true,true,true,true');
 run('added on a taken spot: moves on', () => { const s = screenOf(); M.addItem(s, 'lamp', 100, 100); const i = M.addItem(s, 'lamp', 100, 100); return i.x + ',' + i.y; }, 'OK 120,120');
 run('added by click: a free spot in the frame, blocks do not count', () => { const s = screenOf(); M.addItem(s, 'rect', 400, 300); M.addItem(s, 'cylinder', 400, 300); const i = M.addItem(s, 'step', 400, 300); M.settle(s, i); const lamp = M.addItem(screenOf(), 'lamp', 400, 300); M.settle(screenOf(), lamp); return (Math.abs(i.y - 300) >= 40 || Math.abs(i.x - 400) >= 40) + ' ' + (i.x >= 0 && i.x + 346 <= 1280 && i.y >= 0 && i.y <= 720) + ' ' + lamp.x + ',' + lamp.y; }, 'OK true true 400,300');
 run('added by click, no free spot: stays', () => { const s = screenOf(); for (let x = 50; x <= 1230; x += 98) for (let y = 20; y <= 690; y += 55) M.addItem(s, 'lamp', x, y); const i = M.addItem(s, 'lamp', 405, 305); M.settle(s, i); return i.x + ',' + i.y; }, 'OK 405,305');
@@ -98,6 +98,22 @@ run('stations: whole, 2 to 24', () => { const i = screenOf({ type: 'table' }).it
 run('kinds that show the same devices', () => ['rotary', 'gripper', 'table', 'robot', 'lamp'].map(M.kindOf).join() + ' ' + M.symbolFor('ST_Robot', ['Status.INP']), 'OK cylinder,cylinder,servo,robot,lamp robot');
 run('every kind has a symbol and a picture', () => M.TYPES.filter(type => /ms-unknown|NaN|undefined/.test(S.symbol(screenOf({ type }).items[0]) + S.icon(type))).join(), 'OK ');
 
+// ---- Pictures
+const picture = props => screenOf({ type: 'picture', x: 600, y: 300, props }).items[0], size = i => i.props.width + 'x' + Math.round(M.heightOf(i) * 100) / 100;
+run('a picture keeps its proportion: by width, by height, by the corner', () => { const i = picture({ width: 200, ratio: 0.5 }), out = [size(i)]; M.setField(i, 'width', '300'); out.push(size(i)); M.setField(i, 'height', '80'); out.push(size(i)); M.resizeItem(i, 60, 100, true); out.push(size(i)); return out.join() + ' ' + M.setField(i, 'height', 'abc'); }, 'OK 200x100,300x150,160x80,400x200 false');
+run('never larger than the frame, wide or tall, never too small', () => [[4000, 0.5], [4000, 3], [0, 0.5], [500, 0]].map(([width, ratio]) => size(picture({ width, ratio }))).join(), 'OK 1280x640,240x720,10x5,500x0.5');
+run('the first picture gets a good size, another one keeps the width', () => { const i = picture(); M.setPicture(i, 'pic-1', 1600, 900, 'lines'); const a = size(i); M.setField(i, 'width', '400'); M.setPicture(i, 'pic-2', 100, 100, 'gray'); return a + ' ' + size(i) + ' ' + i.props.image + ' ' + i.props.look; }, 'OK 768x432 400x400 pic-2 gray');
+run('a picture counts as one of the 300, and devices are put on top of it', () => { const s = filled(299); M.addItem(s, 'picture', 0, 0); const t = screenOf({ type: 'picture', x: 640, y: 360, props: { width: 1280 } }); return M.addItem(s, 'picture', 0, 0) + ' ' + M.addMissing(t, catalog); }, 'OK null 2');
+run('drawn as <image>, without one a frame that says why', () => { const i = picture({ image: 'pic-1', look: 'lines', opacity: 40 }); return [/^<image class="ms-picture ms-look-lines" href="blob:a&quot;b"[^>]*opacity:0.4"\/>$/.test(S.symbol(i, undefined, [], { href: 'blob:a"b', note: '' })), /ms-nopicture.*Không tìm thấy ảnh/.test(S.symbol(i, undefined, [], { href: '', note: 'Không tìm thấy ảnh' }))].join(); }, 'OK true,true');
+run('SVG without a viewBox: made from its size, in any unit', () => [[null, '200', '100px'], [null, '1in', '2.54cm'], ['', '100%', null], ['0 0 0 5', '10', '20'], ['5,6 70 80', '1', '1']].map(a => P.viewBoxOf(...a).map(Math.round).join(' ')).join(), 'OK 0 0 200 100,0 0 96 96,0 0 300 150,0 0 10 20,5 6 70 80');
+const bytes = (...b) => Uint8Array.from(b), utf8 = t => new TextEncoder().encode(t);
+run('type by the content, not the name', () => [bytes(0x89, 0x50, 0x4e, 0x47), bytes(0xff, 0xd8, 0xff), utf8('RIFF1234WEBP'), utf8('<?xml version="1.0"?><!-- x --><svg width="1"/>'), Uint8Array.from(Buffer.from('\ufeff<svg/>'.replace('/', ' /'), 'utf16le')), utf8('AC1027'), utf8('<html>svg</html>'), bytes()].map(b => P.typeOf(b) || '-').join(), 'OK image/png,image/jpeg,image/webp,image/svg+xml,image/svg+xml,-,-,-');
+const chunk = (name, size) => Buffer.concat([Buffer.from([0, 0, 0, size]), Buffer.from(name), Buffer.alloc(size + 4)]);
+run('a bitmap that was cut off is known', () => { const sign = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), whole = Buffer.concat([sign, chunk('IHDR', 13), chunk('IDAT', 90), chunk('IEND', 0)]), webp = Buffer.from('RIFF\x0c\0\0\0WEBPVP8 '.padEnd(20, 'x'), 'latin1');
+  return [['png', whole], ['png', whole.subarray(0, 90)], ['jpeg', bytes(255, 216, 255, 218, 1, 255, 217, 255, 218, 5, 255, 217)], ['jpeg', bytes(255, 216, 255, 218, 1, 255, 217, 255, 218, 5)], ['webp', webp], ['webp', webp.subarray(0, 15)]].map(([t, d]) => P.isWhole('image/' + t, Uint8Array.from(d))).join(); }, 'OK true,false,true,false,true,false');
+const pixels = (count, on, back) => Array.from({ length: 400 }, (_, i) => (i % 4 === 0 && i / 4 < count ? on : back)).reduce((all, p) => all.concat(p), []);
+run('dark lines are known on nothing and on white; photos and light lines are left', () => [[10, [0, 0, 0, 255], [0, 0, 0, 0]], [10, [0, 0, 0, 255], [255, 255, 255, 255]], [50, [90, 120, 90, 255], [150, 140, 130, 255]], [10, [255, 255, 255, 255], [0, 0, 0, 0]], [10, [255, 255, 255, 255], [0, 0, 0, 255]], [0, [], [0, 0, 0, 0]]].map(a => String(P.isDarkDrawing(pixels(...a)))).join(), 'OK true,true,false,false,false,null');
+
 // ---- Undo
 run('undo, redo, and a new change drops the redo', () => {
   const h = M.newHistory(); M.record(h, 'v0', 's1'); M.record(h, 'v1', 's2');
@@ -112,10 +128,14 @@ function app(project) {
     console, project, openTabs: [], activeDiagramId: null, saved: null, choice: 'replace', toast() {}, notifyError(m) { throw new Error(m); }, data: {},
     flushState() {}, historyReset() {}, saveProject() {}, renderTree() {}, renderTabs() {}, openTab() {}, captureProjectSnapshot() {}, restoreProjectSnapshot() {},
     choiceDialog: async () => box.choice, loadDiagramData: id => box.data[id] || null, saveDiagramData(id, state) { box.data[id] = { state }; }, deleteDiagramData(id) { delete box.data[id]; },
-    Blob: function(parts) { box.saved = parts[0]; }, URL: { createObjectURL: () => '' }, document: { createElement: () => ({ click() {} }) }, window: {}
+    Blob: function(parts) { box.saved = parts[0]; }, URL: { createObjectURL: () => 'blob:x' }, document: { createElement: () => ({ click() {} }) }, window: {},
+    crypto: globalThis.crypto, TextDecoder, TextEncoder, atob, btoa, kept: new Map(), toasts: []
   };
+  box.toast = text => box.toasts.push(text);
+  box.store = { get: async id => box.kept.get(id), add: async p => { if (!box.kept.has(p.id)) box.kept.set(p.id, p); } };
   vm.createContext(box);
-  vm.runInContext(read('editor/monitor-screen.js') + '\n' + read('editor/export.js') + '\nthis.load = importProjectFile; this.save = exportProject;', box);
+  vm.runInContext(read('editor/monitor-screen.js') + '\n' + read('editor/monitor-picture.js') + '\n' + read('editor/export.js')
+    + '\nthis.load = importProjectFile; this.save = exportProject; this.P = GrafcetStudioMonitorPictures; P.useStore(store);', box);
   return box;
 }
 const base = (id, screens) => ({ id, name: id, machineName: 'M', units: [], devices: [], variables: { imported: [], user: [] }, diagrams: [{ id: 'd1', name: 'Auto_' + id }], monitorScreens: screens,
@@ -124,7 +144,7 @@ const flowScreen = id => M.normalizeScreens([{ id, name: 'Toàn máy', items: [{
 
 (async () => {
   const from = app(base('P1', flowScreen('s1')));
-  from.save();
+  await from.save();
   const file = () => JSON.parse(from.saved);
   run('export holds the screens', () => JSON.stringify(file().monitorScreens) === JSON.stringify(from.project.monitorScreens), 'OK true');
 
@@ -152,4 +172,48 @@ const flowScreen = id => M.normalizeScreens([{ id, name: 'Toàn máy', items: [{
   run('a file from before the feature merges without touching the screens', () => before.project.monitorScreens.length, 'OK 1');
   await (before.choice = 'replace', before.load(old));
   run('and replaces them by none', () => before.project.monitorScreens.length, 'OK 0');
+
+  // Pictures: only their id is in the project, the file holds them.
+  const quiet = (box, fn) => { box.console = { ...console, warn() {} }; return fn(); };
+  const png = n => Uint8Array.from([0x89, 0x50, 0x4e, 0x47, ...Array.from({ length: 70000 }, (_, i) => (i * n) & 255)]);
+  const keep = async (box, data) => { const id = await box.P.idOf(data); box.kept.set(id, { id, name: 'may.png', type: 'image/png', width: 20, height: 10, data, used: 0 }); return id; };
+  const pictureScreen = (...ids) => M.normalizeScreens([{ id: 's1', name: 'Máy', items: ids.map((image, i) => ({ id: 'p' + i, type: 'picture', x: 300, y: 300, props: { image } })) }]);
+  const imagesOf = box => box.project.monitorScreens.map(s => s.items.map(i => i.props.image).join('+')).join(' | ');
+  const same = (a, b) => Buffer.compare(Buffer.from(a), Buffer.from(b)) === 0;
+
+  const drawn = app(base('Q1', [])), one = await keep(drawn, png(1));
+  await keep(drawn, png(9));
+  drawn.project.monitorScreens = pictureScreen(one, one);
+  await drawn.save();
+  const withPicture = () => JSON.parse(drawn.saved);
+  run('export holds a shared picture once, and none that is not shown', () => withPicture().monitorPictures.map(p => p.id === one).join() + ' ' + (JSON.stringify(drawn.project).length < 2000), 'OK true true');
+
+  const other = app(base('Q2', []));
+  await other.load(withPicture());
+  run('import on another machine: the picture is there', () => imagesOf(other) === one + '+' + one && same(other.kept.get(one).data, png(1)) && other.kept.get(one).name, 'OK may.png');
+
+  // The file claims the id of another picture that is already here.
+  const mine = app(base('Q3', [])), taken = await keep(mine, png(2)), clash = withPicture();
+  mine.project.monitorScreens = pictureScreen(taken);
+  clash.monitorPictures[0].id = taken;
+  clash.monitorScreens[0].items.forEach(i => { i.props.image = taken; });
+  mine.choice = 'merge';
+  await mine.load(clash);
+  run('import, Merge, same id for another picture: both stay, each screen shows its own', () => (imagesOf(mine) === taken + ' | ' + one + '+' + one) + ' ' + same(mine.kept.get(taken).data, png(2)) + ' ' + same(mine.kept.get(one).data, png(1)), 'OK true true true');
+  await mine.load(withPicture());
+  run('import, Merge, the same picture again: still kept once', () => mine.kept.size, 'OK 2');
+
+  const plain = file(), noPictures = app(base('Q4', []));
+  await noPictures.load(plain);
+  run('a file without pictures opens, and none is written into the next one', () => noPictures.project.monitorScreens.length + ' ' + ('monitorPictures' in plain), 'OK 1 false');
+
+  const lost = app(base('Q5', pictureScreen('pic-gone')));
+  await lost.save();
+  run('picture gone: export says so, the item and its place stay', () => [/thiếu 1 ảnh/.test(lost.toasts.join()), JSON.parse(lost.saved).monitorPictures.length, JSON.stringify(JSON.parse(lost.saved).monitorScreens) === JSON.stringify(lost.project.monitorScreens)].join(), 'OK true,0,true');
+  let arrived = '';
+  const first = lost.P.view('pic-gone', id => { arrived = id; }).state;
+  await new Promise(done => setTimeout(done, 5));
+  run('picture gone: found out once, then known', () => [first, arrived, lost.P.view('pic-gone', () => {}).state].join(), 'OK loading,pic-gone,missing');
+  await quiet(lost, () => lost.load({ ...withPicture(), monitorPictures: [{ id: one, data: '%%' }, { id: 'x', data: btoa('hello') }, null] }));
+  run('import with broken pictures: the rest comes in, and it is said', () => lost.kept.size + ' ' + (imagesOf(lost) === one + '+' + one) + ' ' + /3 ảnh máy không nhập được/.test(lost.toasts.join()), 'OK 0 true true');
 })();

@@ -56,6 +56,14 @@
 .ms-shade0{fill:none;stroke:#59616d;}
 .ms-shade2{fill:#d5dbe3;stroke:#eef1f5;}
 .ms-unknown{fill:none;stroke:#8d95a1;stroke-dasharray:4 4;}
+.ms-picture{color-scheme:only light;}
+/* A layer of its own while viewing: a drawing with many lines is not drawn again whenever a value above it changes */
+#monitor-main-panel:not(.ms-design) .ms-picture{will-change:transform;}
+.ms-look-gray{filter:grayscale(1);}
+.ms-look-lines{filter:url(#ms-lines);}
+.ms-nopicture{fill:rgba(255,255,255,.03);stroke:#8d95a1;stroke-dasharray:4 4;}
+.ms-filename{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:var(--fs-sm);}
+.ms-lost{color:#facc15;}
 .ms-iconline{stroke:#59616d;stroke-width:4;}
 .ms-tag,.ms-name,.ms-dim,.ms-state,.ms-value,.ms-note{font:12px var(--font-mono);fill:#d7dce3;}
 .ms-tag,.ms-state{font-weight:700;}

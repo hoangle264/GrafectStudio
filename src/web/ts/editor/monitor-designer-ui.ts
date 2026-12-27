@@ -26,6 +26,8 @@ const MON_TOOLS: [action: string, text: string, title: string][] = [
 
 let monDrag: MonDrag | null = null;
 let monNew: MonNew | null = null;
+/** What the picture being chosen is for: an item that is there, or a new one at x, y. */
+let monPicking: { screenId: string; itemId: string; x: number; y: number } | null = null;
 
 // ---- Changes and undo --------------------------------------------------------------------------------------
 
@@ -72,6 +74,8 @@ function monSelect(id: string): void {
 
 /** `settle`: added by a click, so the item looks for a free spot. A drop stays where the user put it. */
 function monAdd(type: string, x: number, y: number, settle = false): void {
+  // The file first: without one there is nothing to put on the screen.
+  if (type === 'picture') { monPickPicture('', x, y); return; }
   monCommit(() => {
     const item = MON.addItem(monScreen(), type, MON.snap(x, mon.grid), MON.snap(y, mon.grid));
     if (!item) return;
@@ -79,6 +83,42 @@ function monAdd(type: string, x: number, y: number, settle = false): void {
     mon.selected = item.id;
   });
   revealPropsForSelection(true);
+}
+
+// ---- Pictures ----------------------------------------------------------------------------------------------
+
+/** Opens the file dialog, for the picture of an item or ('') for a new one at x, y. */
+function monPickPicture(itemId: string, x = 0, y = 0): void {
+  const input = monEl<HTMLInputElement>('ms-file');
+  if (!input) return;
+  monPicking = { screenId: mon.screenId, itemId, x, y };
+  input.value = '';   // the same file again counts as well
+  input.click();
+}
+
+async function monPictureChosen(input: HTMLInputElement): Promise<void> {
+  const file = input.files && input.files[0], to = monPicking, from = project;
+  monPicking = null;
+  if (!file || !to) return;
+  // Only a file that takes a while: a box that flashes up is in the way.
+  const wait = setTimeout(() => showBusy('Đang đọc ảnh…'), 300);
+  try {
+    const { picture, dark, note } = await GrafcetStudioMonitorPictures.take(file);
+    const screen = project === from ? monScreens().find(s => s.id === to.screenId) : undefined;
+    if (!screen || (to.itemId && !screen.items.some(i => i.id === to.itemId))) { toast('Màn hình đã đổi trong lúc đọc ảnh. Hãy chọn lại.', { kind: 'warn' }); return; }
+    if (!to.itemId && !MON.room(screen)) { toast('Màn hình đã đủ ' + MON.MAX_ITEMS + ' vật. Hãy thêm màn hình mới.', { kind: 'warn' }); return; }
+    monCommit(() => {
+      const item = to.itemId ? screen.items.find(i => i.id === to.itemId)! : MON.addItem(screen, 'picture', MON.snap(to.x, mon.grid), MON.snap(to.y, mon.grid))!;
+      MON.setPicture(item, picture.id, picture.width, picture.height, dark ? 'lines' : 'gray', MON.clusterOf(screen.items, item));
+      // A background: under what is drawn already.
+      if (!to.itemId) MON.orderItem(screen, item.id, false);
+      if (mon.screenId === screen.id) mon.selected = item.id;
+    });
+    revealPropsForSelection(true);
+    if (note) toast(note, { kind: 'info', duration: 5000 });
+  } catch (err) {
+    notifyError(err instanceof Error ? err.message : 'Không đọc được file này.');
+  } finally { clearTimeout(wait); hideBusy(); }
 }
 
 function monAction(action: string): void {
@@ -187,6 +227,12 @@ function monInitDesigner(panel: HTMLElement): void {
     if (!button) return;
     monAdd(button.dataset.new || '', mon.view.x + mon.view.w / 2, mon.view.y + mon.view.h / 2, true);
   });
+  const file = document.createElement('input');
+  file.type = 'file'; file.id = 'ms-file'; file.hidden = true;
+  // DWG and DXF can be picked too: the app then says what to do, instead of an empty folder.
+  file.accept = '.svg,.png,.jpg,.jpeg,.webp,.dwg,.dxf';
+  file.addEventListener('change', () => { void monPictureChosen(file); });
+  panel.appendChild(file);
   svg.addEventListener('pointerdown', monPointerDown);
   svg.addEventListener('pointermove', monPointerMove);
   svg.addEventListener('pointerup', monPointerUp);
@@ -333,7 +379,16 @@ function monGroup(key: string, title: string, body: string): string {
   return `<div class="pg-cat" data-pg-cat="${key}"><div class="pg-cat-head" onclick="pgToggle(this)"><span class="pg-chev">&#9662;</span>${esc2(title)}</div><div class="pg-body">${body}</div></div>`;
 }
 
+/** Name of the picture, and what to do when there is none. */
+function monPictureRow(item: MonItem): string {
+  const id = MON.textOf(item, 'image'), view = id ? GrafcetStudioMonitorPictures.view(id, monPictureArrived) : null, lost = !!view && view.state === 'missing';
+  return `<div class="pg-row"><div class="pg-name">Ảnh</div><div class="pg-val"><span class="ms-filename${lost ? ' ms-lost' : ''}" title="${esc2(view ? view.name : '')}">${esc2(!view ? '(chưa chọn)' : lost ? 'Không tìm thấy ảnh' : view.name)}</span></div></div>`
+    + `<div class="ms-prop-actions"><button type="button" class="btn" data-do="picture">${lost || !view ? 'Chọn ảnh…' : 'Đổi ảnh…'}</button></div>`
+    + '<div class="pg-hint">' + (lost ? 'Ảnh không còn trong máy này. Chọn lại đúng file cũ thì mọi vật dùng ảnh đó đều hiện lại. ' : '') + 'Nhận SVG, PNG, JPG, WebP. Bản vẽ DWG/DXF phải xuất ra SVG trước.</div>';
+}
+
 function monFieldRow(item: MonItem, field: GrafcetStudioMonitorScreen.Field): string {
+  if (field.kind === 'picture') return monPictureRow(item);
   const value = MON.textOf(item, field.key);
   if (field.kind === 'flag') return monRow(field.key, field.label, `<input type="checkbox" class="pg-check" id="ms-f-${field.key}" data-field="${field.key}"${item.props[field.key] ? ' checked' : ''}>`);
   if (field.kind === 'choice') return monChoice(field.key, field.label, (field.choices || []).map(c => monOption(c[0], c[1], value)).join(''));
@@ -389,9 +444,9 @@ function monFillProps(box: HTMLElement): void {
     return;
   }
   const spec = MON.specOf(item.type);
-  const fields = (spec ? spec.fields : []).filter(f => !/^label[XY]$/.test(f.key));
+  const fields = (spec ? spec.fields : []).filter(f => !f.hidden && !/^label[XY]$/.test(f.key));
   box.innerHTML = monGroup('ms-item', spec ? spec.name : 'Ký hiệu của bản mới hơn', (spec && spec.source ? monVariableRow(item, spec.source) : '')
-    + fields.map(f => monFieldRow(item, f)).join('')
+    + fields.map(f => monFieldRow(item, f) + (item.type === 'picture' && f.key === 'width' ? monInput('height', 'Cao', String(Math.round(MON.heightOf(item) * 100) / 100), 'inputmode="decimal"') : '')).join('')
     + (spec ? '' : '<div class="pg-hint">Bản app này chưa vẽ được ký hiệu này. Dữ liệu của nó vẫn được giữ.</div>'))
     + monClusterHtml(item) + monGroup('ms-place', 'Vị trí', monInput('x', 'X', String(Math.round(item.x))) + monInput('y', 'Y', String(Math.round(item.y))) + monInput('angle', 'Góc', String(item.angle)));
 }
@@ -419,6 +474,7 @@ function monPropClicked(e: Event): void {
   const item = monSelected();
   if (action === 'attach') { mon.attaching = true; monRenderHint(); }
   if (action === 'free' && item) monCommit(() => { MON.attachItem(monScreen(), item.id, ''); });
+  if (action === 'picture' && item) monPickPicture(item.id);
   if (action === 'start') { monTryReset(); monRenderProps(); }
   if (action === 'drop' && monScreens().length > 1) {
     monCommit(() => { project.monitorScreens = monScreens().filter(s => s.id !== mon.screenId); });

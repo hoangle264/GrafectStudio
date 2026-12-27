@@ -1,6 +1,6 @@
 # Màn hình giám sát (tab Giám sát)
 
-Ngày: 2026-12-25, sửa 2026-12-27 · Trạng thái: **GĐ 1, 2 và 3 đã code** (nhánh `feat/monitor-screen`, `feat/monitor-screen-live`, `feat/monitor-screen-motion`), GĐ 2 và 3 chưa thử với PLC thật. GĐ 4, 5 chưa. Demo chạy với PLC mô phỏng: [monitor-screen/demo.html](monitor-screen/demo.html) (mở bằng trình duyệt).
+Ngày: 2026-12-25, sửa 2026-12-27 · Trạng thái: **GĐ 1 đến 4 đã code** (nhánh `feat/monitor-screen`, `feat/monitor-screen-live`, `feat/monitor-screen-motion`, `feat/monitor-screen-picture`), GĐ 2 và 3 chưa thử với PLC thật. GĐ 5 chưa. Demo chạy với PLC mô phỏng: [monitor-screen/demo.html](monitor-screen/demo.html) (mở bằng trình duyệt).
 
 | Trạm trộn | Van kẹt | Cụm chuyển động | Thiết kế |
 |---|---|---|---|
@@ -50,7 +50,15 @@ interface MonitorItem {
 
 - Lưu **tên biến**, không lưu địa chỉ. Địa chỉ lấy lúc đọc, nên đổi địa chỉ trong Excel không làm hỏng màn hình. Biến không còn → vật hiện "chưa gán", không xoá.
 - `exportProject` ([export.ts](../src/web/ts/editor/export.ts)) ghi từng trường một, nên phải thêm `monitorScreens` cả ở Export lẫn Import, kèm test.
-- **Ảnh không để trong project.** Project đang nằm trong `localStorage` (khoảng 5 MB), vài ảnh là đầy. Đề xuất: ảnh nằm trong IndexedDB, vật chỉ giữ mã ảnh; khi Export project thì nhúng ảnh vào file.
+- **Ảnh không để trong project.** Project đang nằm trong `localStorage` (khoảng 5 MB), vài ảnh là đầy. Ảnh nằm trong IndexedDB, vật chỉ giữ mã ảnh; khi Export project thì nhúng ảnh vào file.
+
+### Nơi lưu ảnh máy
+- IndexedDB `gf2-pictures`, mỗi ảnh một dòng: mã, tên file, loại, cỡ, nội dung, ngày dùng gần nhất. Vật ảnh giữ `props.image` = mã ảnh.
+- **Mã ảnh là SHA-256 của nội dung.** Cùng một ảnh thì cùng mã nên chỉ lưu một bản, và hai ảnh khác nhau không thể đè lên nhau.
+- Export thêm mục `monitorPictures` vào file (base64), chỉ gồm ảnh đang được dùng, mỗi ảnh một lần. Thiếu ảnh thì vẫn xuất và báo thiếu mấy ảnh.
+- Import (Replace và Merge) ghi ảnh vào IndexedDB trước, rồi mới đổi project. App tính lại mã từ nội dung, không tin mã trong file; mã lệch thì vật được đổi theo mã đúng. Ảnh hỏng thì bỏ qua và báo số lượng. File cũ không có `monitorPictures` vẫn mở được.
+- Không xoá ảnh trong lúc làm việc, nên hoàn tác và "Undo" sau Import luôn còn ảnh. Chỉ dọn lúc mở app: ảnh không còn trong project **và** đã quá 30 ngày không dùng. File project khác mang ảnh riêng của nó, nên không bị ảnh hưởng.
+- Chỉ `export.ts` đọc và ghi file project, nên không có đường nào khác phải mang ảnh theo.
 
 ### Loại thiết bị → ký hiệu
 Thêm mục tuỳ chọn `monitor` cho mỗi thiết bị trong `Devices.json`:
@@ -152,6 +160,15 @@ Nối hai đầu nối, đường đi vuông góc tự tính lại khi dời thi
 ### Ảnh máy
 SVG, PNG, JPG, WebP. SVG giữ dạng vector; thiếu `viewBox` thì tự thêm; vẽ qua thẻ `<image>` nên script trong file không chạy. Bản vẽ nét đen tự đổi thành nét sáng. DWG/DXF phải xuất ra SVG trước.
 
+Khi code (2026-12-27):
+- Kéo "Ảnh máy" vào thì hộp chọn file mở ngay; bấm Cancel thì không thêm gì. Ảnh mới chiếm khoảng 60% khung và nằm **dưới** mọi vật đã có. Ảnh dưới cùng nằm dưới cả "Khung nền".
+- Luôn giữ tỉ lệ: đổi Dài thì Cao đổi theo và ngược lại. Đổi sang ảnh khác thì giữ chỗ và chiều dài.
+- Màu ảnh: giữ màu gốc, xám, nét sáng. Bản vẽ nét đen tự chọn "nét sáng", còn lại "xám" (màu chỉ dành cho cảnh báo). Độ rõ 10–100%, mặc định 60%.
+- "Nét sáng": điểm càng đen càng rõ, nền trắng hoặc trống biến mất, mọi nét cùng một màu sáng.
+- Có "Chỉ hiện khi" một bit = 1, và mang được vật khác, như khối.
+- Giới hạn: SVG 5 MB, ảnh điểm 30 MB và 100 triệu điểm. Ảnh điểm dài hơn 2560 điểm hoặc nặng hơn 2 MB thì nén lại thành WebP, dài tối đa 2560 điểm. Loại file nhận theo nội dung, không theo đuôi; file bị cắt cụt cũng bị từ chối.
+- Mất ảnh: vật vẫn giữ chỗ, ghi "Không tìm thấy ảnh". Chọn lại đúng file cũ thì mọi vật dùng ảnh đó hiện lại (vì cùng mã).
+
 ## 6. Chống lag
 Đo ngày 2026-12-25 trên demo với ký hiệu kiểu cũ, Chrome headless, máy của người dùng. "Bận" là phần thời gian luồng chính của trình duyệt làm việc khi đang xem:
 
@@ -182,8 +199,20 @@ Quy tắc bắt buộc khi code:
 7. Tối đa 300 vật mỗi màn hình, tính cả ống. Chặn ở mọi đường thêm vật: kéo từ thư viện, nối ống, nhân đôi, thêm thiết bị còn thiếu.
 8. Tab Giám sát không mở thì không vẽ.
 9. Mất kết nối PLC: dừng mọi chuyển động (ống, băng tải), để không hiểu nhầm là máy đang chạy.
+10. Ảnh máy nằm ở lớp vẽ riêng khi xem (`will-change`), và giữ nguyên thẻ `<image>` khi vẽ lại màn hình (không thì ảnh nháy).
 
 Đo bản trong app ngày 2026-12-26 (Chrome headless, PLC giả lập): màn hình 300 vật, một tin làm đổi khoảng 200 vật tốn 5–16 ms; tin không đổi gì: 1–2 ms.
+
+Đo ảnh máy ngày 2026-12-27 (Chrome headless, vẽ bằng CPU, PLC giả lập): 300 vật, mỗi tin đổi 200 xi lanh và 99 đèn, ảnh nền phủ kín khung. Ba lượt mỗi kiểu, số là ms mỗi lần cập nhật:
+
+| Ảnh nền | Script | Raster | GPU |
+|---|---|---|---|
+| Không có | 6–10 | 4–7 | 10–18 |
+| JPG 2560 × 1440 | 5–14 | 4–8 | 11–22 |
+| SVG 20.000 nét, nét sáng | 7–15 | 5–8 | 14–28 |
+| SVG đó, không có lớp riêng | 5 | 13–14 | 69–71 |
+
+Máy dao động nhiều giữa các lượt, nên ba dòng đầu coi như ngang nhau.
 
 Chưa đo: tải OPC UA thật. Giới hạn PLC khoảng 2.000 mục theo dõi.
 
@@ -211,6 +240,7 @@ Khác ISA-101 một chỗ, theo mẫu: chữ RUN của động cơ màu **xanh l
 | `ts/editor/monitor-screen.ts` | Logic thuần, test được: mô hình, cây cụm, toạ độ, đường ống, dòng chảy, trạng thái thiết bị, ngưỡng, danh sách tag |
 | `ts/editor/monitor-live.ts` | Logic thuần khi có giá trị PLC: vai trò tín hiệu, trạng thái, thời gian, ngưỡng, cảnh báo, danh sách tag |
 | `ts/editor/monitor-live-ui.ts` | Vẽ giá trị lên màn hình, danh sách cảnh báo, khung chi tiết |
+| `ts/editor/monitor-picture.ts` | Ảnh máy: đọc và kiểm tra file, lưu IndexedDB, đưa vào / lấy ra khỏi file project |
 | `ts/editor/monitor-symbols.ts` | Hàm vẽ SVG và đầu nối của từng ký hiệu |
 | `ts/editor/monitor-screen-ui.ts` | Vẽ màn hình, zoom trong khung |
 | `ts/editor/monitor-designer-ui.ts` | Kéo thả, thuộc tính, hoàn tác, ảnh |
@@ -226,7 +256,7 @@ Mỗi giai đoạn dùng được ngay và là một nhánh riêng. Số dòng l
 | 1 (đã code) | Tab, mô hình, lưu / Export / Import; vẽ và thiết kế với xi lanh, servo, đèn, ô số, step, chữ, khối; hoàn tác | ~1.100 | Vẽ được một màn hình, đóng mở app vẫn còn. Chưa cần PLC |
 | 2 (đã code, chờ thử với PLC) | Đọc PLC: trạng thái, chữ và khối chỉ hiện khi một bit = 1, khung chi tiết, cảnh báo, mất kết nối, quy tắc chống lag | ~700 | Thử với OPC UA server trong test, sau đó với PLC ở công ty |
 | 3 (đã code, chờ thử với PLC) | Cụm chuyển động, xi lanh xoay, bàn xoay servo, robot (ký hiệu), tay kẹp, "Thử chuyển động"; sheet `Points` | ~500 | Ba quy tắc cụm và quy tắc quay hết vòng ở mục 5 có test |
-| 4 | Ảnh máy SVG / PNG | ~200 | Export rồi Import ở máy khác vẫn có ảnh |
+| 4 (đã code) | Ảnh máy SVG, PNG, JPG, WebP | ~200 | Export rồi Import ở máy khác vẫn có ảnh |
 | 5 | Bơm, van, bồn, cánh khuấy, ống; mục `monitor` trong Device Library | ~600 | Dựng lại được màn Trạm trộn của demo. Cần có struct bơm và van trước |
 
 Sau GĐ 2 nên dừng để dùng thử trên máy thật rồi mới làm tiếp.

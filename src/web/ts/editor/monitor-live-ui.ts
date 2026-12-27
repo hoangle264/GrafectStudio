@@ -246,7 +246,7 @@ function mlDrawItem(item: MonItem, now: number): void {
   }
   if (!b) return;
   const value = b.roles ? null : mlRead(b.tags['']);
-  if (item.type === 'text' || item.type === 'rect') {
+  if (item.type === 'text' || item.type === 'rect' || item.type === 'picture') {
     write([String(value)], () => tone(value === null ? 'ms-off' : value ? '' : 'ms-hide'));
   } else if (item.type === 'lamp') {
     const on = LIVE.lampOn(item, value), meaning = MON.textOf(item, 'meaning');

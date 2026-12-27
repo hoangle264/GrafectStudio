@@ -11,6 +11,9 @@ namespace GrafcetStudioMonitorSymbols {
   /** What a step item shows. */
   export interface FlowText { title: string; step: string; waiting: string; color: string; }
 
+  /** The picture of a picture item: `href` '' = there is none to draw, `note` says why. */
+  export interface PictureText { href: string; note: string; }
+
   const n = (item: Item, key: string): number => M.numberOf(item, key);
   const rect = (cls: string, x: number, y: number, w: number, h: number, rx = 0): string =>
     `<rect class="${cls}" x="${x}" y="${y}" width="${w}" height="${h}"${rx ? ` rx="${rx}"` : ''}/>`;
@@ -23,8 +26,8 @@ namespace GrafcetStudioMonitorSymbols {
    * `stops`: points of a servo axis or table, as parts of its way. Parts with ms-moves go with the axis; what the item
    * carries goes with them (monitor-screen-ui.ts). Classes ms-lsl, ms-now... mark what monitor-live-ui.ts changes.
    */
-  export function symbol(item: Item, flow?: FlowText, stops: number[] = []): string {
-    const w = n(item, 'width'), h = n(item, 'height');
+  export function symbol(item: Item, flow?: FlowText, stops: number[] = [], picture?: PictureText): string {
+    const w = n(item, 'width'), h = M.heightOf(item);
     switch (item.type) {
       case 'cylinder': {
         const half = M.cylinderHalf(item);
@@ -73,6 +76,10 @@ namespace GrafcetStudioMonitorSymbols {
         return `<text class="ms-note" style="font-size:${n(item, 'size')}px">${esc2(M.textOf(item, 'text'))}</text>`;
       case 'rect':
         return rect('ms-block ms-shade' + n(item, 'shade'), -w / 2, -h / 2, w, h, Math.min(6, h / 6));
+      // Always an <image>: scripts in an SVG do not run there, and nothing of it gets into the page.
+      case 'picture':
+        return picture && picture.href ? `<image class="ms-picture ms-look-${esc2(M.textOf(item, 'look'))}" href="${esc2(picture.href)}" x="${-w / 2}" y="${-h / 2}" width="${w}" height="${h}" style="opacity:${n(item, 'opacity') / 100}"/>`
+          : rect('ms-nopicture', -w / 2, -h / 2, w, h) + label('ms-dim', 0, 4, picture ? picture.note : 'Chưa chọn ảnh', 'middle');
       default:
         return rect('ms-unknown', -30, -20, 60, 40) + label('ms-dim', 0, 4, '?', 'middle');
     }
@@ -100,6 +107,7 @@ namespace GrafcetStudioMonitorSymbols {
     if (type === 'table') item.props.width = 60;
     if (type === 'text') item.props.text = 'Abc';
     if (type === 'step') return '<svg viewBox="0 0 90 40" aria-hidden="true"><text class="ms-tag" x="8" y="17">S4 Đẩy phôi</text><path class="ms-iconline" d="M8 28h70"/></svg>';
+    if (type === 'picture') return '<svg viewBox="0 0 62 30" aria-hidden="true"><rect class="ms-body" x="11" y="1" width="40" height="28" rx="2"/><circle class="ms-rod" cx="21" cy="9" r="3"/><path class="ms-rod" d="M14 26L26 15l6 5 7-9 9 15z"/></svg>';
     const b = M.boxOf(item), low = type === 'lamp' ? 28 : 0;
     return `<svg viewBox="${b.x - 2} ${b.y - 2} ${b.w + 4} ${b.h + 4 - low}" aria-hidden="true">${low ? '<circle class="ms-lamp" cy="-4" r="11"/>' : symbol(item, undefined, type === 'table' ? [0, 0.25, 0.5, 0.75] : [])}</svg>`;
   }

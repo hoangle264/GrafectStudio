@@ -23,13 +23,15 @@ namespace GrafcetStudioMonitorScreen {
     key: string;
     label: string;
     /** signal: a signal of the item's device, '' = found by its name (monitor-live.ts). */
-    kind: 'text' | 'number' | 'choice' | 'flag' | 'flow' | 'signal';
+    kind: 'text' | 'number' | 'choice' | 'flag' | 'flow' | 'signal' | 'picture';
     def: Value;
     min?: number;
     max?: number;
     /** An empty number means "not set" instead of the default. */
     optional?: boolean;
     whole?: boolean;
+    /** Kept with the item, not shown among its settings. */
+    hidden?: boolean;
     choices?: [string, string][];
   }
 
@@ -73,7 +75,12 @@ namespace GrafcetStudioMonitorScreen {
     step: { name: 'Step của flow', fields: [{ key: 'flowId', label: 'Flow', kind: 'flow', def: '' }] },
     text: { name: 'Chữ', source: 'bool', sourceLabel: 'Chỉ hiện khi', fields: [text('text', 'Nội dung', 'Ghi chú'), num('size', 'Cỡ chữ', 15, 8, 200)] },
     rect: { name: 'Khối', source: 'bool', sourceLabel: 'Chỉ hiện khi', carries: true, fields: [num('width', 'Dài', 100, 5, FRAME.w), num('height', 'Cao', 40, 5, FRAME.h),
-      { key: 'shade', label: 'Độ sáng', kind: 'choice', def: '1', choices: [['0', 'Khung nền'], ['1', 'Thân máy'], ['2', 'Phôi (sáng)']] }] }
+      { key: 'shade', label: 'Độ sáng', kind: 'choice', def: '1', choices: [['0', 'Khung nền'], ['1', 'Thân máy'], ['2', 'Phôi (sáng)']] }] },
+    // `image`: id of the picture (monitor-picture.ts), never the picture itself. The height follows from width and ratio.
+    picture: { name: 'Ảnh máy', source: 'bool', sourceLabel: 'Chỉ hiện khi', carries: true, fields: [{ key: 'image', label: 'Ảnh', kind: 'picture', def: '' },
+      num('width', 'Dài', 240, 1, FRAME.w), { ...num('ratio', 'Cao / dài', 0.625, 0.001, 1000), hidden: true },
+      { key: 'look', label: 'Màu ảnh', kind: 'choice', def: 'gray', choices: [['orig', 'Giữ màu gốc'], ['gray', 'Xám'], ['lines', 'Nét sáng (bản vẽ nét đen)']] },
+      num('opacity', 'Độ rõ (%)', 60, 10, 100)] }
   };
   /** Order in the library. */
   export const TYPES = Object.keys(SPECS);
@@ -149,6 +156,7 @@ namespace GrafcetStudioMonitorScreen {
       props[field.key] = value === undefined ? field.def : value;
     });
     const item: Item = { ...raw, id, type, x: coord(raw.x), y: coord(raw.y), angle: turn(raw.angle), props };
+    if (type === 'picture') fitPicture(item);
     if (typeof raw.variable !== 'string' || !raw.variable.trim()) delete item.variable;
     else item.variable = raw.variable.trim();
     return item;
@@ -310,11 +318,17 @@ namespace GrafcetStudioMonitorScreen {
       keepInside(group);
       return true;
     }
+    // A picture keeps its proportion: the height sets the width.
+    if (item.type === 'picture' && key === 'height') {
+      const height = fieldValue({ key, label: '', kind: 'number', def: 0 }, raw);
+      return typeof height === 'number' && setField(item, 'width', height / numberOf(item, 'ratio'), group);
+    }
     const field = (specOf(item.type)?.fields || []).find(f => f.key === key);
     const value = field ? fieldValue(field, raw) : undefined;
     if (value === undefined) return false;
     const from = carrySpot(item);
     item.props[key] = value;
+    if (item.type === 'picture') fitPicture(item);
     // A longer stroke or axis moves the spot things are fixed to: they keep their place on it.
     const by = carrySpot(item) - from, a = item.angle * Math.PI / 180;
     if (by) moveBy(group.slice(1), by * Math.cos(a), by * Math.sin(a));
@@ -328,6 +342,25 @@ namespace GrafcetStudioMonitorScreen {
 
   /** Half the length of a cylinder body. */
   export function cylinderHalf(item: Item): number { return (numberOf(item, 'stroke') + 20) / 2; }
+
+  export function heightOf(item: Item): number { return item.type === 'picture' ? numberOf(item, 'width') * numberOf(item, 'ratio') : numberOf(item, 'height'); }
+
+  /** As large as the frame at most, and never too small to be seen. */
+  function fitPicture(item: Item): void {
+    const ratio = numberOf(item, 'ratio');
+    item.props.width = hundredth(Math.min(FRAME.w, FRAME.h / ratio, Math.max(numberOf(item, 'width'), 10 / Math.max(1, ratio))));
+  }
+
+  /** Another picture for the item, `width` x `height` in any unit. The first one gets a good part of the frame, a later one the width of the last. */
+  export function setPicture(item: Item, image: string, width: number, height: number, look: string, group: Item[] = [item]): void {
+    const first = !item.props.image, ratio = clamp(height / width || 1, 0.001, 1000);
+    item.props.image = image;
+    item.props.ratio = ratio;
+    item.props.look = look;
+    if (first) item.props.width = Math.min(FRAME.w, FRAME.h / ratio) * 0.6;
+    fitPicture(item);
+    keepInside(group);
+  }
 
   /** How far the moving part of a symbol goes. */
   export function travelOf(item: Item): number { return item.type === 'cylinder' ? numberOf(item, 'stroke') : item.type === 'servo' ? Math.max(0, numberOf(item, 'width') - 32) : 0; }
@@ -365,7 +398,7 @@ namespace GrafcetStudioMonitorScreen {
 
   /** The symbol without its label, in the item's own axes. */
   export function boxOf(item: Item): Box {
-    const w = numberOf(item, 'width'), h = numberOf(item, 'height');
+    const w = numberOf(item, 'width'), h = heightOf(item);
     switch (item.type) {
       case 'cylinder': return { x: -cylinderHalf(item) - 5, y: -17, w: numberOf(item, 'stroke') + 48, h: 45 };
       case 'servo': return { x: -w / 2 - 24, y: -19, w: w + 30, h: 38 };
@@ -380,7 +413,7 @@ namespace GrafcetStudioMonitorScreen {
         const size = numberOf(item, 'size');
         return { x: -4, y: -size, w: Math.max(20, textOf(item, 'text').length * size * 0.6) + 8, h: size * 1.5 };
       }
-      case 'rect': return { x: -w / 2, y: -h / 2, w, h };
+      case 'rect': case 'picture': return { x: -w / 2, y: -h / 2, w, h };
       default: return { x: -30, y: -20, w: 60, h: 40 };
     }
   }
@@ -445,8 +478,9 @@ namespace GrafcetStudioMonitorScreen {
     item.props.labelY = clamp(item.y + numberOf(item, 'labelY'), 0, FRAME.h - LABEL_H) - item.y;
   }
 
-  /** Places taken by items. Blocks do not count: they are backgrounds, things stand on them. */
-  function takenBy(items: Item[]): Box[] { return items.filter(i => i.type !== 'rect').map(extentOf); }
+  const isGround = (item: Item): boolean => item.type === 'rect' || item.type === 'picture';
+  /** Places taken by items. Blocks and pictures do not count: they are backgrounds, things stand on them. */
+  function takenBy(items: Item[]): Box[] { return items.filter(i => !isGround(i)).map(extentOf); }
   function isFree(box: Box, taken: Box[]): boolean {
     return box.x >= 0 && box.y >= 0 && box.x + box.w <= FRAME.w && box.y + box.h <= FRAME.h
       && !taken.some(b => box.x < b.x + b.w && b.x < box.x + box.w && box.y < b.y + b.h && b.y < box.y + box.h);
@@ -454,7 +488,7 @@ namespace GrafcetStudioMonitorScreen {
 
   /** Moves an item just added by a click to the free spot nearest to where it is. No free spot = it stays. */
   export function settle(screen: Screen, item: Item): void {
-    if (item.type === 'rect') return;
+    if (isGround(item)) return;
     const own = extentOf(item), taken = takenBy(screen.items.filter(i => i !== item)), pace = GRID * 4;
     let best: { dx: number; dy: number } | null = null, bestD = Infinity;
     for (let dy = -Math.floor(own.y / pace) * pace; own.y + dy + own.h <= FRAME.h; dy += pace) {
@@ -470,13 +504,15 @@ namespace GrafcetStudioMonitorScreen {
   export function handleOf(item: Item): { x: number; y: number } | null {
     if (item.type === 'cylinder') return { x: cylinderHalf(item) + 18, y: 0 };
     if (['servo', 'table', 'number'].indexOf(item.type) >= 0) return { x: numberOf(item, 'width') / 2, y: 0 };
-    return item.type === 'rect' ? { x: numberOf(item, 'width') / 2, y: numberOf(item, 'height') / 2 } : null;
+    return isGround(item) ? { x: numberOf(item, 'width') / 2, y: heightOf(item) / 2 } : null;
   }
 
   /** The handle dragged to x, y (the item's own axes); the middle of the item stays where it is. */
   export function resizeItem(item: Item, x: number, y: number, grid: boolean, group: Item[] = [item]): void {
     if (item.type === 'cylinder') { setField(item, 'stroke', snap((Math.abs(x) - 18) * 2 - 20, grid), group); return; }
     if (!handleOf(item)) return;
+    // Whichever side the pointer pulls further out decides.
+    if (item.type === 'picture') { setField(item, 'width', snap(Math.max(Math.abs(x), Math.abs(y) / numberOf(item, 'ratio')) * 2, grid), group); return; }
     setField(item, 'width', snap(Math.abs(x) * 2, grid), group);
     if (item.type === 'rect') setField(item, 'height', snap(Math.abs(y) * 2, grid), group);
   }

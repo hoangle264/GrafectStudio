@@ -47,7 +47,9 @@ const mon = {
   /** Drawn symbols by item id, and the groups that put them in place (with what they carry inside). */
   nodes: new Map<string, SVGGElement>(),
   places: new Map<string, SVGGElement>(),
-  labels: new Map<string, SVGGElement>()
+  labels: new Map<string, SVGGElement>(),
+  /** Pictures drawn, by item id: a new element would be empty for a moment. */
+  images: new Map<string, SVGImageElement>()
 };
 
 const monEl = <T extends Element = HTMLElement>(id: string): T | null => document.getElementById(id) as unknown as T | null;
@@ -150,7 +152,7 @@ function monItemName(item: MonItem): string {
 }
 
 /** Kinds that show something of their own when picked while viewing. */
-const monOpens = (item: MonItem): boolean => ['device', 'bool', 'number'].indexOf(MON.specOf(item.type)?.source || '') >= 0 && item.type !== 'text' && item.type !== 'rect' || item.type === 'step';
+const monOpens = (item: MonItem): boolean => ['device', 'bool', 'number'].indexOf(MON.specOf(item.type)?.source || '') >= 0 && ['text', 'rect', 'picture'].indexOf(item.type) < 0 || item.type === 'step';
 const monPlace = (item: MonItem): string => `translate(${item.x} ${item.y}) rotate(${item.angle})`;
 /** The same place, seen from the item that carries it. */
 function monPlaceIn(item: MonItem, carrier?: MonItem): string {
@@ -169,12 +171,41 @@ function monStops(item: MonItem): GrafcetStudioMonitorLive.Stop[] {
   return stops;
 }
 
+function monPictureText(item: MonItem): GrafcetStudioMonitorSymbols.PictureText {
+  const id = MON.textOf(item, 'image');
+  if (!id) return { href: '', note: 'Chưa chọn ảnh' };
+  const view = GrafcetStudioMonitorPictures.view(id, monPictureArrived);
+  return { href: view.url, note: view.state === 'missing' ? 'Không tìm thấy ảnh' : '' };
+}
+
+/** A picture was read from the store: draws the items that show it. */
+function monPictureArrived(id: string): void {
+  if (!monitorTabOpen() || mon.project !== project) return;
+  const shows = (item: MonItem | undefined): boolean => !!item && item.type === 'picture' && item.props.image === id;
+  monScreen().items.filter(shows).forEach(item => {
+    const node = mon.nodes.get(item.id), b = MON.boxOf(item);
+    if (node) node.innerHTML = `<rect class="ms-hit" x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" rx="4"/>` + GrafcetStudioMonitorSymbols.symbol(item, undefined, [], monPictureText(item));
+    if (node) monKeepPictures(node);
+  });
+  if (mon.design && shows(monSelected())) monRenderProps();
+}
+
+/** Puts the picture elements drawn before in the place of the new ones, so they do not blink while something is changed. */
+function monKeepPictures(root: Element): void {
+  root.querySelectorAll<SVGImageElement>('.ms-picture').forEach(fresh => {
+    const id = fresh.closest<SVGGElement>('[data-id]')?.dataset.id || '', old = mon.images.get(id);
+    if (!old || old.getAttribute('href') !== fresh.getAttribute('href')) { mon.images.set(id, fresh); return; }
+    Array.from(fresh.attributes).forEach(a => { if (old.getAttribute(a.name) !== a.value) old.setAttribute(a.name, a.value); });
+    fresh.replaceWith(old);
+  });
+}
+
 /** An item with everything it carries: that lies in a group of its own, which goes with the moving part. */
 function monNodeHtml(item: MonItem, below: Map<string, MonItem[]>, carrier?: MonItem): string {
   const b = MON.boxOf(item), carried = (below.get(item.id) || []).map(i => monNodeHtml(i, below, item)).join('');
   const act = mon.design || monOpens(item), stops = monStops(item).map(s => s.at);
   return `<g data-at="${esc2(item.id)}" transform="${monPlaceIn(item, carrier)}"><g class="ms-item${act ? ' ms-act' : ''}" data-id="${esc2(item.id)}"${act ? ` tabindex="0" role="button" aria-label="${esc2(monItemName(item))}"` : ''}>`
-    + `<rect class="ms-hit" x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" rx="4"/>${GrafcetStudioMonitorSymbols.symbol(item, item.type === 'step' ? monFlowText(item) : undefined, stops)}</g>${carried ? `<g class="ms-moves">${carried}</g>` : ''}</g>`;
+    + `<rect class="ms-hit" x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" rx="4"/>${GrafcetStudioMonitorSymbols.symbol(item, item.type === 'step' ? monFlowText(item) : undefined, stops, item.type === 'picture' ? monPictureText(item) : undefined)}</g>${carried ? `<g class="ms-moves">${carried}</g>` : ''}</g>`;
 }
 
 /** What each item carries directly, in drawing order. */
@@ -185,6 +216,7 @@ function monBelow(): Map<string, MonItem[]> {
 }
 
 function monIndexNodes(root: Element): void {
+  monKeepPictures(root);
   root.querySelectorAll<SVGGElement>('[data-id]').forEach(e => mon.nodes.set(e.dataset.id || '', e));
   root.querySelectorAll<SVGGElement>('[data-at]').forEach(e => mon.places.set(e.dataset.at || '', e));
 }
@@ -215,14 +247,19 @@ function monRenderScreen(): void {
   const screen = monScreen();
   // Frames lie under everything, labels above: neither hides a device.
   const isFrame = (item: MonItem): boolean => item.type === 'rect' && MON.numberOf(item, 'shade') === 0;
-  const roots = screen.items.filter(i => !i.parentId), below = monBelow(), draw = (item: MonItem): string => monNodeHtml(item, below);
+  // Pictures below every device lie under the frames as well, or they would hide them.
+  const roots = screen.items.filter(i => !i.parentId), firstUp = roots.findIndex(i => i.type !== 'picture' && !isFrame(i));
+  const isUnder = (item: MonItem, at: number): boolean => item.type === 'picture' && (firstUp < 0 || at < firstUp);
+  const below = monBelow(), draw = (item: MonItem): string => monNodeHtml(item, below);
   // Everything is drawn at its start again.
   mon.motion.clear(); mon.tries.clear(); mon.stops.clear(); mon.nodes.clear(); mon.places.clear();
-  svg.innerHTML = (mon.design ? '<defs><pattern id="ms-dots" width="20" height="20" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r="1"/></pattern></defs>'
-    : '') + ['ms-frame', mon.design ? 'ms-dots' : ''].filter(Boolean).map(cls => `<rect class="${cls}" width="${MON.FRAME.w}" height="${MON.FRAME.h}"/>`).join('')
-    + roots.filter(isFrame).map(draw).join('') + roots.filter(i => !isFrame(i)).map(draw).join('')
+  // ms-lines: the darker a spot, the less of it is seen through, all in one light colour. White and empty paper vanish.
+  svg.innerHTML = '<defs><filter id="ms-lines" x="0" y="0" width="1" height="1" color-interpolation-filters="sRGB"><feColorMatrix values="0 0 0 0 .87 0 0 0 0 .9 0 0 0 0 .93 -.2126 -.7152 -.0722 1 0"/></filter>'
+    + (mon.design ? '<pattern id="ms-dots" width="20" height="20" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r="1"/></pattern>' : '') + '</defs>' + ['ms-frame', mon.design ? 'ms-dots' : ''].filter(Boolean).map(cls => `<rect class="${cls}" width="${MON.FRAME.w}" height="${MON.FRAME.h}"/>`).join('')
+    + roots.filter(isUnder).map(draw).join('') + roots.filter(isFrame).map(draw).join('') + roots.filter((i, at) => !isFrame(i) && !isUnder(i, at)).map(draw).join('')
     + screen.items.filter(MON.hasLabel).map(monLabelHtml).join('') + '<g id="ms-badges"></g><g id="ms-over"></g>';
   monIndexNodes(svg);
+  mon.images.forEach((image, id) => { if (!image.isConnected) mon.images.delete(id); });
   mon.labels = new Map(Array.from(svg.querySelectorAll<SVGGElement>('[data-label]')).map(e => [e.dataset.label || '', e] as [string, SVGGElement]));
   if (mon.viewOf !== screen.id) { mon.viewOf = screen.id; monSetView(MON_FULL.x, MON_FULL.y, MON_FULL.w); }
   monRenderSelection();
