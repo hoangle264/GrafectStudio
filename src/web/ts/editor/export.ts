@@ -118,6 +118,7 @@ function handleImport(e: Event): void {
         await importProjectFile(raw as ImportProjectFile);
         return;
       }
+      if (Array.isArray(raw.monitorScreens)) { notifyError('This file holds monitoring screens only. Open the Monitoring tab, press "Thiết kế", then Import there.'); return; }
       notifyError('Unknown file format');
     } catch (err) { notifyError('Import error: ' + (err as Error).message); console.error(err); }
   };

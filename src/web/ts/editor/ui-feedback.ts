@@ -18,6 +18,8 @@ interface DialogChoice<T> {
 interface ChoiceDialogOptions<T> {
   title: string;
   message: string;
+  /** Shown under the message, for a choice that needs more than buttons. */
+  body?: HTMLElement;
   choices: DialogChoice<T>[];
   /** Value returned on Escape / backdrop click / Cancel */
   cancelValue: T;
@@ -73,7 +75,9 @@ function choiceDialog<T>(opts: ChoiceDialogOptions<T>): Promise<T> {
 
     bg.addEventListener('mousedown', function(e) { if (e.target === bg) finish(opts.cancelValue); });
     document.addEventListener('keydown', onKey, true);
-    box.append(h, p, btns);
+    box.append(h, p);
+    if (opts.body) box.append(opts.body);
+    box.append(btns);
     bg.appendChild(box);
     document.body.appendChild(bg);
     focusBtn.focus();

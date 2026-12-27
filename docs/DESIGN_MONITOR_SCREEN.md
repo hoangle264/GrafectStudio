@@ -58,7 +58,15 @@ interface MonitorItem {
 - Export thêm mục `monitorPictures` vào file (base64), chỉ gồm ảnh đang được dùng, mỗi ảnh một lần. Thiếu ảnh thì vẫn xuất và báo thiếu mấy ảnh.
 - Import (Replace và Merge) ghi ảnh vào IndexedDB trước, rồi mới đổi project. App tính lại mã từ nội dung, không tin mã trong file; mã lệch thì vật được đổi theo mã đúng. Ảnh hỏng thì bỏ qua và báo số lượng. File cũ không có `monitorPictures` vẫn mở được.
 - Không xoá ảnh trong lúc làm việc, nên hoàn tác và "Undo" sau Import luôn còn ảnh. Chỉ dọn lúc mở app: ảnh không còn trong project **và** đã quá 30 ngày không dùng. File project khác mang ảnh riêng của nó, nên không bị ảnh hưởng.
-- Chỉ `export.ts` đọc và ghi file project, nên không có đường nào khác phải mang ảnh theo.
+- Có hai nơi ghi và đọc file mang theo ảnh: `export.ts` (cả project) và `monitor-file.ts` (chỉ màn hình).
+
+### File màn hình riêng (`.gfscreens`)
+Để dùng lại màn hình cho project khác. Import Project → Merge không hợp cho việc này: nó thay IO mapping và thêm lại mọi flow của file.
+- Nút **Import** và **Export** ở thanh trên của tab, trong chế độ Thiết kế. Export Project vẫn chứa đủ màn hình và ảnh như cũ.
+- File có `monitorScreens`, `monitorPictures` (như file project) và `flows` = `{ id, name, unit }` của các flow mà màn hình đang gắn. Không có biến, điểm servo, hằng số: nguồn đúng của chúng là Excel của project đích.
+- Import nhận cả file project `.grafcet2` và chỉ lấy màn hình trong đó. Màn hình luôn được **thêm mới**, trùng tên thì thành "Tên (2)"; không có Replace. Riêng khi project chỉ có một màn hình trống thì màn hình trống đó nhường chỗ.
+- Ô step gắn lại theo **tên flow** (không phân biệt hoa thường); nhiều flow trùng tên thì xét thêm unit, vẫn không rõ thì để trống. Biến không có trong project hiện "chưa gán".
+- Sau khi import app báo biến và step nào chưa có. Undo ở thông báo hoặc Ctrl+Z.
 
 ### Loại thiết bị → ký hiệu
 Mục tuỳ chọn `monitor` cho mỗi thiết bị trong `Devices.json`, sửa ở **Device Library → tab Monitor**:
@@ -271,6 +279,7 @@ Khác ISA-101 một chỗ, theo mẫu: chữ RUN của động cơ màu **xanh l
 | `ts/editor/monitor-live.ts` | Logic thuần khi có giá trị PLC: vai trò tín hiệu, trạng thái, thời gian, ngưỡng, cảnh báo, danh sách tag |
 | `ts/editor/monitor-live-ui.ts` | Vẽ giá trị lên màn hình, danh sách cảnh báo, khung chi tiết |
 | `ts/editor/monitor-picture.ts` | Ảnh máy: đọc và kiểm tra file, lưu IndexedDB, đưa vào / lấy ra khỏi file project |
+| `ts/editor/monitor-file.ts` | File màn hình riêng: Export, Import, gắn lại flow theo tên, báo biến còn thiếu |
 | `ts/editor/monitor-symbols.ts` | Hàm vẽ SVG và đầu nối của từng ký hiệu |
 | `ts/editor/monitor-screen-ui.ts` | Vẽ màn hình, zoom trong khung |
 | `ts/editor/monitor-designer-ui.ts` | Kéo thả, thuộc tính, hoàn tác, ảnh |
