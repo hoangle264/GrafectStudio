@@ -112,8 +112,8 @@
 .ms-range{fill:#8d95a1;}
 .ms-mark{fill:#fff;}
 .ms-info{font:11px var(--font-mono);fill:#b9c0ca;}
-.ms-moves,.ms-jaw,.ms-mark{transition:transform .25s linear;}
-.ms-still .ms-moves,.ms-still .ms-jaw,.ms-still .ms-mark,.ms-design .ms-moves,.ms-design .ms-jaw{transition:none;}
+.ms-moves,.ms-reach,.ms-jaw,.ms-mark{transition:transform .25s linear;}
+.ms-still .ms-moves,.ms-still .ms-reach,.ms-still .ms-jaw,.ms-still .ms-mark,.ms-design .ms-moves,.ms-design .ms-reach,.ms-design .ms-jaw{transition:none;}
 .ms-sensor.ms-lit{fill:#fff;stroke:#fff;}
 .ms-on > .ms-rod,.ms-go > .ms-rod,.ms-go > .ms-slide{fill:#f3f5f8;}
 .ms-go > .ms-disc{fill:#5b636f;}
@@ -154,7 +154,7 @@
 /* Connection lost: grey, and nothing moves, so it is not taken for a running machine */
 .ms-stale #ms-svg{filter:grayscale(1);opacity:.55;}
 .ms-stale .ms-blink,.ms-stale .ms-flow{animation:none;}
-@media(prefers-reduced-motion:reduce){.ms-moves,.ms-jaw,.ms-mark{transition:none;}.ms-blink,.ms-flows > .ms-flow{animation:none;}}
+@media(prefers-reduced-motion:reduce){.ms-moves,.ms-reach,.ms-jaw,.ms-mark{transition:none;}.ms-blink,.ms-flows > .ms-flow{animation:none;}}
 
 .ms-foot .ms-btn,.ms-alarm-head .ms-btn{height:22px;}
 .ms-foot .ms-btn{margin-left:8px;}
