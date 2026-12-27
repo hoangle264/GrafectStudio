@@ -648,6 +648,7 @@ textarea.prop-input{resize:vertical;min-height:70px;height:auto;padding:6px 8px;
 .s-dot.a{background:#f5a623;box-shadow:0 0 4px #f5a623;}
 .s-dot.r{background:#e35a4f;box-shadow:0 0 4px #e35a4f;}
 .s-save{opacity:.9;}
+.s-save-warn{background:var(--amber);color:#000;font-weight:600;padding:0 8px;opacity:1;}
 .s-save-error{background:var(--red);color:#fff;font-weight:600;padding:0 8px;opacity:1;}
 .cg-stat-error{color:var(--red)!important;font-weight:600;}
 
