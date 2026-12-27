@@ -1,6 +1,6 @@
 "use strict";
 
-// Monitoring screens (docs/DESIGN_MONITOR_SCREEN.md): the model the user draws in the "Giám sát" tab, what each kind of
+// Monitoring screens (docs/DESIGN_MONITOR_SCREEN.md): the model the user draws in the "Monitoring" tab, what each kind of
 // item can be set to, adding / copying / resizing, undo, import. Pure logic, no DOM; monitor-symbols.ts draws the
 // symbols, monitor-screen-ui.ts shows a screen, monitor-designer-ui.ts edits it.
 namespace GrafcetStudioMonitorScreen {

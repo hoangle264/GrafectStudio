@@ -35,7 +35,7 @@ public sealed class ProposalTools
         "update and delete), var? (Start, Interlock or Wait; add only), source? (a flow code or \"External\"), signal? (e.g. \"S3.Done\"), on?, case?, orGroup?, " +
         "step? (Wait only), comment? } ] }. Checked with the Flow Relations checks against the linked workbook. Apply only opens Flow Relations with the change " +
         "as a draft: the workbook is written when the user presses Save to Excel.\n" +
-        "- edit-monitor-screen: draws or changes one monitoring screen (the \"Giám sát\" tab). { screenId, revision, operations } for a screen that is there, or " +
+        "- edit-monitor-screen: draws or changes one monitoring screen (the \"Monitoring\" tab). { screenId, revision, operations } for a screen that is there, or " +
         "{ newScreen: { name }, operations }. Call get_monitor_symbols (kinds, settings, sizes, ports, layout rules) and get_monitor_screens (devices; with screenId the items and the revision) first. " +
         "operations run one after the other, all or nothing: { op: \"add\", ref (a name of your own), type, x, y, angle?, variable?, carrier?, props? }, " +
         "{ op: \"update\", id, x?, y?, angle?, variable?, carrier?, props? } (\"\" takes variable or carrier away; what the item carries moves along), { op: \"remove\", id }, " +

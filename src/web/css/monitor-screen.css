@@ -1,4 +1,4 @@
-/* "Giám sát" tab (docs/DESIGN_MONITOR_SCREEN.md, section 7): inside the frame the ISA-101 look with its own greys, colour
+/* "Monitoring" tab (docs/DESIGN_MONITOR_SCREEN.md, section 7): inside the frame the ISA-101 look with its own greys, colour
    only for alarms; everything around it (bar, library, alarm list, status line) has the colours of the app */
 #monitor-props{display:none;}
 #props-area.is-monitor > *{display:none !important;}

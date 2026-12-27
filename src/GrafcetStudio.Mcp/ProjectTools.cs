@@ -77,7 +77,7 @@ public sealed class ProjectTools
         => CallAsync(McpPipeMethods.GetFlowRelations, Args(("flow", flow)), cancellationToken);
 
     [McpServerTool(Name = McpPipeMethods.GetMonitorSymbols, ReadOnly = true, Idempotent = true, OpenWorld = false)]
-    [Description("What a monitoring screen (the \"Giám sát\" tab, an operator view of the machine) can be drawn from: every kind of symbol with the variable it takes, its settings with their limits, its size, " +
+    [Description("What a monitoring screen (the \"Monitoring\" tab, an operator view of the machine) can be drawn from: every kind of symbol with the variable it takes, its settings with their limits, its size, " +
                  "where carried items are fixed and the names of its pipe ports, plus the layout rules. Contains no project data. Read it before designing a screen.")]
     public Task<string> GetMonitorSymbols(CancellationToken cancellationToken)
         => CallAsync(McpPipeMethods.GetMonitorSymbols, null, cancellationToken);
@@ -106,7 +106,7 @@ public sealed class ProjectTools
         => CallAsync(McpPipeMethods.ValidateProject, Args(("platform", platform)), cancellationToken);
 
     [McpServerTool(Name = McpPipeMethods.GeneratePreview, ReadOnly = true, Idempotent = true, OpenWorld = false)]
-    [Description("Generates the PLC code of one unit and returns it for reading. No file is written and nothing is sent to a PLC or TIA Portal. Large output is cut; ask for one file to read it whole. The generated code has a permission of its own (\"Generated PLC code\"): the user may allow the project data and still deny the code; then do not retry, review the diagrams instead." + ConventionsNote + PermissionNote)]
+    [Description("Generates the PLC code of one unit and returns it for reading. No file is written and nothing is sent to a PLC or TIA Portal. Large output is cut; ask for one file to read it whole. The generated code has a permission of its own (shown to the user as \"Code PLC sinh ra\"): the user may allow the project data and still deny the code; then do not retry, review the diagrams instead." + ConventionsNote + PermissionNote)]
     public Task<string> GeneratePreview(
         [Description("Target platform: \"keyence\" (Keyence mnemonic list) or \"siemens-lad\" (Siemens LAD SimaticML).")] string platform,
         [Description("Unit id from list_units. Omit for the first unit.")] string? unitId = null,

@@ -241,7 +241,7 @@ function mcpValidateInput(args: Record<string, unknown>): McpToolOutcome {
   };
 }
 
-/** Saved "Allow for this project" grants are read from the host the first time a tool runs for this project. */
+/** Saved "Luôn cho phép với project này" grants are read from the host the first time a tool runs for this project. */
 function mcpLoadGrants(): Promise<void> {
   const projectId = aiPermissionCurrentProjectId();
   if (!projectId || AI_PERMISSION_STATE.projectId === projectId) return Promise.resolve();
@@ -274,7 +274,7 @@ async function mcpEnsurePermission(id: string, spec: GrafcetStudioMcpRead.ToolSp
     const timer = window.setTimeout(function() {
       aiPermissionExpire(entry.permissionId);
       reject(new Error('The user did not answer the permission request in GrafcetStudio within ' + (MCP_PERMISSION_WAIT_MS / 1000) +
-        ' s. Ask the user to allow it in the AI Preview panel (Allow this session avoids asking again), then call the tool again.'));
+        ' s. Ask the user to allow it in the AI Preview panel (the button "Cho phép đến khi tắt app", allow until the app closes, avoids asking again), then call the tool again.'));
     }, MCP_PERMISSION_WAIT_MS);
     entry.reject = function(error) { window.clearTimeout(timer); reject(error); };
     entry.permissionId = aiPermissionAsk(spec.title, preview, spec.scopes, missing,

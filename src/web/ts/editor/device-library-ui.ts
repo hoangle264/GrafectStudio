@@ -163,7 +163,7 @@ function receiveDeviceLibrarySaved(message: DlSavedMessage): void {
     state.unknownKeys = [];
     state.savedNote = message.backupPath ? `Saved (backup: ${wsFileName(message.backupPath)})` : 'Saved';
     if (typeof cgUpdateAssetPathStatus === 'function') cgUpdateAssetPathStatus();
-    // The "Giám sát" tab goes by this file too.
+    // The "Monitoring" tab goes by this file too.
     if (typeof flowStatusLoadLibrary === 'function') flowStatusLoadLibrary();
   } else {
     state.error = message.error || 'The device library was not saved.';
@@ -503,7 +503,7 @@ function dlMonitorHtml(device: DlDevice, deviceIndex: number, issues: DlIssue[],
         ${dlSignalCell(signals, device.monitor.signals[signal.key] || '', dlMonitorKey(name), `data-device-field="${name}"`, DL.fieldLevel(issues, deviceIndex, null, name), signal.label, 'found by its name')}</label>`;
       }).join('')}
     </div>
-    <div class="dl-under"><span class="dl-muted">Optional. Used by the “Giám sát” tab only, not by code generation. Pick a symbol when the tab does not know the device,
+    <div class="dl-under"><span class="dl-muted">Optional. Used by the “Monitoring” tab only, not by code generation. Pick a symbol when the tab does not know the device,
       and a signal when the tab takes the wrong one.</span></div>`;
 }
 
