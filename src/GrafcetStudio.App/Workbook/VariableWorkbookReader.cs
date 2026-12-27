@@ -79,6 +79,9 @@ public static class VariableWorkbookReader
         var physicalIOs = builder.ReadPhysicalIOs(ioMapping);
         builder.CheckAddressesUnique();
 
+        var constants = builder.ReadConstants(workbook);
+        var points = builder.ReadPoints(workbook, constants);
+
         var model = issues.Any(issue => issue.Blocking)
             ? null
             : new VariableWorkbook(workbookMeta, structs, builder.Variables.ToList(), physicalIOs)
@@ -89,10 +92,11 @@ public static class VariableWorkbookReader
                     ?.Signals.Select(signal => signal.Name)),
                 StructSheets = builder.StructSheets.ToList(),
                 StructsWithoutSheet = builder.StructsWithoutSheet(structs),
-                Points = builder.ReadPoints(workbook)
+                Points = points,
+                Constants = constants
             };
         // Struct sheets are reported between Variables and IOMapping, in workbook order.
-        var order = SheetOrder.Take(4).Concat(structSheets).Concat(SheetOrder.Skip(4)).Append(WorkbookFormat.PointsSheet).ToList();
+        var order = SheetOrder.Take(4).Concat(structSheets).Concat(SheetOrder.Skip(4)).Append(WorkbookFormat.PointsSheet).Append(WorkbookFormat.ConstantsSheet).ToList();
         return Result(model, issues, order);
     }
 
@@ -130,8 +134,8 @@ public static class VariableWorkbookReader
         return -1;
     }
 
-    /// <summary>The Points sheet is there, and is not the sheet of a struct called "Points" (A1 "Label").</summary>
-    internal static bool HasPointsSheet(XLWorkbook workbook) => workbook.TryGetWorksheet(WorkbookFormat.PointsSheet, out var sheet)
+    /// <summary>The optional sheet (Points, Constants) is there, and is not the sheet of a struct of that name (A1 "Label").</summary>
+    internal static bool HasOptionalSheet(XLWorkbook workbook, string name) => workbook.TryGetWorksheet(name, out var sheet)
         && !string.Equals(CellText(sheet.Cell(1, 1)), WorkbookFormat.StructSheetHeaders[0], StringComparison.OrdinalIgnoreCase);
 
     private sealed record SheetRow(int Number, string[] Cells)
@@ -502,10 +506,11 @@ public static class VariableWorkbookReader
         public bool ReadStructSheet(IXLWorksheet sheet)
         {
             var name = sheet.Name;
-            // "Points" became a fixed sheet later: a struct of that name in an older file still has its variables there.
-            var olderPointsStruct = string.Equals(name, WorkbookFormat.PointsSheet, StringComparison.OrdinalIgnoreCase)
+            // These became fixed sheets later: a struct of that name in an older file still has its variables there.
+            var olderStruct = (string.Equals(name, WorkbookFormat.PointsSheet, StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(name, WorkbookFormat.ConstantsSheet, StringComparison.OrdinalIgnoreCase))
                 && string.Equals(CellText(sheet.Cell(1, 1)), WorkbookFormat.StructSheetHeaders[0], StringComparison.OrdinalIgnoreCase);
-            if (!olderPointsStruct && WorkbookFormat.ReservedSheetNames.Contains(name, StringComparer.OrdinalIgnoreCase)) return false;
+            if (!olderStruct && WorkbookFormat.ReservedSheetNames.Contains(name, StringComparer.OrdinalIgnoreCase)) return false;
 
             var type = typeByName.TryGetValue(name, out var exact) ? exact
                 : sheetNames.Where(pair => string.Equals(pair.Value, name, StringComparison.OrdinalIgnoreCase))
@@ -655,25 +660,58 @@ public static class VariableWorkbookReader
             return result;
         }
 
-        // ---- Points (optional) -----------------------------------------------------------------------
+        // ---- Constants, Points (optional) ------------------------------------------------------------
+
+        /// <summary>Rows of an optional sheet, or null. A wrong header is only a warning: these sheets never stop the read.</summary>
+        private List<SheetRow>? LoadOptionalSheet(XLWorkbook workbook, string sheet, IReadOnlyList<string> headers)
+        {
+            if (!HasOptionalSheet(workbook, sheet)) return null;
+            var problems = new List<WorkbookIssue>();
+            var rows = LoadSheet(workbook, sheet, headers, problems);
+            foreach (var problem in problems) Warn(sheet, problem.Row, problem.Message + " The sheet is ignored.");
+            return rows;
+        }
+
+        private static double? NumberOf(string text) =>
+            double.TryParse(text.Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out var number) && double.IsFinite(number) ? number : null;
+
+        /// <summary>Constants named in the flows. The generated code keeps their names, so nothing here stops the read.</summary>
+        public IReadOnlyList<WorkbookConstant> ReadConstants(XLWorkbook workbook)
+        {
+            const string sheet = WorkbookFormat.ConstantsSheet;
+            var result = new List<WorkbookConstant>();
+            foreach (var row in LoadOptionalSheet(workbook, sheet, WorkbookFormat.ConstantsHeaders) ?? new List<SheetRow>())
+            {
+                var name = row[0];
+                if (name.Length == 0) { Warn(sheet, row.Number, "Name is empty; row skipped."); continue; }
+                if (!NamePattern.IsMatch(name) || NumberOf(name) is not null)
+                { Warn(sheet, row.Number, $"Name \"{name}\" must use only {NameRule} and must not be a number; row skipped."); continue; }
+                if (result.FirstOrDefault(c => string.Equals(c.Name, name, StringComparison.OrdinalIgnoreCase)) is { } first)
+                { Warn(sheet, row.Number, $"Constant \"{name}\" is already set at row {first.Row}; row skipped."); continue; }
+                if (labels.TryGetValue(name, out var label))
+                { Warn(sheet, row.Number, $"\"{name}\" is already a variable at {label.Sheet} row {label.Row}; row skipped."); continue; }
+
+                var number = NumberOf(row[1]);
+                if (number is null)
+                    Warn(sheet, row.Number, $"Value \"{row[1]}\" of \"{name}\" is not a number; the name is known but the screens cannot use its value.");
+                result.Add(new WorkbookConstant(name, number?.ToString(CultureInfo.InvariantCulture) ?? row[1], row[2], row.Number));
+            }
+            return result;
+        }
 
         /// <summary>Points of servo axes. The sheet is optional and only for display, so nothing in it stops the read.</summary>
-        public IReadOnlyList<WorkbookPoint> ReadPoints(XLWorkbook workbook)
+        public IReadOnlyList<WorkbookPoint> ReadPoints(XLWorkbook workbook, IReadOnlyList<WorkbookConstant> constants)
         {
             const string sheet = WorkbookFormat.PointsSheet;
             var result = new List<WorkbookPoint>();
-            if (!HasPointsSheet(workbook)) return result;
-            var problems = new List<WorkbookIssue>();
-            var rows = LoadSheet(workbook, sheet, WorkbookFormat.PointsHeaders, problems);
-            foreach (var problem in problems) Warn(sheet, problem.Row, problem.Message + " The sheet is ignored.");
-            if (rows is null) return result;
-
             var firstRows = new Dictionary<(string Variable, int PointNo), int>();
-            foreach (var row in rows)
+            foreach (var row in LoadOptionalSheet(workbook, sheet, WorkbookFormat.PointsHeaders) ?? new List<SheetRow>())
             {
                 if (row[0].Length == 0) { Warn(sheet, row.Number, "Variable is empty; row skipped."); continue; }
-                if (!int.TryParse(row[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out var pointNo))
-                { Warn(sheet, row.Number, $"PointNo \"{row[1]}\" is not a whole number; row skipped."); continue; }
+                // A constant can stand for the number, so it is not written twice.
+                var constant = constants.FirstOrDefault(c => string.Equals(c.Name, row[1], StringComparison.OrdinalIgnoreCase));
+                if (!int.TryParse(constant?.Value ?? row[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out var pointNo))
+                { Warn(sheet, row.Number, $"PointNo \"{row[1]}\" is not a whole number or a constant with one; row skipped."); continue; }
 
                 var variable = variables.FirstOrDefault(v => string.Equals(v.Label, row[0], StringComparison.OrdinalIgnoreCase));
                 if (variable is not { IsStruct: true })
@@ -684,10 +722,9 @@ public static class VariableWorkbookReader
                 { Warn(sheet, row.Number, $"Point {pointNo} of \"{label}\" is already set at row {first}; row skipped."); continue; }
                 firstRows[key] = row.Number;
 
-                double? position = null;
-                if (double.TryParse(row[3].Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out var number) && double.IsFinite(number)) position = number;
-                else if (row[3].Length > 0) Warn(sheet, row.Number, $"Position \"{row[3]}\" is not a number; read as empty.");
-                result.Add(new WorkbookPoint(label, pointNo, row[2], position, row[4], row.Number));
+                var position = NumberOf(row[3]);
+                if (position is null && row[3].Length > 0) Warn(sheet, row.Number, $"Position \"{row[3]}\" is not a number; read as empty.");
+                result.Add(new WorkbookPoint(label, pointNo, row[2], position, row[4], row.Number, constant?.Name));
             }
             return result;
         }

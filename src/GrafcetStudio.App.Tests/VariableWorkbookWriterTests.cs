@@ -68,6 +68,62 @@ public class VariableWorkbookWriterTests
     }
 
     [Fact]
+    public void Points_NoEmptySheetIsMade_AndOneAddedByHandIsReadAndKept()
+    {
+        using var workbook = VariableWorkbookWriter.Build(Template());
+        Assert.False(workbook.TryGetWorksheet("Points", out _));
+
+        workbook.AddWorksheet("Points").Cell(1, 1).InsertData(new[] { new[] { "Variable", "PointNo", "Name", "Position", "Unit" }, new[] { "CY_Lift", "2", "Gắp", "150", "mm" } });
+        using var again = VariableWorkbookWriter.Build(Template(), workbook);
+
+        Assert.Equal(new WorkbookPoint("CY_Lift", 2, "Gắp", 150, "mm", 2), Assert.Single(VariableWorkbookReader.Read(again).Workbook!.Points));
+    }
+
+    [Fact]
+    public void AddPoints_MakesTheSheet_ThenOnlyAddsWhatIsMissing()
+    {
+        var asked = VariableWorkbookWriter.ParsePoints("[{\"variable\":\"CY_Lift\",\"pointNo\":2,\"constant\":\"P_GAP\",\"unit\":\"mm\"},{\"variable\":\"CY_Lift\",\"pointNo\":5,\"constant\":\"P_NONE\",\"unit\":\"mm\"},null]");
+        using var workbook = VariableWorkbookWriter.Build(Template() with { Constants = SomeConstants });
+
+        Assert.Equal(2, VariableWorkbookWriter.AddPoints(workbook, asked));
+        workbook.Worksheet("Points").Cell(2, 4).SetValue(150);
+        Assert.Equal(1, VariableWorkbookWriter.AddPoints(workbook, asked.Append(new WorkbookPoint("cy_lift", 7, "", null, "mm", 0)).ToList()));
+        Assert.Equal(0, VariableWorkbookWriter.AddPoints(workbook, asked));
+
+        Assert.Equal(new[] { new WorkbookPoint("CY_Lift", 2, "", 150, "mm", 2, "P_GAP"), new("CY_Lift", 5, "", null, "mm", 3), new("CY_Lift", 7, "", null, "mm", 4) },
+            VariableWorkbookReader.Read(workbook).Workbook!.Points);
+        Assert.Equal(workbook.Worksheet("Constants").Position - 1, workbook.Worksheet("Points").Position);
+
+        workbook.Worksheet("Points").Cell(1, 2).SetValue("No");
+        Assert.Contains("PointNo", Assert.Throws<FlowRelationsSaveException>(() => VariableWorkbookWriter.AddPoints(workbook, asked)).Message);
+    }
+
+    [Fact]
+    public void AddPoints_OnFile_RefusesAChangedFile_ThenWritesWithABackup()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "gs-points-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var path = Path.Combine(dir, "Line_Variables.xlsx");
+            VariableWorkbookWriter.Write(Template(), path);
+            var points = new[] { new WorkbookPoint("CY_Lift", 1, "", null, "mm", 0) };
+
+            Assert.Contains("changed", Assert.Throws<FlowRelationsSaveException>(() => VariableWorkbookWriter.AddPoints(path, points, "deadbeef", DateTime.Now)).Message);
+            var backup = VariableWorkbookWriter.AddPoints(path, points, VariableWorkbookFile.Hash(File.ReadAllBytes(path)), DateTime.Now);
+
+            Assert.True(File.Exists(backup));
+            var read = VariableWorkbookReader.Read(path);
+            Assert.True(read.Ok, string.Join("\n", read.Issues));
+            Assert.Equal(1, Assert.Single(read.Workbook!.Points).PointNo);
+        }
+        finally
+        {
+            Directory.Delete(dir, true);
+        }
+    }
+
+    [Fact]
     public void Points_OfTheFileBeingReplacedAreKept()
     {
         using var previous = VariableWorkbookWriter.Build(Template() with { Points = SomePoints });
@@ -109,7 +165,6 @@ public class VariableWorkbookWriterTests
     public void Points_AStructOfThatNameInAnOlderFileKeepsItsVariables()
     {
         using var workbook = VariableWorkbookWriter.Build(Template());
-        workbook.Worksheet("Points").Delete();
         workbook.Worksheet("StructData").Cell(workbook.Worksheet("StructData").LastRowUsed()!.RowNumber() + 1, 1).InsertData(new[] { new[] { "Points", "P1", "Real", "Var" } });
         workbook.AddWorksheet("Points").Cell(1, 1).InsertData(new[] { new[] { "Label", "Comment", "P1" }, new[] { "Table1", "", "DM500" } });
 
@@ -120,13 +175,101 @@ public class VariableWorkbookWriterTests
         Assert.Empty(result.Workbook.Points);
     }
 
+    private static readonly WorkbookConstant[] SomeConstants =
+    {
+        new("P_GAP", "2", "Điểm gắp", 2), new("C_MAX", "50.5", "", 3), new("T_WAIT", "T#2s", "", 4)
+    };
+
+    [Fact]
+    public void Constants_AreWrittenAndReadBack_AndParsedFromTheWebModel()
+    {
+        var back = RoundTrip(Template() with { Constants = SomeConstants });
+        Assert.True(back.Ok, string.Join("\n", back.Issues));
+        Assert.Equal(SomeConstants, back.Workbook!.Constants);
+        Assert.Equal(new[] { 4 }, back.Issues.Where(i => i.Sheet == "Constants").Select(i => i.Row));
+        Assert.Empty(RoundTrip(Template()).Workbook!.Constants);
+
+        var parsed = VariableWorkbookMessage.ParseModel("{\"constants\":[{\"name\":\"A\",\"value\":\"1\"}]}");
+        Assert.Equal(new WorkbookConstant("A", "1", "", 0), Assert.Single(parsed.Constants));
+    }
+
+    [Fact]
+    public void Constants_AFileWithoutTheSheetIsRead_AndTheSheetOfTheReplacedFileIsKept()
+    {
+        using var previous = VariableWorkbookWriter.Build(Template() with { Constants = SomeConstants });
+        using var replaced = VariableWorkbookWriter.Build(Template(), previous);
+        Assert.Equal(3, VariableWorkbookReader.Read(replaced).Workbook!.Constants.Count);
+
+        previous.Worksheet("Constants").Delete();
+        var result = VariableWorkbookReader.Read(previous);
+        Assert.True(result.Ok);
+        Assert.Empty(result.Workbook!.Constants);
+        Assert.DoesNotContain(result.Issues, i => i.Sheet == "Constants");
+    }
+
+    [Fact]
+    public void Constants_BrokenRowsWarnAndNeverStopTheRead()
+    {
+        using var workbook = VariableWorkbookWriter.Build(Template() with { Constants = SomeConstants });
+        var sheet = workbook.Worksheet("Constants");
+        void Row(int row, params string[] cells) { for (var i = 0; i < cells.Length; i++) sheet.Cell(row, i + 1).SetValue(cells[i]); }
+        Row(5, "", "1");
+        Row(6, "P.GAP", "1");
+        Row(7, "p_gap", "9");
+        Row(8, "CY_Lift", "1");
+        Row(9, "12", "1");
+        Row(10, "R_POS", "1,5");
+        Row(11, "EMPTY");
+
+        var result = VariableWorkbookReader.Read(workbook);
+
+        Assert.True(result.Ok);
+        Assert.Equal(new[] { 4, 5, 6, 7, 8, 9, 11 }, result.Issues.Where(i => i.Sheet == "Constants").Select(i => i.Row));
+        Assert.Equal(new[] { "P_GAP=2", "C_MAX=50.5", "T_WAIT=T#2s", "R_POS=1.5", "EMPTY=" }, result.Workbook!.Constants.Select(c => c.Name + "=" + c.Value));
+
+        sheet.Cell(1, 2).SetValue("Val");
+        result = VariableWorkbookReader.Read(workbook);
+        Assert.True(result.Ok);
+        Assert.Empty(result.Workbook!.Constants);
+        Assert.Contains(result.Issues, i => i.Sheet == "Constants" && i.Row == 1);
+    }
+
+    [Fact]
+    public void Points_PointNoCanBeAConstant()
+    {
+        var points = new[] { new WorkbookPoint("CY_Lift", 2, "", 120, "mm", 2, "P_GAP"), new WorkbookPoint("CY_Lift", 7, "", null, "", 3) };
+        using var workbook = VariableWorkbookWriter.Build(Template() with { Points = points, Constants = SomeConstants });
+        Assert.Equal(points, VariableWorkbookReader.Read(workbook).Workbook!.Points);
+
+        workbook.Worksheet("Points").Cell(2, 2).SetValue("p_gap");
+        workbook.Worksheet("Points").Cell(3, 2).SetValue("C_MAX");
+        var result = VariableWorkbookReader.Read(workbook);
+        Assert.Equal(points[0], Assert.Single(result.Workbook!.Points));
+        Assert.Contains(result.Issues, i => i.Sheet == "Points" && i.Row == 3);
+    }
+
+    [Fact]
+    public void Constants_AStructOfThatNameInAnOlderFileKeepsItsVariables()
+    {
+        using var workbook = VariableWorkbookWriter.Build(Template());
+        workbook.Worksheet("Constants").Delete();
+        workbook.Worksheet("StructData").Cell(workbook.Worksheet("StructData").LastRowUsed()!.RowNumber() + 1, 1).InsertData(new[] { new[] { "Constants", "C1", "Real", "Var" } });
+        workbook.AddWorksheet("Constants").Cell(1, 1).InsertData(new[] { new[] { "Label", "Comment", "C1" }, new[] { "Table1", "", "DM500" } });
+
+        var result = VariableWorkbookReader.Read(workbook);
+
+        Assert.True(result.Ok, string.Join("\n", result.Issues));
+        Assert.Equal("DM500", result.Workbook!.Variables.Single(v => v.Label == "Table1").SignalAddresses["C1"]);
+        Assert.Empty(result.Workbook.Constants);
+    }
+
     [Fact]
     public void WrittenWorkbook_HasTheTemplateLayout()
     {
         using var workbook = VariableWorkbookWriter.Build(Template());
 
         Assert.Equal(
-            new[] { "README", "Meta", "StructData", "StructView", "Variables", "Gripper", "CylUnit", "Motor", "Unit Station", "IOMapping", "Flows", "Relations", "Cases", "Points", "_Lists" },
+            new[] { "README", "Meta", "StructData", "StructView", "Variables", "Gripper", "CylUnit", "Motor", "Unit Station", "IOMapping", "Flows", "Relations", "Cases", "Constants", "_Lists" },
             workbook.Worksheets.Select(s => s.Name));
         Assert.Equal(XLWorksheetVisibility.Hidden, workbook.Worksheet("_Lists").Visibility);
         Assert.True(workbook.Worksheet("StructData").DataValidations.Any());

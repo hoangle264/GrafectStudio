@@ -34,6 +34,10 @@ const mon = {
   catalog: { devices: [], tags: [] } as GrafcetStudioMonitorScreen.Catalog,
   /** What the flows do with each device. */
   uses: new Map<string, GrafcetStudioMonitorScreen.Use[]>(),
+  constants: new Map<string, number>(),
+  /** Request that is writing points to the workbook, and the points. */
+  adding: '',
+  addingPoints: [] as GrafcetStudioProject.ServoPoint[],
   /** Points sheet by servo variable, the name in lower case. */
   points: new Map<string, GrafcetStudioProject.ServoPoint[]>(),
   /** Points shown on each servo axis or table, by item id; found again after every drawing. */
@@ -110,6 +114,7 @@ function monReadCatalog(): void {
   })), format => GrafcetStudioDeviceLibrary.monitorRoles(monLibraryDevice(format))?.symbol || '');
   mon.points.clear();
   (project.servoPoints || []).forEach(p => { const key = String(p.variable).toLowerCase(); mon.points.set(key, (mon.points.get(key) || []).concat(p)); });
+  mon.constants = GrafcetStudioConstants.numbers(project.constants);
   mon.stops.clear();
   mon.uses = MON.usesByDevice((project.diagrams || []).map(d => ({ id: d.id, steps: pmStepsOf(d.id) })));
 }
@@ -189,7 +194,7 @@ function monStops(item: MonItem): GrafcetStudioMonitorLive.Stop[] {
   if (MON.kindOf(item.type) !== 'servo') return [];
   const key = (item.variable || '').toLowerCase();
   let stops = mon.stops.get(item.id);
-  if (!stops) mon.stops.set(item.id, stops = GrafcetStudioMonitorLive.stopsOf(item, mon.uses.get(key) || [], mon.points.get(key)));
+  if (!stops) mon.stops.set(item.id, stops = GrafcetStudioMonitorLive.stopsOf(item, mon.uses.get(key) || [], mon.points.get(key), mon.constants));
   return stops;
 }
 

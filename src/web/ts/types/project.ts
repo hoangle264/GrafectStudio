@@ -53,13 +53,20 @@ namespace GrafcetStudioProject {
     monitorScreens?: MonitorScreen[];
     /** Points sheet of the workbook, taken over on Sync: names and positions for the monitoring screens only. */
     servoPoints?: ServoPoint[];
+    /** Constants sheet of the workbook, taken over on Sync (flow-constants.ts). */
+    constants?: Constant[];
     [key: string]: unknown;
   }
+
+  /** A constant the flows name instead of its number; `value` is text, a number when it is one. */
+  export interface Constant { name: string; value: string; comment: string; }
 
   export interface ServoPoint {
     /** Label of the servo variable. */
     variable: string;
     pointNo: number;
+    /** Name of the constant the sheet gives instead of the number. */
+    constant?: string;
     name: string;
     /** Null = not given; the point then only has a name. */
     position: number | null;

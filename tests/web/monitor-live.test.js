@@ -57,6 +57,14 @@ const signals = names => names.map(name => ({ name }));
 const use = value => ({ value }), axis = { type: 'servo', props: {} }, table = (stations, way) => ({ type: 'table', props: { stations, way } });
 const point = (pointNo, position, name = '', unit = 'mm') => ({ variable: 'SV01', pointNo, name, position, unit }), plain = stops => stops.map(s => s.point + '@' + Number(s.at.toFixed(3))).join(' ');
 run('servo points: those of the flows, else 1 to 3', () => [L.stopsOf(axis, [use('30'), use('10'), use('10'), use('D5')]), L.stopsOf(axis, [use('2')])].map(plain).join(' / '), 'OK 10@0 30@1 / 1@0 2@0.5 3@1');
+run('servo points: a constant stands for its number and names the point', () => {
+  const values = new Map([['p_gap', 4], ['r_x', 1.5]]);
+  return L.stopsOf(axis, [use('1'), use('P_GAP'), use('P_NONE'), use('R_X')], [], values).map(s => s.point + s.name).join() + ' ' + L.stopsOf(axis, [], [{ ...point(2, 9), constant: 'P_THA' }]).map(s => s.name);
+}, 'OK 1,4P_GAP P_THA');
+run('points to add: those of the flows the sheet lacks, the constant kept, else those drawn', () => {
+  const values = new Map([['p_gap', 4]]), sv = { ...axis, variable: 'SV01' }, line = list => list.map(p => p.variable + p.pointNo + (p.constant || '') + p.unit + p.position).join();
+  return [line(L.pointsToAdd(sv, [use('P_GAP'), use('1'), use('4'), use('X')], [point(1, 5)], values)), line(L.pointsToAdd(sv, [])), line(L.pointsToAdd(sv, [], [point(1, 5)])), line(L.pointsToAdd({ ...table(2), variable: 'T' }, []))].join(' ; ');
+}, 'OK SV014P_GAPmmnull ; SV011mmnull,SV012mmnull,SV013mmnull ;  ; T1degnull,T2degnull');
 run('servo points: where the sheet says, 0 is on the axis too', () => [L.stopsOf(axis, [use('7')], [point(2, 300), point(1, 100), point(3, 400)]), L.stopsOf(axis, [], [point(1, -100), point(2, 100)])].map(plain).join(' / '), 'OK 1@0.25 2@0.75 3@1 / 1@0 2@1');
 run('servo points: a position missing = evenly, the names stay', () => { const s = L.stopsOf(axis, [], [point(1, 0, 'Chờ'), point(2, null, 'Gắp'), point(3, 900)]); return plain(s) + ' ' + s[1].name; }, 'OK 1@0 2@0.5 3@1 Gắp');
 run('table: stations by number, also when the flows use only some', () => [L.stopsOf(table(4), [use('1'), use('3')]), L.stopsOf(table(4), [use('0')]), L.stopsOf(table(4), [use('10'), use('20'), use('30'), use('40')])].map(plain).join(' / '), 'OK 1@0 2@0.25 3@0.5 4@0.75 / 0@0 1@0.25 2@0.5 3@0.75 / 10@0 20@0.25 30@0.5 40@0.75');

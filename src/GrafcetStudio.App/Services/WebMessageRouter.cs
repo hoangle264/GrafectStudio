@@ -217,6 +217,7 @@ public sealed class WebMessageRouter
         Path = Str(p, "path"),
         Hash = Str(p, "hash"),
         FlowsJson = Raw(p, "flows", JsonValueKind.Array),
+        PointsJson = Raw(p, "points", JsonValueKind.Array),
         Structs = p.TryGetProperty("structs", out var structs) && structs.ValueKind == JsonValueKind.Array
             ? structs.EnumerateArray().Where(e => e.ValueKind == JsonValueKind.String).Select(e => e.GetString() ?? string.Empty).Where(s => s.Length > 0).ToList()
             : new List<string>()

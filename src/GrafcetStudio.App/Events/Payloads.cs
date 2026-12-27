@@ -105,7 +105,7 @@ public class ExportVariableWorkbookPayload
 
 public class VariableWorkbookFilePayload
 {
-    /// <summary>"check", "open", "watch" (empty Path stops watching), "backup", "addFlowStepMembers", "addFlows" or "addStructSheets".</summary>
+    /// <summary>"check", "open", "watch" (empty Path stops watching), "backup", "addFlowStepMembers", "addFlows", "addStructSheets" or "addPoints".</summary>
     public string Action { get; set; } = string.Empty;
     public string RequestId { get; set; } = string.Empty;
     public string Path { get; set; } = string.Empty;
@@ -115,6 +115,8 @@ public class VariableWorkbookFilePayload
     public string FlowsJson { get; set; } = string.Empty;
     /// <summary>addStructSheets: structs whose missing sheet or signal columns are added.</summary>
     public List<string> Structs { get; set; } = new();
+    /// <summary>addPoints: the servo points to append, as a JSON array (VariableWorkbookWriter.ParsePoints).</summary>
+    public string PointsJson { get; set; } = string.Empty;
 }
 
 public class ReadTemplateFilePayload

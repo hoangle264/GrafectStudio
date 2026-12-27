@@ -143,6 +143,15 @@ function updateVarDatalist() {
   dl.innerHTML = next;
 }
 
+// While "Var := value" is typed the row suggests the project's constants; before ":=" the variables.
+function updateActSuggestions(vInp) {
+  const options = window.GrafcetStudioConstants ? GrafcetStudioConstants.assignOptions(vInp.value, project.constants) : null;
+  const dl = document.getElementById('const-datalist');
+  const list = options && dl ? 'const-datalist' : 'var-datalist';
+  if(vInp.getAttribute('list') !== list) vInp.setAttribute('list', list);
+  if(options && dl) dl.innerHTML = options.map(o => '<option value="'+esc2(o.value)+'" label="'+esc2(o.label)+'"></option>').join('');
+}
+
 let _otherVarsCache = null;
 function getOtherDiagramVars() {
   const key = activeDiagramId + '|' + (project.diagrams||[]).map(d => d.id + ':' + (d.unit||d.name||'')).join(',');
@@ -189,7 +198,8 @@ function makeActRow(act, idx, stepId) {
   vInp.placeholder = 'variable / address / Var := value';
   vInp.setAttribute('list','var-datalist');
   vInp.setAttribute('autocomplete','off');
-  vInp.addEventListener('input', ()=>saveActRow(stepId));
+  vInp.addEventListener('focus', ()=>updateActSuggestions(vInp));
+  vInp.addEventListener('input', ()=>{ updateActSuggestions(vInp); saveActRow(stepId); });
   vInp.addEventListener('keydown', e=>{
     if(e.key==='Enter'){ e.preventDefault(); actAddRow(); }
     if(e.key==='Delete'&&e.ctrlKey){ e.preventDefault(); actDelRow(stepId,idx); }

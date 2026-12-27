@@ -440,6 +440,52 @@ function monGroup(key: string, title: string, body: string): string {
   return `<div class="pg-cat" data-pg-cat="${key}"><div class="pg-cat-head" onclick="pgToggle(this)"><span class="pg-chev">&#9662;</span>${esc2(title)}</div><div class="pg-body">${body}</div></div>`;
 }
 
+const monPointsMissing = (item: MonItem): GrafcetStudioProject.ServoPoint[] => {
+  const key = (item.variable || '').toLowerCase();
+  return key ? GrafcetStudioMonitorLive.pointsToAdd(item, mon.uses.get(key) || [], mon.points.get(key), mon.constants) : [];
+};
+
+/** Where the stops of a servo come from, and the way to the Points sheet of the linked workbook. */
+function monPointsHtml(item: MonItem): string {
+  if (MON.kindOf(item.type) !== 'servo') return '';
+  const rows = mon.points.get((item.variable || '').toLowerCase()) || [], missing = monPointsMissing(item), linked = !!wbLink();
+  const empty = rows.filter(p => p.position === null).length;
+  const hint = !item.variable ? 'Chọn servo ở ô Thiết bị phía trên trước, rồi mới thêm điểm vào Excel được.'
+    : !linked ? 'Vạch chia đều. Muốn đúng vị trí thật thì liên kết project với file Excel trước (Sync from Excel, rồi chọn Link).'
+    : !rows.length ? 'Vạch chia đều. Bấm nút để app ghi các điểm vào sheet Points, rồi điền cột Position và lưu file.'
+    : empty ? `Còn ${empty} điểm chưa có Position nên vạch chia đều. Điền trong sheet Points rồi lưu file.` : 'Vị trí lấy từ sheet Points.';
+  return monGroup('ms-points', 'Bảng điểm', '<div class="ms-prop-actions">'
+    + `<button type="button" class="btn" data-do="points"${linked && missing.length && !mon.adding ? '' : ' disabled'}>${mon.adding ? 'Đang ghi…' : `Thêm điểm vào Excel (${missing.length})`}</button>`
+    + (linked ? '<button type="button" class="btn" data-do="excel">Mở Excel</button>' : '') + `</div><div class="pg-hint">${hint}</div>`);
+}
+
+function monAddPoints(item: MonItem): void {
+  const link = wbLink(), host = wsHost(), points = monPointsMissing(item);
+  if (!link || !points.length || mon.adding) return;
+  if (!host) { notifyError('Ghi vào Excel chỉ chạy trong app trên máy tính.'); return; }
+  mon.adding = 'wbp-' + Date.now();
+  mon.addingPoints = points;
+  host.postMessage({ type: 'VARIABLE_WORKBOOK_FILE', payload: { action: 'addPoints', requestId: mon.adding, path: link.path, hash: link.fileHash, points } });
+  monRenderProps();
+}
+
+/** The host wrote the points, or could not. The project takes the same rows, so there is nothing left to Sync. */
+function monitorPointsAdded(message: { requestId: string; path: string; hash: string }, ok: boolean): void {
+  if (!mon.adding || message.requestId !== mon.adding) return;
+  const link = wbLink(), points = mon.addingPoints;
+  mon.adding = '';
+  mon.addingPoints = [];
+  if (ok && link && wbLinkedTo(message.path)) {
+    project.servoPoints = (project.servoPoints || []).concat(points);
+    if (message.hash) link.fileHash = message.hash;
+    saveProject();
+    toast(`Đã thêm ${points.length} điểm vào sheet Points. Điền cột Position rồi lưu file.`, { action: { label: 'Mở Excel', run: wbOpenExcel } });
+  }
+  if (!monitorTabOpen()) return;
+  monReadCatalog();
+  monRenderAll();
+}
+
 /** Name of the picture, and what to do when there is none. */
 function monPictureRow(item: MonItem): string {
   const id = MON.textOf(item, 'image'), view = id ? GrafcetStudioMonitorPictures.view(id, monPictureArrived) : null, lost = !!view && view.state === 'missing';
@@ -510,7 +556,7 @@ function monFillProps(box: HTMLElement): void {
   box.innerHTML = monGroup('ms-item', spec ? spec.name : 'Ký hiệu của bản mới hơn', (spec && spec.source ? monVariableRow(item, spec.source) : '')
     + fields.map(f => monFieldRow(item, f) + (item.type === 'picture' && f.key === 'width' ? monInput('height', 'Cao', String(Math.round(MON.heightOf(item) * 100) / 100), 'inputmode="decimal"') : '')).join('')
     + (spec ? '' : '<div class="pg-hint">Bản app này chưa vẽ được ký hiệu này. Dữ liệu của nó vẫn được giữ.</div>'))
-    + monClusterHtml(item) + monGroup('ms-place', 'Vị trí', monInput('x', 'X', String(Math.round(item.x))) + monInput('y', 'Y', String(Math.round(item.y))) + monInput('angle', 'Góc', String(item.angle)));
+    + monPointsHtml(item) + monClusterHtml(item) + monGroup('ms-place', 'Vị trí', monInput('x', 'X', String(Math.round(item.x))) + monInput('y', 'Y', String(Math.round(item.y))) + monInput('angle', 'Góc', String(item.angle)));
 }
 
 function monPropChanged(e: Event): void {
@@ -538,6 +584,8 @@ function monPropClicked(e: Event): void {
   if (action === 'free' && item) monCommit(() => { MON.attachItem(monScreen(), item.id, ''); });
   if (action === 'turnpipe' && item) monCommit(() => MON.turnPipe(item));
   if (action === 'droppipe') monAction('delete');
+  if (action === 'points' && item) monAddPoints(item);
+  if (action === 'excel') wbOpenExcel();
   if (action === 'picture' && item) monPickPicture(item.id);
   if (action === 'start') { monTryReset(); monRenderProps(); }
   if (action === 'drop' && monScreens().length > 1) {

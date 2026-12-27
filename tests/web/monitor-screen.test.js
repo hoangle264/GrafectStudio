@@ -175,7 +175,8 @@ function app(project) {
   return box;
 }
 const base = (id, screens) => ({ id, name: id, machineName: 'M', units: [], devices: [], variables: { imported: [], user: [] }, diagrams: [{ id: 'd1', name: 'Auto_' + id }], monitorScreens: screens,
-  servoPoints: [{ variable: 'SV_' + id, pointNo: 1, name: 'Chờ', position: 0, unit: 'mm' }, { variable: 'SV_All', pointNo: 1, name: id, position: null, unit: '' }] });
+  servoPoints: [{ variable: 'SV_' + id, pointNo: 1, name: 'Chờ', position: 0, unit: 'mm' }, { variable: 'SV_All', pointNo: 1, name: id, position: null, unit: '' }],
+  constants: [{ name: 'P_' + id, value: '2', comment: '' }, { name: 'C_MAX', value: id, comment: '' }] });
 const flowScreen = id => M.normalizeScreens([{ id, name: 'Toàn máy', items: [{ id: 'i1', type: 'step', x: 5, y: 6, props: { flowId: 'd1' } }, { id: 'i2', type: 'pump', props: { flow: 6 } }] }]);
 
 (async () => {
@@ -190,6 +191,8 @@ const flowScreen = id => M.normalizeScreens([{ id, name: 'Toàn máy', items: [{
 
   run('import, Replace: the servo points too', () => JSON.stringify(replaced.project.servoPoints) === JSON.stringify(from.project.servoPoints), 'OK true');
 
+  run('import, Replace: the constants too', () => JSON.stringify(replaced.project.constants) === JSON.stringify(from.project.constants), 'OK true');
+
   const merged = app(base('P3', flowScreen('s1')));
   merged.choice = 'merge';
   await merged.load(file());
@@ -199,6 +202,8 @@ const flowScreen = id => M.normalizeScreens([{ id, name: 'Toàn máy', items: [{
   }, 'OK 2,d1,true,Toàn máy (2),true');
 
   run('import, Merge: points of servos that had none', () => merged.project.servoPoints.map(p => p.variable + ' ' + p.name).join(), 'OK SV_P3 Chờ,SV_All P3,SV_P1 Chờ');
+
+  run('import, Merge: constants not there yet, one here keeps its value', () => merged.project.constants.map(c => c.name + '=' + c.value).join(), 'OK P_P3=2,C_MAX=P3,P_P1=2');
 
   const old = file();
   delete old.monitorScreens;

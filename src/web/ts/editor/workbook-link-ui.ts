@@ -6,7 +6,7 @@
 // On load it compares the file and the project with the last sync (content hashes) and says which side moved.
 
 interface WbFileMessage {
-  action: 'status' | 'changed' | 'backup' | 'error' | 'flowStepMembers' | 'flowsAdded' | 'structSheetsAdded';
+  action: 'status' | 'changed' | 'backup' | 'error' | 'flowStepMembers' | 'flowsAdded' | 'structSheetsAdded' | 'pointsAdded';
   requestId: string;
   path: string;
   exists: boolean;
@@ -146,7 +146,11 @@ function receiveVariableWorkbookFile(message: WbFileMessage): void {
     case 'structSheetsAdded':
       wsOnStructSheetsAdded(message);
       return;
+    case 'pointsAdded':
+      monitorPointsAdded(message, true);
+      return;
     case 'error':
+      monitorPointsAdded(message, false);
       if (wsState && wsState.adding && message.requestId === wsState.adding) {
         // A Sync "Add to Excel" was refused (file open in Excel, changed since read): let it be tried again.
         wsState.adding = undefined;

@@ -96,7 +96,7 @@ function mlTags(): string[] {
     if (watch.reason) return;
     watch.steps.forEach(s => tags.add(s.tag));
     // Conditions of every step, not only of the running one: the watch list then stays the same while the flow runs.
-    if (waits) Object.keys(waits.byStep).forEach(id => FS.waitOperands(waits.byStep[id])
+    if (waits) Object.keys(waits.byStep).forEach(id => fsOperandsOf(waits, id)
       .forEach(name => tags.add(GrafcetStudioPlcMonitor.api.parseStepAddress(FS.resolveTag(name, waits.variables)).tag)));
   });
   return Array.from(tags);

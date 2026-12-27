@@ -39,12 +39,19 @@ public sealed record VariableWorkbook(
 
     /// <summary>Points of servo axes, from the optional Points sheet (docs/DESIGN_MONITOR_SCREEN.md). Only the monitoring screens use them.</summary>
     public IReadOnlyList<WorkbookPoint> Points { get; init; } = System.Array.Empty<WorkbookPoint>();
+
+    /// <summary>Rows of the optional Constants sheet.</summary>
+    public IReadOnlyList<WorkbookConstant> Constants { get; init; } = new List<WorkbookConstant>();
 }
+
+/// <summary>A constant named in the flows instead of its number. The generated code keeps the name; the value is for the app's own screens.</summary>
+/// <param name="Value">As written in the sheet; a number in invariant form when it is one.</param>
+public sealed record WorkbookConstant(string Name, string Value, string Comment, int Row);
 
 /// <summary>A Points row: where point <paramref name="PointNo"/> of servo variable <paramref name="Variable"/> lies.</summary>
 /// <param name="Position">Null when the cell is empty or not a number: the point then only has a name.</param>
 /// <param name="Unit">As written: "mm" for a linear axis, "deg" for a rotary one.</param>
-public sealed record WorkbookPoint(string Variable, int PointNo, string Name, double? Position, string Unit, int Row);
+public sealed record WorkbookPoint(string Variable, int PointNo, string Name, double? Position, string Unit, int Row, string? Constant = null);
 
 /// <summary>A struct sheet as read.</summary>
 /// <param name="Struct">The StructData struct, or the sheet name for a type StructData lacks.</param>
@@ -125,6 +132,7 @@ public static class WorkbookFormat
     public const string IOMappingSheet = "IOMapping";
     public const string ListsSheet = "_Lists";
     public const string PointsSheet = "Points";
+    public const string ConstantsSheet = "Constants";
     public const string FileSheet = "File";
 
     public static readonly IReadOnlyList<string> MetaHeaders = new[] { "Key", "Value", "Comment" };
@@ -132,6 +140,7 @@ public static class WorkbookFormat
     public static readonly IReadOnlyList<string> VariablesHeaders = new[] { "Label", "DataType", "Address", "Comment" };
     public static readonly IReadOnlyList<string> IOMappingHeaders = new[] { "DeviceTag", "PLCAddress", "Direction", "Description" };
     public static readonly IReadOnlyList<string> PointsHeaders = new[] { "Variable", "PointNo", "Name", "Position", "Unit" };
+    public static readonly IReadOnlyList<string> ConstantsHeaders = new[] { "Name", "Value", "Comment" };
     /// <summary>First columns of a struct sheet; leaf path columns follow.</summary>
     public static readonly IReadOnlyList<string> StructSheetHeaders = new[] { "Label", "Comment" };
 
@@ -140,7 +149,7 @@ public static class WorkbookFormat
     {
         ReadmeSheet, MetaSheet, StructDataSheet, StructViewSheet, VariablesSheet, IOMappingSheet, ListsSheet, FileSheet,
         // Flow relations (FlowRelationsFormat): read by FlowRelationsReader, never a struct sheet.
-        "Flows", "Relations", "Cases", PointsSheet
+        "Flows", "Relations", "Cases", PointsSheet, ConstantsSheet
     };
 
     public const int MaxSheetNameLength = 31;

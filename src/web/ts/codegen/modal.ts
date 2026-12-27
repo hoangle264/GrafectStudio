@@ -44,6 +44,7 @@ function showGenerateCodeModal(): void {
 function codegenTabShown(): void {
   const panel = document.getElementById('codegen-main-panel');
   if (panel && !document.getElementById('cg-root')) cgBuildWizard(panel);
+  else cgShowUndeclaredNames();
 }
 
 function cgBuildWizard(panel: HTMLElement): void {
@@ -134,6 +135,8 @@ function cgBuildWizard(panel: HTMLElement): void {
         <div id="cg-files"></div>
       </div>
 
+      <div id="cg-names" class="cg-names" role="status" hidden></div>
+
       <div class="cg-foot" data-step="1">
         <span class="cg-foot-spacer"></span>
         <button class="btn a" onclick="cgGoStep(2)">Next: Scope</button>
@@ -174,6 +177,29 @@ function cgGoStep(step: number): void {
     el.classList.toggle('active', n === cgStep);
     el.classList.toggle('done', n < cgStep);
   });
+  cgShowUndeclaredNames();
+}
+
+/**
+ * Names in the flows that are neither a variable nor a constant, listed before and after generating. A warning only:
+ * the code carries such a name as it is, and the PLC program may declare it on its own.
+ */
+function cgShowUndeclaredNames(): void {
+  const box = document.getElementById('cg-names');
+  if (!box) return;
+  box.hidden = true;
+  if (cgStep === 1) return;
+  if (activeDiagramId && typeof flushState === 'function') flushState();
+  const ioTags = (project.ioMapping?.physicalIOs || []).map(io => io.deviceTag);
+  const names = GrafcetStudioConstants.undeclared((project.diagrams || []).filter(d => !d.excludeFromCodegen).map(diagram => {
+    const flow = loadDiagramData(diagram.id)?.state;
+    return { flow: diagram.name || diagram.id, steps: flow?.steps || [], transitions: flow?.transitions || [],
+      known: GrafcetStudioAIApply.knownVariableLabels(project, (flow || null) as { vars?: Array<{ label?: string }> } | null).concat(ioTags) };
+  }));
+  if (!names.length) return;
+  box.hidden = false;
+  box.innerHTML = `<strong>${names.length} tên không phải biến, cũng không phải hằng số</strong> (mọi flow của project). Vẫn sinh code được, tên được giữ nguyên. Khai báo ở sheet Constants rồi Sync, hoặc sửa lại nếu gõ sai.<ul>`
+    + names.map(n => `<li><code>${esc2(n.name)}</code> ${esc2(n.where.slice(0, 3).join('; '))}${n.where.length > 3 ? ` và ${n.where.length - 3} chỗ nữa` : ''}</li>`).join('') + '</ul>';
 }
 
 function cgAllFiles(): MdCodegenFile[] {

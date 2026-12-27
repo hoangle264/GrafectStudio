@@ -72,7 +72,12 @@ public static partial class VariableWorkbookWriter
         "   Trong app: Tools > Flow Relations để xem lưu đồ từng flow và danh sách lỗi thiết kế.",
         "   Xuất lại từ app thì 3 sheet này được chép nguyên từ file cũ.",
         "Points - Bảng điểm của trục servo (tuỳ chọn), chỉ để màn hình Giám sát vẽ đúng vị trí và hiện tên điểm; không sinh code.",
-        "   Variable = biến servo, PointNo = số điểm, Name = tên điểm, Position = vị trí, Unit = mm (trục thẳng) hoặc deg (bàn xoay).",
+        "   Variable = biến servo, PointNo = số điểm (hoặc tên hằng số ở sheet Constants), Name = tên điểm, Position = vị trí, Unit = mm (trục thẳng) hoặc deg (bàn xoay).",
+        "   Chưa có sheet này: trong app, tab Giám sát, chọn servo khi thiết kế rồi bấm nút Thêm điểm vào Excel. Hoặc tự thêm sheet tên Points, dòng 1 ghi đúng thứ tự Variable | PointNo | Name | Position | Unit.",
+        "   Xuất lại từ app thì sheet này được chép nguyên từ file cũ.",
+        "Constants - Hằng số dùng trong flow thay cho số (tuỳ chọn): Name = tên, Value = giá trị, Comment = ghi chú (vd P_GAP | 2 | Điểm gắp).",
+        "   App gợi ý tên khi gõ, báo tên chưa khai báo, và dùng Value cho màn hình Giám sát. Code sinh ra vẫn giữ nguyên tên.",
+        "   Vẫn phải khai báo hằng số trong KV STUDIO; đổi giá trị thì sửa cả hai nơi.",
         "   Xuất lại từ app thì sheet này được chép nguyên từ file cũ.",
         "",
         "*Quy tắc app sẽ kiểm tra khi đọc (sai thì chỉ cảnh báo, trừ khi file không đọc được)",
@@ -152,6 +157,7 @@ public static partial class VariableWorkbookWriter
         WriteIOMapping(workbook.AddWorksheet(WorkbookFormat.IOMappingSheet), model.PhysicalIOs);
         var newRelationSheets = WriteFlowRelationSheets(workbook, previous);
         WritePoints(workbook, previous, model.Points);
+        WriteConstants(workbook, previous, model.Constants);
         WriteLists(workbook.AddWorksheet(WorkbookFormat.ListsSheet));
 
         // Drop-downs refer to _Lists, so they are added once that sheet exists.
@@ -498,27 +504,58 @@ public static partial class VariableWorkbookWriter
         return created;
     }
 
-    /// <summary>The Points sheet: copied from the file being replaced, else written from the project (just the header when it has none).</summary>
-    private static void WritePoints(XLWorkbook workbook, XLWorkbook? previous, IReadOnlyList<WorkbookPoint> points)
+    /// <summary>Copies an optional sheet (Points, Constants) from the file being replaced; false when it has none.</summary>
+    private static bool CopyOptionalSheet(XLWorkbook workbook, XLWorkbook? previous, string name)
     {
-        if (previous is not null && VariableWorkbookReader.HasPointsSheet(previous))
+        if (previous is null || !VariableWorkbookReader.HasOptionalSheet(previous, name)) return false;
+        BorderDataRows(previous.Worksheet(name).CopyTo(workbook, name));
+        return true;
+    }
+
+    /// <summary>The Constants sheet, the same way as Points.</summary>
+    private static void WriteConstants(XLWorkbook workbook, XLWorkbook? previous, IReadOnlyList<WorkbookConstant> constants)
+    {
+        if (CopyOptionalSheet(workbook, previous, WorkbookFormat.ConstantsSheet)) return;
+        var sheet = workbook.AddWorksheet(WorkbookFormat.ConstantsSheet);
+        Header(sheet, WorkbookFormat.ConstantsHeaders, keyColumns: 1);
+        Widths(sheet, 22, 12, 40);
+        Frame(sheet, WorkbookFormat.ConstantsHeaders.Count);
+        for (var i = 0; i < constants.Count; i++)
         {
-            BorderDataRows(previous.Worksheet(WorkbookFormat.PointsSheet).CopyTo(workbook, WorkbookFormat.PointsSheet));
-            return;
-        }
-        var sheet = workbook.AddWorksheet(WorkbookFormat.PointsSheet);
-        Header(sheet, WorkbookFormat.PointsHeaders, keyColumns: 2);
-        Widths(sheet, 18, 10, 26, 12, 8);
-        Frame(sheet, WorkbookFormat.PointsHeaders.Count);
-        for (var i = 0; i < points.Count; i++)
-        {
-            sheet.Cell(i + 2, 1).SetValue(points[i].Variable);
-            sheet.Cell(i + 2, 2).SetValue(points[i].PointNo);
-            sheet.Cell(i + 2, 3).SetValue(points[i].Name);
-            if (points[i].Position is { } position) sheet.Cell(i + 2, 4).SetValue(position);
-            sheet.Cell(i + 2, 5).SetValue(points[i].Unit);
+            sheet.Cell(i + 2, 1).SetValue(constants[i].Name);
+            if (double.TryParse(constants[i].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out var number) && double.IsFinite(number)) sheet.Cell(i + 2, 2).SetValue(number);
+            else sheet.Cell(i + 2, 2).SetValue(constants[i].Value);
+            sheet.Cell(i + 2, 3).SetValue(constants[i].Comment);
         }
         BorderDataRows(sheet);
+        MarkDuplicates(sheet, "A", MarkRows(sheet));
+    }
+
+    /// <summary>The Points sheet: copied from the file being replaced, else written from the project. Few need it, so there is none when the project has no points.</summary>
+    private static void WritePoints(XLWorkbook workbook, XLWorkbook? previous, IReadOnlyList<WorkbookPoint> points)
+    {
+        if (CopyOptionalSheet(workbook, previous, WorkbookFormat.PointsSheet) || points.Count == 0) return;
+        var sheet = workbook.AddWorksheet(WorkbookFormat.PointsSheet);
+        PointsHeader(sheet);
+        for (var i = 0; i < points.Count; i++) WritePoint(sheet, i + 2, points[i]);
+        BorderDataRows(sheet);
+    }
+
+    private static void PointsHeader(IXLWorksheet sheet)
+    {
+        Header(sheet, WorkbookFormat.PointsHeaders, keyColumns: 2);
+        Widths(sheet, 18, 14, 26, 12, 8);
+        Frame(sheet, WorkbookFormat.PointsHeaders.Count);
+    }
+
+    private static void WritePoint(IXLWorksheet sheet, int row, WorkbookPoint point)
+    {
+        sheet.Cell(row, 1).SetValue(point.Variable);
+        if (point.Constant is { Length: > 0 } constant) sheet.Cell(row, 2).SetValue(constant);
+        else sheet.Cell(row, 2).SetValue(point.PointNo);
+        sheet.Cell(row, 3).SetValue(point.Name);
+        if (point.Position is { } position) sheet.Cell(row, 4).SetValue(position);
+        sheet.Cell(row, 5).SetValue(point.Unit);
     }
 
     /// <summary>An empty Flows / Relations / Cases sheet with its header row (also used when the app saves relations).</summary>
