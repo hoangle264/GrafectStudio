@@ -1,6 +1,6 @@
 # Màn hình giám sát (tab Giám sát)
 
-Ngày: 2026-12-25, sửa 2026-12-26 · Trạng thái: **GĐ 1 và 2 đã code** (nhánh `feat/monitor-screen`, `feat/monitor-screen-live`), GĐ 2 chưa thử với PLC thật. Quyết định 14 (khung màn hình) đã code. GĐ 3–5 chưa. Demo chạy với PLC mô phỏng: [monitor-screen/demo.html](monitor-screen/demo.html) (mở bằng trình duyệt).
+Ngày: 2026-12-25, sửa 2026-12-27 · Trạng thái: **GĐ 1 đến 5 đã code** (nhánh `feat/monitor-screen`, `feat/monitor-screen-live`, `feat/monitor-screen-motion`, `feat/monitor-screen-picture`, `feat/monitor-screen-process`), GĐ 2, 3 và 5 chưa thử với PLC thật. Demo chạy với PLC mô phỏng: [monitor-screen/demo.html](monitor-screen/demo.html) (mở bằng trình duyệt).
 
 | Trạm trộn | Van kẹt | Cụm chuyển động | Thiết kế |
 |---|---|---|---|
@@ -25,10 +25,12 @@ Trả lời nhanh ba câu: máy đang ở step nào, đang chờ tín hiệu gì
 | 8 | Phải tính trước chuyện **lag** khi có nhiều vật (mục 6) |
 | 9 | Máy có **bàn xoay servo / robot**: hỗ trợ trục xoay ở GĐ 3 (mục 5) |
 | 10 | Servo **không cần biến lỗi** (chỉ chạy mô phỏng). Thiết bị không khai báo `error` thì không có trạng thái lỗi và không sinh cảnh báo |
-| 11 | Bơm và van dùng **struct riêng**, chưa có trong project; thêm vào Excel trước GĐ 5 (mục 3) |
+| 11 | Bơm và van dùng **struct riêng**, chưa có trong project; thêm vào Excel khi dùng. App nhận tín hiệu theo tên, sai thì chọn ở Device Library (mục 3) |
 | 12 | **Giới hạn số vật** mỗi màn hình: tối đa 300, tính cả ống (mục 6). Máy lớn thì chia nhiều màn hình |
 | 13 | Ký hiệu xi lanh **không có mũi tên chiều chạy**. Chiều đi đọc ở dòng thông tin: "Tới LSH", "Tới LSL" |
 | 14 | **Giới hạn diện tích**: mỗi màn hình là một khung cố định 1280 × 720, không phải canvas vô hạn. Vẫn zoom được, nhưng chỉ trong khung (mục 5). Vẫn giữ giới hạn 300 vật |
+| 15 | Máy có **cả bàn xoay servo và robot**. Bàn xoay mặc định **4 trạm** và **luôn quay một chiều** (2026-12-27) |
+| 16 | Robot đưa về PLC: số chương trình / điểm, đang chạy / xong, ở Home, lỗi. Chưa biết tên biến thật nên app tự nhận theo tên và cho chọn tay (2026-12-27) |
 
 ## 3. Dữ liệu
 Lưu trong project: `project.monitorScreens`.
@@ -39,43 +41,65 @@ interface MonitorItem {
   id: string;
   type: string;                    // 'cylinder' | 'rotary' | 'servo' | 'tank' | 'pipe' | 'number' | ...
   parentId?: string;               // gắn vào vật nào (cụm chuyển động)
-  x: number; y: number; angle: number;   // tính theo vật cha
+  x: number; y: number; angle: number;   // vị trí trên màn hình khi mọi trục ở vị trí đầu, không tính theo vật cha
   variable?: string;               // tên biến thiết bị, hoặc tag của đèn / ô số / bồn
   props: Record<string, unknown>;  // hành trình, góc xoay, ngưỡng, nhãn...
 }
-// ống: props.from / props.to = { itemId, port }. Không lưu đường đi, app tự tính.
+// ống: type 'pipe', props.from / props.to = { itemId, port }. Không lưu đường đi, app tự tính.
 ```
 
 - Lưu **tên biến**, không lưu địa chỉ. Địa chỉ lấy lúc đọc, nên đổi địa chỉ trong Excel không làm hỏng màn hình. Biến không còn → vật hiện "chưa gán", không xoá.
 - `exportProject` ([export.ts](../src/web/ts/editor/export.ts)) ghi từng trường một, nên phải thêm `monitorScreens` cả ở Export lẫn Import, kèm test.
-- **Ảnh không để trong project.** Project đang nằm trong `localStorage` (khoảng 5 MB), vài ảnh là đầy. Đề xuất: ảnh nằm trong IndexedDB, vật chỉ giữ mã ảnh; khi Export project thì nhúng ảnh vào file.
+- **Ảnh không để trong project.** Project đang nằm trong `localStorage` (khoảng 5 MB), vài ảnh là đầy. Ảnh nằm trong IndexedDB, vật chỉ giữ mã ảnh; khi Export project thì nhúng ảnh vào file.
+
+### Nơi lưu ảnh máy
+- IndexedDB `gf2-pictures`, mỗi ảnh một dòng: mã, tên file, loại, cỡ, nội dung, ngày dùng gần nhất. Vật ảnh giữ `props.image` = mã ảnh.
+- **Mã ảnh là SHA-256 của nội dung.** Cùng một ảnh thì cùng mã nên chỉ lưu một bản, và hai ảnh khác nhau không thể đè lên nhau.
+- Export thêm mục `monitorPictures` vào file (base64), chỉ gồm ảnh đang được dùng, mỗi ảnh một lần. Thiếu ảnh thì vẫn xuất và báo thiếu mấy ảnh.
+- Import (Replace và Merge) ghi ảnh vào IndexedDB trước, rồi mới đổi project. App tính lại mã từ nội dung, không tin mã trong file; mã lệch thì vật được đổi theo mã đúng. Ảnh hỏng thì bỏ qua và báo số lượng. File cũ không có `monitorPictures` vẫn mở được.
+- Không xoá ảnh trong lúc làm việc, nên hoàn tác và "Undo" sau Import luôn còn ảnh. Chỉ dọn lúc mở app: ảnh không còn trong project **và** đã quá 30 ngày không dùng. File project khác mang ảnh riêng của nó, nên không bị ảnh hưởng.
+- Chỉ `export.ts` đọc và ghi file project, nên không có đường nào khác phải mang ảnh theo.
 
 ### Loại thiết bị → ký hiệu
-Thêm mục tuỳ chọn `monitor` cho mỗi thiết bị trong `Devices.json`:
+Mục tuỳ chọn `monitor` cho mỗi thiết bị trong `Devices.json`, sửa ở **Device Library → tab Monitor**:
 
 ```json
-{ "deviceId": "cylinder", "monitor": { "symbol": "cylinder", "work": "LSH", "home": "LSL" } }
+{ "deviceId": "Valve", "monitor": { "symbol": "valve", "open": "ZSO", "closed": "ZSC", "toOpen": "Cmd.Open" } }
 ```
 
-- Không có mục này thì suy từ `commands[].complete.sensor` (đã có LSH/LSL, `Status.INP`). Không suy được thì người dùng chọn trong Device Library.
+| `symbol` | Tín hiệu |
+|---|---|
+| `cylinder` | `work`, `home`, `toWork`, `toHome` |
+| `servo` | `point`, `inPosition` |
+| `robot` | `program`, `busy`, `done`, `atHome` |
+| `pump`, `mixer` | `run` (đang chạy), `toRun` (lệnh) |
+| `valve` | `open`, `closed`, `toOpen`, `toClose` |
+
+- Không có mục này thì app suy từ tên struct, tên tín hiệu và `commands`. Chỉ cần điền chỗ app nhận sai: tín hiệu bỏ trống vẫn được tìm theo tên.
+- Mục này chỉ dùng cho tab Giám sát, sinh code không đọc.
+- Tín hiệu lỗi vẫn lấy từ mục `error`. Bơm, van, cánh khuấy không khai báo thì app tìm `Error`, `Alarm`, `Fault` trong struct.
 - Xi lanh xoay **không phải** loại thiết bị mới: vẫn là Cylinder, chỉ khác ký hiệu.
-- Băng tải, giác hút, cảm biến, cánh khuấy: chưa có trong `Devices.json`, phải thêm.
-- Bơm và van: struct riêng, xem ngay dưới.
+- Băng tải, giác hút, cảm biến: chưa có ký hiệu.
 
-### Struct bơm và van (đề xuất, chưa chốt)
-Tên dưới đây lấy từ demo, để có chỗ bắt đầu. Khi có struct thật thì dùng tên thật và khai báo vai trò của từng tín hiệu trong mục `monitor`.
+### Struct bơm và van
+Chưa có struct thật. Tên dưới đây lấy từ demo và app nhận ra ngay. Thêm theo cách đang có: sheet struct trong Excel → Sync → thêm thiết bị trong Device Library.
 
-| Struct | Tín hiệu tối thiểu | Tuỳ chọn |
-|---|---|---|
-| Bơm | `Cmd.Run`, `Status.Run` | `Status.Error`, `Status.ErrorID` |
-| Van | `Cmd.Open`, `ZSO`, `ZSC` | `Status.Error`, `Status.ErrorID` |
+| Struct | Tín hiệu tối thiểu | Tuỳ chọn | Tên khác cũng nhận |
+|---|---|---|---|
+| Bơm, cánh khuấy | `Cmd.Run`, `Status.Run` | `Status.Error`, `Status.ErrorID` | `Running`, `RunFB`; `Cmd.Start`, `CmdRun` |
+| Van | `Cmd.Open`, `ZSO`, `ZSC` | `Cmd.Close`, `Status.Error`, `Status.ErrorID` | `Opened`, `Closed`, `OpenFB`, `CloseFB` |
 
-Thêm theo cách đang có: sheet struct trong Excel → Sync → thêm thiết bị trong Device Library.
-Van không có công tắc hành trình thì hiện theo lệnh, ghi rõ "theo lệnh" để không hiểu nhầm là đã mở thật.
+- Struct có `ZSO` hoặc `ZSC` là van. Bơm nhận theo tên struct (`Pump`, `Bom`), cánh khuấy cũng vậy (`Mixer`, `Agitator`), vì tín hiệu của hai loại giống nhau.
+- Van không có công tắc hành trình, hoặc bơm không có phản hồi chạy, thì hiện theo lệnh và ghi "Theo lệnh" để không hiểu nhầm là đã mở / chạy thật.
+- Properties của bơm, van, cánh khuấy ghi rõ app đang đọc tín hiệu nào, thấy sai ngay khi chưa nối PLC.
 
 ### Bảng điểm servo
-Tên điểm và vị trí lấy từ **Excel**, app chỉ xem. Đề xuất sheet `Points`: `Variable | PointNo | Name | Position | Unit` (`mm` cho trục thẳng, `deg` cho trục xoay).
-Chưa có sheet thì vẫn chạy: hiện "Điểm 2", các điểm chia đều trên trục (trục xoay: chia đều trên vòng).
+Tên điểm và vị trí lấy từ **Excel**, app chỉ xem. Sheet `Points` (tuỳ chọn): `Variable | PointNo | Name | Position | Unit` (`mm` cho trục thẳng, `deg` cho bàn xoay).
+- Sync from Excel hiện mỗi servo một dòng thay đổi; chọn thì lưu vào `project.servoPoints`. Export / Import project giữ lại bảng này.
+- File cũ chưa có sheet: Export to Excel tạo sheet trống kèm tiêu đề, hoặc tự thêm tay. Khi xuất đè, sheet được chép nguyên từ file cũ.
+- Dòng sai chỉ cảnh báo, không chặn Sync. Position trống thì điểm chỉ có tên.
+- Mọi điểm của một servo đều có Position thì vẽ đúng tỉ lệ (mốc 0 luôn nằm trên trục). Thiếu một điểm thì chia đều. Bàn xoay chỉ nhận đơn vị `deg` hoặc để trống.
+- Chưa có sheet: hiện "ĐIỂM 2", các điểm chia đều. Bàn xoay lấy theo số trạm: điểm 1 là trạm 1, hoặc điểm 0 là trạm đầu nếu flow có dùng điểm 0.
 
 ## 4. Đọc PLC
 Dùng lại PLC Monitor ([DESIGN_PLC_MONITOR.md](DESIGN_PLC_MONITOR.md)); **C# không phải sửa** cho phần đọc.
@@ -91,9 +115,11 @@ Dùng lại PLC Monitor ([DESIGN_PLC_MONITOR.md](DESIGN_PLC_MONITOR.md)); **C# k
 |---|---|
 | Xi lanh, xi lanh xoay, tay kẹp | LSH → Work, LSL → Home, không có cả hai → đang đi (vẽ ở giữa); lúc đó hai lệnh đều tắt → "giữa hành trình". Chiều "Tới LSH" lấy theo lệnh Work / Home, không có biến lệnh thì theo đầu vừa rời |
 | Servo, bàn xoay servo | `PointNo` + `INP`. Vạch điểm trên trục là các số điểm dùng trong flow, chia đều. Tuỳ chọn, chưa code: biến vị trí thực |
-| Robot | số chương trình / điểm đang chạy và bit xong, tuỳ biến robot đưa ra |
-| Van | ZSO → mở, ZSC → đóng, còn lại → đang đi |
-| Bơm, cánh khuấy, băng tải | có phản hồi chạy → RUN; mới có lệnh → START |
+| Tay kẹp | như xi lanh; "Kẹp khi" chọn Work (LSH) hoặc Home (LSL). Hiện KẸP / MỞ |
+| Robot | bit đang chạy → ĐANG CHẠY; hết chạy thì XONG, HOME, hoặc DỪNG. Dòng thông tin: "CT 3 · 1,2 s", chạy xong thì "CT 3 · hết 4,2 s". Không có bit đang chạy thì chỉ nói điều biết chắc: CHƯA XONG, RỜI HOME |
+| Van | ZSO → MỞ, ZSC → ĐÓNG, còn lại → ĐANG ĐI. Thiếu công tắc ở đầu nào thì đầu đó hiện theo lệnh |
+| Bơm, cánh khuấy | có phản hồi chạy → RUN; mới có lệnh → START; còn lại → STOP |
+| Bồn | một biến số. "Mức khi đầy" đổi giá trị thành chiều cao cột nước. Ngưỡng thấp / cao như ô số |
 | Ống | sáng khi cả hai phía thông tới bồn hoặc đầu ống qua bơm đang chạy và van đang mở |
 
 ### Cảnh báo
@@ -119,23 +145,48 @@ Dùng lại PLC Monitor ([DESIGN_PLC_MONITOR.md](DESIGN_PLC_MONITOR.md)); **C# k
 - "Thêm thiết bị còn thiếu" xếp vào các chỗ trống trong khung. Hết chỗ thì dừng và báo thêm màn hình mới.
 
 ### Cụm chuyển động
+Chọn vật, rồi ở mục "Cụm chuyển động" chọn "Gắn vào", hoặc bấm "Chọn trên hình" rồi bấm vật cha. Vật mang được vật khác: xi lanh, xi lanh xoay, tay kẹp, trục servo, bàn xoay, robot, khối.
 Mỗi vật nhớ vật cha, vẽ lồng nhau. Cha đi bao nhiêu thì con đi bấy nhiêu, nhiều tầng: trục X → nâng hạ → xoay → tay kẹp.
 Ba quy tắc phải có test:
 1. Gắn / tháo không làm vật nhảy chỗ (đổi toạ độ sang hệ của cha mới).
 2. Không cho gắn vòng tròn.
 3. Xoá vật ở giữa thì các con chuyển sang cha phía trên, giữ nguyên chỗ.
 
+Khi code (2026-12-27) đổi so với bản thiết kế: toạ độ lưu theo **màn hình**, không theo vật cha. Nhờ vậy gắn, tháo, xoá không phải đổi toạ độ, nên không thể nhảy chỗ. Đổi lại, kéo, xoay, đổi hành trình của cha thì app dời luôn các con.
+- Nhân đôi thì chép cả cụm; không đủ chỗ trong 300 vật thì khoá nút.
+- Cả cụm phải nằm trong khung khi các trục ở **vị trí đầu**. Khi chạy, vật có thể đi ra ngoài khung và bị khuất: dùng "Thử chuyển động" để xem trước.
+- Nhãn đứng yên cho dễ đọc, dấu cảnh báo đi theo vật.
+
 ### Trục xoay servo và robot
 - **Bàn xoay servo:** giống xi lanh xoay nhưng có nhiều điểm dừng. Góc lấy từ bảng điểm (`deg`), vật gắn vào xoay theo tâm. Có số trạm (4, 6, 8…) để vẽ vạch chia.
-  Đi từ trạm cuối về trạm đầu (270° → 0°) phải quay tiếp theo chiều đang quay, không quay ngược cả vòng. Quy tắc này cần test.
+  Đi từ trạm cuối về trạm đầu (270° → 0°) thì quay tiếp, không quay ngược cả vòng. Mỗi bàn chọn chiều quay thuận hoặc ngược kim đồng hồ. Lùi một trạm (chạy tay) thì hình vẫn quay tới gần hết vòng, vì bàn chỉ quay một chiều.
+  Dấu tam giác ngoài bàn là vị trí đầu, chấm tròn trên bàn là trạm đầu.
 - **Robot:** bản đầu chỉ là một ký hiệu có nhãn: chương trình hoặc điểm đang chạy, trạng thái, thời gian. **Không** vẽ các khớp chuyển động: PLC thường không có góc khớp, và quyết định 3 ưu tiên thông tin.
+  Tên biến robot không có chuẩn chung. App nhận theo tên (`Busy`, `Done`, `AtHome`, `ProgramNo`, `Alarm`…), bỏ qua lệnh `Cmd.*` trừ số chương trình; nhận sai thì chọn tay ở Properties.
 - Hai ký hiệu này chưa có trong demo.
 
 ### Ống
 Nối hai đầu nối, đường đi vuông góc tự tính lại khi dời thiết bị. Chưa cho chỉnh tay đường đi.
 
+Khi code (2026-12-27):
+- Bấm "Ống nối" trong thư viện thì các đầu nối hiện ra; bấm đầu ống đi ra rồi đầu ống đi tới. Chế độ này giữ nguyên để nối tiếp, Esc để thôi.
+- Bơm, van, đầu ống có 2 đầu nối; bồn có 5 (hai trên nắp, hai bên hông, một dưới đáy). Một đầu nối nhận nhiều ống. Cánh khuấy không có đầu nối: đặt lên bồn rồi gắn vào bồn.
+- Ống chỉ chọn, đổi chiều và xoá được; không dời, xoay hay nhân đôi riêng. Xoá thiết bị thì xoá luôn ống của nó. Nhân đôi cả cụm thì chép luôn các ống nằm trong cụm.
+- Ống sáng khi mỗi phía đi tiếp được, qua bơm đang chạy và van đang mở, tới bồn hoặc tới chỗ không còn ống nào nối tiếp; mạch vòng kín cũng tính. Bơm, van chưa gán thiết bị thì coi như chặn.
+- Ống tránh đi ngược và tránh ra ngoài khung, nhưng không tự tránh các thiết bị khác.
+- Bơm, van gắn trên trục chuyển động: khi trục chạy, ống vẫn đứng ở vị trí đầu.
+
 ### Ảnh máy
 SVG, PNG, JPG, WebP. SVG giữ dạng vector; thiếu `viewBox` thì tự thêm; vẽ qua thẻ `<image>` nên script trong file không chạy. Bản vẽ nét đen tự đổi thành nét sáng. DWG/DXF phải xuất ra SVG trước.
+
+Khi code (2026-12-27):
+- Kéo "Ảnh máy" vào thì hộp chọn file mở ngay; bấm Cancel thì không thêm gì. Ảnh mới chiếm khoảng 60% khung và nằm **dưới** mọi vật đã có. Ảnh dưới cùng nằm dưới cả "Khung nền".
+- Luôn giữ tỉ lệ: đổi Dài thì Cao đổi theo và ngược lại. Đổi sang ảnh khác thì giữ chỗ và chiều dài.
+- Màu ảnh: giữ màu gốc, xám, nét sáng. Bản vẽ nét đen tự chọn "nét sáng", còn lại "xám" (màu chỉ dành cho cảnh báo). Độ rõ 10–100%, mặc định 60%.
+- "Nét sáng": điểm càng đen càng rõ, nền trắng hoặc trống biến mất, mọi nét cùng một màu sáng.
+- Có "Chỉ hiện khi" một bit = 1, và mang được vật khác, như khối.
+- Giới hạn: SVG 5 MB, ảnh điểm 30 MB và 100 triệu điểm. Ảnh điểm dài hơn 2560 điểm hoặc nặng hơn 2 MB thì nén lại thành WebP, dài tối đa 2560 điểm. Loại file nhận theo nội dung, không theo đuôi; file bị cắt cụt cũng bị từ chối.
+- Mất ảnh: vật vẫn giữ chỗ, ghi "Không tìm thấy ảnh". Chọn lại đúng file cũ thì mọi vật dùng ảnh đó hiện lại (vì cùng mã).
 
 ## 6. Chống lag
 Đo ngày 2026-12-25 trên demo với ký hiệu kiểu cũ, Chrome headless, máy của người dùng. "Bận" là phần thời gian luồng chính của trình duyệt làm việc khi đang xem:
@@ -167,8 +218,27 @@ Quy tắc bắt buộc khi code:
 7. Tối đa 300 vật mỗi màn hình, tính cả ống. Chặn ở mọi đường thêm vật: kéo từ thư viện, nối ống, nhân đôi, thêm thiết bị còn thiếu.
 8. Tab Giám sát không mở thì không vẽ.
 9. Mất kết nối PLC: dừng mọi chuyển động (ống, băng tải), để không hiểu nhầm là máy đang chạy.
+10. Ảnh máy nằm ở lớp vẽ riêng khi xem (`will-change`), và giữ nguyên thẻ `<image>` khi vẽ lại màn hình (không thì ảnh nháy).
 
 Đo bản trong app ngày 2026-12-26 (Chrome headless, PLC giả lập): màn hình 300 vật, một tin làm đổi khoảng 200 vật tốn 5–16 ms; tin không đổi gì: 1–2 ms.
+
+Đo ảnh máy ngày 2026-12-27 (Chrome headless, vẽ bằng CPU, PLC giả lập): 300 vật, mỗi tin đổi 200 xi lanh và 99 đèn, ảnh nền phủ kín khung. Ba lượt mỗi kiểu, số là ms mỗi lần cập nhật:
+
+| Ảnh nền | Script | Raster | GPU |
+|---|---|---|---|
+| Không có | 6–10 | 4–7 | 10–18 |
+| JPG 2560 × 1440 | 5–14 | 4–8 | 11–22 |
+| SVG 20.000 nét, nét sáng | 7–15 | 5–8 | 14–28 |
+| SVG đó, không có lớp riêng | 5 | 13–14 | 69–71 |
+
+Máy dao động nhiều giữa các lượt, nên ba dòng đầu coi như ngang nhau.
+
+Đo ống ngày 2026-12-27 (Chrome headless, PLC giả lập, mỗi tin đổi mọi bơm, van và mức bồn):
+
+| Màn hình | Cập nhật (giữa / 90%) | Tin không đổi gì |
+|---|---|---|
+| 85 vật, 42 ống, có vạch chạy | 1,4 / 2,4 ms | 0,6 ms |
+| 292 vật, 144 ống, tắt vạch chạy | 3,4 / 6,5 ms | 1,0 ms |
 
 Chưa đo: tải OPC UA thật. Giới hạn PLC khoảng 2.000 mục theo dõi.
 
@@ -196,6 +266,7 @@ Khác ISA-101 một chỗ, theo mẫu: chữ RUN của động cơ màu **xanh l
 | `ts/editor/monitor-screen.ts` | Logic thuần, test được: mô hình, cây cụm, toạ độ, đường ống, dòng chảy, trạng thái thiết bị, ngưỡng, danh sách tag |
 | `ts/editor/monitor-live.ts` | Logic thuần khi có giá trị PLC: vai trò tín hiệu, trạng thái, thời gian, ngưỡng, cảnh báo, danh sách tag |
 | `ts/editor/monitor-live-ui.ts` | Vẽ giá trị lên màn hình, danh sách cảnh báo, khung chi tiết |
+| `ts/editor/monitor-picture.ts` | Ảnh máy: đọc và kiểm tra file, lưu IndexedDB, đưa vào / lấy ra khỏi file project |
 | `ts/editor/monitor-symbols.ts` | Hàm vẽ SVG và đầu nối của từng ký hiệu |
 | `ts/editor/monitor-screen-ui.ts` | Vẽ màn hình, zoom trong khung |
 | `ts/editor/monitor-designer-ui.ts` | Kéo thả, thuộc tính, hoàn tác, ảnh |
@@ -210,9 +281,9 @@ Mỗi giai đoạn dùng được ngay và là một nhánh riêng. Số dòng l
 |---|---|---|---|
 | 1 (đã code) | Tab, mô hình, lưu / Export / Import; vẽ và thiết kế với xi lanh, servo, đèn, ô số, step, chữ, khối; hoàn tác | ~1.100 | Vẽ được một màn hình, đóng mở app vẫn còn. Chưa cần PLC |
 | 2 (đã code, chờ thử với PLC) | Đọc PLC: trạng thái, chữ và khối chỉ hiện khi một bit = 1, khung chi tiết, cảnh báo, mất kết nối, quy tắc chống lag | ~700 | Thử với OPC UA server trong test, sau đó với PLC ở công ty |
-| 3 | Cụm chuyển động, xi lanh xoay, bàn xoay servo, robot (ký hiệu), tay kẹp, "Thử chuyển động"; sheet `Points` | ~500 | Ba quy tắc cụm và quy tắc quay hết vòng ở mục 5 có test |
-| 4 | Ảnh máy SVG / PNG | ~200 | Export rồi Import ở máy khác vẫn có ảnh |
-| 5 | Bơm, van, bồn, cánh khuấy, ống; mục `monitor` trong Device Library | ~600 | Dựng lại được màn Trạm trộn của demo. Cần có struct bơm và van trước |
+| 3 (đã code, chờ thử với PLC) | Cụm chuyển động, xi lanh xoay, bàn xoay servo, robot (ký hiệu), tay kẹp, "Thử chuyển động"; sheet `Points` | ~500 | Ba quy tắc cụm và quy tắc quay hết vòng ở mục 5 có test |
+| 4 (đã code) | Ảnh máy SVG, PNG, JPG, WebP | ~200 | Export rồi Import ở máy khác vẫn có ảnh |
+| 5 (đã code, chờ thử với PLC) | Bơm, van, bồn, cánh khuấy, ống; mục `monitor` trong Device Library | ~600 | Dựng lại được màn Trạm trộn của demo |
 
 Sau GĐ 2 nên dừng để dùng thử trên máy thật rồi mới làm tiếp.
 
@@ -223,8 +294,13 @@ Sau GĐ 2 nên dừng để dùng thử trên máy thật rồi mới làm tiế
 - [ ] Tạo một lỗi: dòng cảnh báo và số trên tab hiện ra, hết lỗi thì ghi "Hết lúc".
 - [ ] Step và "Đang chờ" khớp với máy.
 - [ ] Rút cáp mạng: màn hình chuyển xám; cắm lại thì tự chạy tiếp.
+- [ ] Bàn xoay: đúng trạm, quay đúng chiều, từ trạm 4 về trạm 1 quay tiếp chứ không quay ngược.
+- [ ] Robot: app nhận đúng tín hiệu; ĐANG CHẠY / XONG / HOME, số chương trình và thời gian khớp với máy.
+- [ ] Cụm: các trục đi cùng nhau, tay kẹp hiện KẸP / MỞ đúng.
+- [ ] Bảng điểm: Sync sheet `Points`, vạch và tên điểm đúng.
+- [ ] Bơm: START rồi RUN, van: ĐÓNG / ĐANG ĐI / MỞ khớp với máy. Ống sáng đúng lúc có dòng chảy.
+- [ ] Bồn: mức và cảnh báo ngưỡng đúng.
 - [ ] Số tag của một màn hình thật và tốc độ cập nhật.
 
-**Câu hỏi (không cản GĐ 1 và 2)**
-1. Trước GĐ 3: máy có bàn xoay servo, robot, hay cả hai? Bàn xoay mấy trạm? Robot đưa về PLC những tín hiệu nào?
-2. Trước GĐ 5: struct bơm và van thật có những tín hiệu nào?
+**Câu hỏi**
+1. Struct bơm và van thật có những tín hiệu nào? Không chặn việc gì: khi có thì xem app có nhận đúng không, sai thì chọn ở Device Library, tab Monitor.

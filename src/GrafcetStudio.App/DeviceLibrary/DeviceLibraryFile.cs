@@ -14,7 +14,7 @@ namespace GrafcetStudio.App.DeviceLibrary;
 /// <summary>
 /// Reads and writes Devices.json. Reading is the one place the file is parsed: code generation and the
 /// Device Library editor both go through <see cref="Parse"/>. Writing keeps only the keys
-/// <see cref="DeviceLibraryRoot"/> reads, fills empty labels, and drops empty interlock / complete / error.
+/// <see cref="DeviceLibraryRoot"/> reads, fills empty labels, and drops empty interlock / complete / error / monitor.
 /// </summary>
 public static class DeviceLibraryFile
 {
@@ -32,12 +32,18 @@ public static class DeviceLibraryFile
 
     // Keys DeviceLibrary.cs reads, per JSON object level; anything else is dropped on save.
     private static readonly HashSet<string> RootKeys = new(StringComparer.Ordinal) { "devices" };
-    private static readonly HashSet<string> DeviceKeys = new(StringComparer.Ordinal) { "deviceId", "name", "commands", "error" };
+    private static readonly HashSet<string> DeviceKeys = new(StringComparer.Ordinal) { "deviceId", "name", "commands", "error", "monitor" };
     private static readonly HashSet<string> CommandKeys = new(StringComparer.Ordinal) { "actionLabel", "driveSignal", "valueSignal", "dataType", "complete", "interlock" };
     private static readonly HashSet<string> InterlockKeys = new(StringComparer.Ordinal) { "signal", "label", "requiredState" };
     private static readonly HashSet<string> CompleteKeys = new(StringComparer.Ordinal) { "sensor", "sensorLabel", "value" };
     private static readonly HashSet<string> ErrorKeys = new(StringComparer.Ordinal) { "errorSignal", "errorIdSignal", "codes" };
     private static readonly HashSet<string> CodeKeys = new(StringComparer.Ordinal) { "id", "code", "message" };
+
+    public const string MonitorSymbolKey = "symbol";
+
+    /// <summary>Symbols of the monitoring screens; device-library.ts (MONITOR_SYMBOLS) has the same, with their signals.</summary>
+    public static readonly IReadOnlySet<string> MonitorSymbols =
+        new HashSet<string>(StringComparer.Ordinal) { "cylinder", "servo", "robot", "pump", "mixer", "valve" };
 
     /// <summary>Parses Devices.json text. Throws <see cref="JsonException"/> when it is not a valid library.</summary>
     public static DeviceLibraryRoot Parse(string json)
@@ -161,6 +167,24 @@ public static class DeviceLibraryFile
             ["commands"] = commands
         };
         if (device.Error is { Codes: { Count: > 0 } } error) node["error"] = ErrorNode(error);
+        if (MonitorSymbol(device).Length > 0) node["monitor"] = MonitorNode(device);
+        return node;
+    }
+
+    /// <summary>Symbol of the device type on the monitoring screens; empty = worked out from its signals.</summary>
+    public static string MonitorSymbol(DeviceLibraryEntry device)
+        => device.Monitor is { } monitor && monitor.TryGetValue(MonitorSymbolKey, out var symbol) ? Clean(symbol) : string.Empty;
+
+    /// <summary>Signals of the monitor section that are filled in, by key.</summary>
+    public static IEnumerable<KeyValuePair<string, string>> MonitorSignals(DeviceLibraryEntry device)
+        => (device.Monitor ?? new Dictionary<string, string?>())
+            .Where(pair => pair.Key != MonitorSymbolKey && !string.IsNullOrWhiteSpace(pair.Value))
+            .Select(pair => KeyValuePair.Create(pair.Key, Clean(pair.Value)));
+
+    private static JsonObject MonitorNode(DeviceLibraryEntry device)
+    {
+        var node = new JsonObject { [MonitorSymbolKey] = MonitorSymbol(device) };
+        foreach (var (key, signal) in MonitorSignals(device)) node[key] = signal;
         return node;
     }
 

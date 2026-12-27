@@ -60,7 +60,11 @@ public static class VariableWorkbookMessage
                 S(v.Label), S(v.DataType), v.IsStruct, S(v.Address), S(v.Comment),
                 (v.SignalAddresses ?? new Dictionary<string, string>()).ToDictionary(p => p.Key, p => S(p.Value)), v.Row)).ToList(),
             (raw.PhysicalIOs ?? new List<WorkbookPhysicalIO>()).Where(p => p is not null).Select(p => new WorkbookPhysicalIO(
-                S(p.DeviceTag), S(p.PlcAddress), S(p.Direction), S(p.Description), p.Row)).ToList());
+                S(p.DeviceTag), S(p.PlcAddress), S(p.Direction), S(p.Description), p.Row)).ToList())
+        {
+            Points = (raw.Points ?? new List<WorkbookPoint>()).Where(p => p is not null)
+                .Select(p => p with { Variable = S(p.Variable), Name = S(p.Name), Unit = S(p.Unit) }).ToList()
+        };
     }
 
     /// <param name="check">The written file read back: its issues are the warnings Sync will show.</param>

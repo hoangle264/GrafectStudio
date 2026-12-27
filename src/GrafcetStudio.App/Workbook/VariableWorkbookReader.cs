@@ -88,10 +88,11 @@ public static class VariableWorkbookReader
                     .FirstOrDefault(s => string.Equals(s.Name, FlowRelationsFormat.FlowStructName, StringComparison.OrdinalIgnoreCase))
                     ?.Signals.Select(signal => signal.Name)),
                 StructSheets = builder.StructSheets.ToList(),
-                StructsWithoutSheet = builder.StructsWithoutSheet(structs)
+                StructsWithoutSheet = builder.StructsWithoutSheet(structs),
+                Points = builder.ReadPoints(workbook)
             };
         // Struct sheets are reported between Variables and IOMapping, in workbook order.
-        var order = SheetOrder.Take(4).Concat(structSheets).Concat(SheetOrder.Skip(4)).ToList();
+        var order = SheetOrder.Take(4).Concat(structSheets).Concat(SheetOrder.Skip(4)).Append(WorkbookFormat.PointsSheet).ToList();
         return Result(model, issues, order);
     }
 
@@ -128,6 +129,10 @@ public static class VariableWorkbookReader
         for (var i = 0; i < list.Count; i++) if (list[i] == value) return i;
         return -1;
     }
+
+    /// <summary>The Points sheet is there, and is not the sheet of a struct called "Points" (A1 "Label").</summary>
+    internal static bool HasPointsSheet(XLWorkbook workbook) => workbook.TryGetWorksheet(WorkbookFormat.PointsSheet, out var sheet)
+        && !string.Equals(CellText(sheet.Cell(1, 1)), WorkbookFormat.StructSheetHeaders[0], StringComparison.OrdinalIgnoreCase);
 
     private sealed record SheetRow(int Number, string[] Cells)
     {
@@ -497,7 +502,10 @@ public static class VariableWorkbookReader
         public bool ReadStructSheet(IXLWorksheet sheet)
         {
             var name = sheet.Name;
-            if (WorkbookFormat.ReservedSheetNames.Contains(name, StringComparer.OrdinalIgnoreCase)) return false;
+            // "Points" became a fixed sheet later: a struct of that name in an older file still has its variables there.
+            var olderPointsStruct = string.Equals(name, WorkbookFormat.PointsSheet, StringComparison.OrdinalIgnoreCase)
+                && string.Equals(CellText(sheet.Cell(1, 1)), WorkbookFormat.StructSheetHeaders[0], StringComparison.OrdinalIgnoreCase);
+            if (!olderPointsStruct && WorkbookFormat.ReservedSheetNames.Contains(name, StringComparer.OrdinalIgnoreCase)) return false;
 
             var type = typeByName.TryGetValue(name, out var exact) ? exact
                 : sheetNames.Where(pair => string.Equals(pair.Value, name, StringComparison.OrdinalIgnoreCase))
@@ -643,6 +651,43 @@ public static class VariableWorkbookReader
 
                 if (plcAddress.Length > 0) addresses.Add((plcAddress, sheet, row.Number));
                 result.Add(new WorkbookPhysicalIO(tag, plcAddress, direction ?? directionText, row[3], row.Number));
+            }
+            return result;
+        }
+
+        // ---- Points (optional) -----------------------------------------------------------------------
+
+        /// <summary>Points of servo axes. The sheet is optional and only for display, so nothing in it stops the read.</summary>
+        public IReadOnlyList<WorkbookPoint> ReadPoints(XLWorkbook workbook)
+        {
+            const string sheet = WorkbookFormat.PointsSheet;
+            var result = new List<WorkbookPoint>();
+            if (!HasPointsSheet(workbook)) return result;
+            var problems = new List<WorkbookIssue>();
+            var rows = LoadSheet(workbook, sheet, WorkbookFormat.PointsHeaders, problems);
+            foreach (var problem in problems) Warn(sheet, problem.Row, problem.Message + " The sheet is ignored.");
+            if (rows is null) return result;
+
+            var firstRows = new Dictionary<(string Variable, int PointNo), int>();
+            foreach (var row in rows)
+            {
+                if (row[0].Length == 0) { Warn(sheet, row.Number, "Variable is empty; row skipped."); continue; }
+                if (!int.TryParse(row[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out var pointNo))
+                { Warn(sheet, row.Number, $"PointNo \"{row[1]}\" is not a whole number; row skipped."); continue; }
+
+                var variable = variables.FirstOrDefault(v => string.Equals(v.Label, row[0], StringComparison.OrdinalIgnoreCase));
+                if (variable is not { IsStruct: true })
+                    Warn(sheet, row.Number, $"\"{row[0]}\" is not a struct variable of this workbook; kept as written.");
+                var label = variable?.Label ?? row[0];
+                var key = (label.ToUpperInvariant(), pointNo);
+                if (firstRows.TryGetValue(key, out var first))
+                { Warn(sheet, row.Number, $"Point {pointNo} of \"{label}\" is already set at row {first}; row skipped."); continue; }
+                firstRows[key] = row.Number;
+
+                double? position = null;
+                if (double.TryParse(row[3].Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out var number) && double.IsFinite(number)) position = number;
+                else if (row[3].Length > 0) Warn(sheet, row.Number, $"Position \"{row[3]}\" is not a number; read as empty.");
+                result.Add(new WorkbookPoint(label, pointNo, row[2], position, row[4], row.Number));
             }
             return result;
         }

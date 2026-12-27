@@ -22,12 +22,16 @@ namespace GrafcetStudioMonitorScreen {
   export interface Field {
     key: string;
     label: string;
-    kind: 'text' | 'number' | 'choice' | 'flag' | 'flow';
+    /** signal: a signal of the item's device, '' = found by its name (monitor-live.ts). */
+    kind: 'text' | 'number' | 'choice' | 'flag' | 'flow' | 'signal' | 'picture';
     def: Value;
     min?: number;
     max?: number;
     /** An empty number means "not set" instead of the default. */
     optional?: boolean;
+    whole?: boolean;
+    /** Kept with the item, not shown among its settings. */
+    hidden?: boolean;
     choices?: [string, string][];
   }
 
@@ -37,35 +41,68 @@ namespace GrafcetStudioMonitorScreen {
     source?: 'device' | 'bool' | 'number';
     /** Name of the variable's row in the Properties panel, when it is not simply the variable shown. */
     sourceLabel?: string;
+    /** Shows the same devices as this kind: only the picture differs. */
+    like?: string;
+    /** Other items can be fixed to it and go along with it. */
+    carries?: boolean;
     fields: Field[];
   }
 
   const num = (key: string, label: string, def: number, min: number, max: number): Field => ({ key, label, kind: 'number', def, min, max });
   const text = (key: string, label: string, def: string): Field => ({ key, label, kind: 'text', def });
+  const signal = (key: string, label: string): Field => ({ key, label, kind: 'signal', def: '' });
   const labelFields = (x: number, y: number): Field[] => [
     { key: 'showLabel', label: 'Hiện nhãn', kind: 'flag', def: true },
     num('labelX', 'Nhãn X', x, -2000, 2000), num('labelY', 'Nhãn Y', y, -2000, 2000)];
 
   export const SPECS: Record<string, Spec> = {
-    cylinder: { name: 'Xi lanh', source: 'device', fields: [num('stroke', 'Hành trình', 40, 10, 300), ...labelFields(-71, 26)] },
-    servo: { name: 'Trục servo', source: 'device', fields: [num('width', 'Dài', 150, 70, 1200), ...labelFields(-71, 26)] },
+    cylinder: { name: 'Xi lanh', source: 'device', carries: true, fields: [num('stroke', 'Hành trình', 40, 10, 300), ...labelFields(-71, 26)] },
+    rotary: { name: 'Xi lanh xoay', source: 'device', like: 'cylinder', carries: true, fields: [num('sweep', 'Góc xoay', 90, -360, 360), ...labelFields(34, -32)] },
+    gripper: { name: 'Tay kẹp', source: 'device', like: 'cylinder', carries: true, fields: [
+      { key: 'closed', label: 'Kẹp khi', kind: 'choice', def: 'work', choices: [['work', 'Ở Work (LSH)'], ['home', 'Ở Home (LSL)']] }, ...labelFields(46, -32)] },
+    servo: { name: 'Trục servo', source: 'device', carries: true, fields: [num('width', 'Dài', 150, 70, 1200), ...labelFields(-71, 26)] },
+    table: { name: 'Bàn xoay servo', source: 'device', like: 'servo', carries: true, fields: [num('width', 'Đường kính', 140, 60, 600),
+      { ...num('stations', 'Số trạm', 4, 2, 24), whole: true },
+      { key: 'way', label: 'Chiều quay', kind: 'choice', def: 'cw', choices: [['cw', 'Thuận kim đồng hồ'], ['ccw', 'Ngược kim đồng hồ']] }, ...labelFields(-71, 84)] },
+    robot: { name: 'Robot', source: 'device', carries: true, fields: [signal('sigProgram', 'Số CT / điểm'), signal('sigBusy', 'Đang chạy'),
+      signal('sigDone', 'Xong'), signal('sigHome', 'Ở Home'), signal('sigError', 'Lỗi'), signal('sigErrorId', 'Mã lỗi'), ...labelFields(-71, 26)] },
     lamp: { name: 'Đèn', source: 'bool', fields: [text('label', 'Tên hiển thị', 'Đèn'),
       { key: 'onWhen', label: 'Sáng khi', kind: 'choice', def: '1', choices: [['1', 'Bit = 1'], ['0', 'Bit = 0']] },
       { key: 'meaning', label: 'Ý nghĩa', kind: 'choice', def: 'on', choices: [['on', 'Bình thường (trắng)'], ['warn', 'Cảnh báo (vàng)'], ['err', 'Lỗi (đỏ)']] }] },
     number: { name: 'Ô số', source: 'number', fields: [text('label', 'Tên hiển thị', 'Giá trị'), text('unit', 'Đơn vị', ''),
       { key: 'low', label: 'Ngưỡng thấp', kind: 'number', def: null, optional: true }, { key: 'high', label: 'Ngưỡng cao', kind: 'number', def: null, optional: true },
       num('width', 'Dài', 120, 40, 600)] },
+    pump: { name: 'Bơm', source: 'device', fields: labelFields(-71, 22) },
+    valve: { name: 'Van', source: 'device', fields: labelFields(-71, 14) },
+    mixer: { name: 'Cánh khuấy', source: 'device', fields: [num('height', 'Dài trục', 120, 40, 600), ...labelFields(26, -60)] },
+    tank: { name: 'Bồn', source: 'number', sourceLabel: 'Mức', carries: true, fields: [text('label', 'Tên hiển thị', 'Bồn'), text('unit', 'Đơn vị', '%'),
+      num('max', 'Mức khi đầy', 100, 0.001, 1e9), { key: 'low', label: 'Ngưỡng thấp', kind: 'number', def: null, optional: true }, { key: 'high', label: 'Ngưỡng cao', kind: 'number', def: null, optional: true },
+      { key: 'liquid', label: 'Màu chất lỏng', kind: 'choice', def: 'gray', choices: [['gray', 'Xám xanh'], ['water', 'Xanh nước'], ['chemical', 'Vàng hoá chất'], ['mud', 'Nâu bùn']] },
+      num('width', 'Dài', 160, 40, FRAME.w), num('height', 'Cao', 180, 40, FRAME.h)] },
+    pipeEnd: { name: 'Đầu ống', fields: [text('label', 'Tên hiển thị', 'Nguồn cấp'), num('width', 'Dài', 110, 40, 400)] },
+    // Joins two ports: props.from and props.to name them, the way between is worked out (routeOf). Made by addPipe only.
+    pipe: { name: 'Ống nối', fields: [] },
     step: { name: 'Step của flow', fields: [{ key: 'flowId', label: 'Flow', kind: 'flow', def: '' }] },
     text: { name: 'Chữ', source: 'bool', sourceLabel: 'Chỉ hiện khi', fields: [text('text', 'Nội dung', 'Ghi chú'), num('size', 'Cỡ chữ', 15, 8, 200)] },
-    rect: { name: 'Khối', source: 'bool', sourceLabel: 'Chỉ hiện khi', fields: [num('width', 'Dài', 100, 5, FRAME.w), num('height', 'Cao', 40, 5, FRAME.h),
-      { key: 'shade', label: 'Độ sáng', kind: 'choice', def: '1', choices: [['0', 'Khung nền'], ['1', 'Thân máy'], ['2', 'Phôi (sáng)']] }] }
+    rect: { name: 'Khối', source: 'bool', sourceLabel: 'Chỉ hiện khi', carries: true, fields: [num('width', 'Dài', 100, 5, FRAME.w), num('height', 'Cao', 40, 5, FRAME.h),
+      { key: 'shade', label: 'Độ sáng', kind: 'choice', def: '1', choices: [['0', 'Khung nền'], ['1', 'Thân máy'], ['2', 'Phôi (sáng)']] }] },
+    // `image`: id of the picture (monitor-picture.ts), never the picture itself. The height follows from width and ratio.
+    picture: { name: 'Ảnh máy', source: 'bool', sourceLabel: 'Chỉ hiện khi', carries: true, fields: [{ key: 'image', label: 'Ảnh', kind: 'picture', def: '' },
+      num('width', 'Dài', 240, 1, FRAME.w), { ...num('ratio', 'Cao / dài', 0.625, 0.001, 1000), hidden: true },
+      { key: 'look', label: 'Màu ảnh', kind: 'choice', def: 'gray', choices: [['orig', 'Giữ màu gốc'], ['gray', 'Xám'], ['lines', 'Nét sáng (bản vẽ nét đen)']] },
+      num('opacity', 'Độ rõ (%)', 60, 10, 100)] }
   };
-  /** Order in the library. */
-  export const TYPES = Object.keys(SPECS);
+  /** Order in the library. A pipe is not put on the screen but drawn between two ports. */
+  export const TYPES = Object.keys(SPECS).filter(type => type !== 'pipe');
 
   const own = (object: object, key: string): boolean => Object.prototype.hasOwnProperty.call(object, key);
   /** Undefined for a kind this version does not know: such an item is kept and drawn as an empty frame. */
   export function specOf(type: string): Spec | undefined { return own(SPECS, type) ? SPECS[type] : undefined; }
+
+  /** The kind whose devices this one shows: a rotary cylinder or a gripper is a cylinder device. */
+  export function kindOf(type: string): string { return specOf(type)?.like || type; }
+  /** An unknown kind of a later version may carry too: what it carries stays attached. */
+  function canCarry(type: string): boolean { const spec = specOf(type); return !spec || !!spec.carries; }
 
   /** The value a field takes for what was typed or loaded; undefined when it is not one. */
   export function fieldValue(field: Field, raw: unknown): Value | undefined {
@@ -74,7 +111,7 @@ namespace GrafcetStudioMonitorScreen {
       const typed = typeof raw === 'number' ? raw : typeof raw === 'string' ? raw.trim().replace(',', '.') : null;
       if (typed === null || typed === '') return field.optional ? null : undefined;
       const value = Number(typed);
-      return Number.isFinite(value) ? Math.max(field.min ?? -Infinity, Math.min(field.max ?? Infinity, value)) : undefined;
+      return Number.isFinite(value) ? Math.max(field.min ?? -Infinity, Math.min(field.max ?? Infinity, field.whole ? Math.round(value) : value)) : undefined;
     }
     if (typeof raw !== 'string' && typeof raw !== 'number') return undefined;
     const value = String(raw);
@@ -109,8 +146,8 @@ namespace GrafcetStudioMonitorScreen {
         ...screen,
         id: uniqueId(screen.id, 'ms', screenIds),
         name: String(screen.name ?? '').trim() || 'Màn hình ' + (index + 1),
-        items: moveInside((Array.isArray(screen.items) ? screen.items : []).filter(isRecord).filter(item => typeof item.type === 'string' && item.type !== '')
-          .map(item => normalizeItem(item, uniqueId(item.id, 'mi', itemIds))))
+        items: moveInside(checkPipes(checkParents((Array.isArray(screen.items) ? screen.items : []).filter(isRecord).filter(item => typeof item.type === 'string' && item.type !== '')
+          .map(item => normalizeItem(item, uniqueId(item.id, 'mi', itemIds))))))
       };
     });
   }
@@ -129,9 +166,24 @@ namespace GrafcetStudioMonitorScreen {
       props[field.key] = value === undefined ? field.def : value;
     });
     const item: Item = { ...raw, id, type, x: coord(raw.x), y: coord(raw.y), angle: turn(raw.angle), props };
+    if (type === 'picture') fitPicture(item);
+    if (isPipe(item)) { item.x = item.y = item.angle = 0; delete item.parentId; props.from = endFrom(props.from); props.to = endFrom(props.to); }
     if (typeof raw.variable !== 'string' || !raw.variable.trim()) delete item.variable;
     else item.variable = raw.variable.trim();
     return item;
+  }
+
+  /** Detaches items from a carrier that is not there, cannot carry, or is carried by the item itself. */
+  function checkParents(items: Item[]): Item[] {
+    const byId = new Map(items.map(i => [i.id, i] as [string, Item]));
+    items.forEach(item => {
+      const parent = byId.get(item.parentId || '');
+      const seen = new Set<Item>();
+      let above = parent;
+      while (above && above !== item && !seen.has(above)) { seen.add(above); above = byId.get(above.parentId || ''); }
+      if (!parent || !canCarry(parent.type) || above === item) delete item.parentId;
+    });
+    return items;
   }
 
   /**
@@ -180,21 +232,217 @@ namespace GrafcetStudioMonitorScreen {
     const item: Item = { id: newId('mi'), type, x, y, angle: 0, props: {} };
     spec.fields.forEach(field => { item.props[field.key] = field.def; });
     if (variable) item.variable = variable;
-    keepInside(item);
+    keepInside([item]);
     screen.items.push(item);
     return item;
   }
 
-  export function duplicateItem(screen: Screen, id: string): Item | null {
-    const source = screen.items.find(i => i.id === id);
-    if (!source || !room(screen)) return null;
-    const copy: Item = { ...JSON.parse(JSON.stringify(source)), id: newId('mi'), x: source.x + 20, y: source.y + 20 };
-    keepInside(copy);
-    screen.items.push(copy);
-    return copy;
+  /** What a copy of the item takes along: everything it carries, and the pipes between those. Nothing for a pipe: its ports are joined already. */
+  export function copiedWith(screen: Screen, item: Item): Item[] {
+    if (isPipe(item)) return [];
+    const group = clusterOf(screen.items, item), ids = new Set(group.map(i => i.id));
+    return group.concat(screen.items.filter(i => isPipe(i) && ids.has(endOf(i, 'from').itemId) && ids.has(endOf(i, 'to').itemId)));
   }
 
-  export function removeItem(screen: Screen, id: string): void { screen.items = screen.items.filter(i => i.id !== id); }
+  /** Copies an item with everything it carries; the copy is carried by the same item. Null when there is no room for all of it. */
+  export function duplicateItem(screen: Screen, id: string): Item | null {
+    const source = screen.items.find(i => i.id === id), group = source ? copiedWith(screen, source) : [];
+    if (!source || !group.length || room(screen) < group.length) return null;
+    const ids = new Map(group.map(i => [i.id, newId('mi')] as [string, string]));
+    const copies = group.map(i => {
+      const copy: Item = { ...JSON.parse(JSON.stringify(i)), id: ids.get(i.id)!, x: i.x + 20, y: i.y + 20 };
+      if (isPipe(i)) {
+        (['from', 'to'] as const).forEach(key => { const end = endOf(i, key); copy.props[key] = { itemId: ids.get(end.itemId)!, port: end.port }; });
+        copy.x = copy.y = 0;
+        return copy;
+      }
+      if (i !== source) copy.parentId = ids.get(i.parentId || '')!;
+      return copy;
+    });
+    keepInside(copies.filter(i => !isPipe(i)));
+    screen.items.push(...copies);
+    return copies[0];
+  }
+
+  /** What the item carried goes to the item that carried it, and stays where it is. Its pipes go with it. */
+  export function removeItem(screen: Screen, id: string): void {
+    const above = screen.items.find(i => i.id === id)?.parentId, pipes = new Set(pipesAt(screen.items, [id]));
+    screen.items = screen.items.filter(i => i.id !== id && !pipes.has(i));
+    screen.items.forEach(i => { if (i.parentId === id) { if (above) i.parentId = above; else delete i.parentId; } });
+  }
+
+  // ---- Clusters --------------------------------------------------------------------------------------------
+  // An item names the one that carries it. Places are kept as they are on the screen, not relative to the carrier,
+  // so attaching, detaching and deleting never move anything; moving a carrier moves its whole cluster.
+
+  /** The item, then everything it carries, at any depth. */
+  export function clusterOf(items: Item[], item: Item): Item[] {
+    const out = [item], below = new Map<string, Item[]>();
+    items.forEach(i => { if (i.parentId) below.set(i.parentId, (below.get(i.parentId) || []).concat(i)); });
+    for (let at = 0; at < out.length; at++) (below.get(out[at].id) || []).forEach(i => { if (out.indexOf(i) < 0) out.push(i); });
+    return out;
+  }
+
+  /** Items this one can be fixed to: not itself, nor anything it carries. */
+  export function carriersFor(screen: Screen, item: Item): Item[] {
+    const own = new Set(clusterOf(screen.items, item));
+    return screen.items.filter(i => canCarry(i.type) && !own.has(i));
+  }
+
+  /** `parentId` '' = on its own. False when that item cannot carry it. */
+  export function attachItem(screen: Screen, id: string, parentId: string): boolean {
+    const item = screen.items.find(i => i.id === id);
+    if (!item || isPipe(item) || (parentId && !carriersFor(screen, item).some(i => i.id === parentId))) return false;
+    if (parentId) item.parentId = parentId; else delete item.parentId;
+    return true;
+  }
+
+  // ---- Pipes -----------------------------------------------------------------------------------------------
+  // A pipe names the two ports it joins. Its way is worked out from where they are, so it follows whatever is moved.
+
+  export interface PipeEnd { itemId: string; port: number; }
+  export interface Point { x: number; y: number; }
+  /** Place of a port and the way a pipe leaves it. */
+  export interface Port extends Point { dx: number; dy: number; }
+
+  export function isPipe(item: Item): boolean { return item.type === 'pipe'; }
+
+  function endFrom(raw: unknown): PipeEnd { return isRecord(raw) ? { itemId: String(raw.itemId ?? ''), port: Math.max(0, Math.floor(coord(raw.port))) } : { itemId: '', port: 0 }; }
+  export function endOf(pipe: Item, key: 'from' | 'to'): PipeEnd { return pipe.props[key] as PipeEnd; }
+  const sameEnd = (a: PipeEnd, b: PipeEnd): boolean => a.itemId === b.itemId && a.port === b.port;
+
+  /** Ports in the item's own axes; none = pipes cannot be joined to it. The order is part of the saved project. */
+  export function portsOf(item: Item): Port[] {
+    const w = numberOf(item, 'width'), h = heightOf(item);
+    const side = (x: number): Port[] => [{ x: -x, y: 0, dx: -1, dy: 0 }, { x, y: 0, dx: 1, dy: 0 }];
+    switch (item.type) {
+      case 'pump': return side(18);
+      case 'valve': return side(17);
+      case 'pipeEnd': return side(w / 2);
+      // Two in the lid, one low on each side, one in the bottom.
+      case 'tank': return [{ x: -w / 3, y: -h / 2, dx: 0, dy: -1 }, { x: w / 3, y: -h / 2, dx: 0, dy: -1 }, { x: -w / 2, y: h / 4, dx: -1, dy: 0 }, { x: w / 2, y: h / 4, dx: 1, dy: 0 }, { x: 0, y: h / 2, dx: 0, dy: 1 }];
+      default: return [];
+    }
+  }
+
+  /** A port as it lies on the screen. */
+  export function portAt(item: Item, port: number): Port | null {
+    const p = portsOf(item)[port], a = item.angle * Math.PI / 180, cos = Math.cos(a), sin = Math.sin(a);
+    return p ? { x: hundredth(item.x + p.x * cos - p.y * sin), y: hundredth(item.y + p.x * sin + p.y * cos), dx: p.dx * cos - p.dy * sin, dy: p.dx * sin + p.dy * cos } : null;
+  }
+
+  /** Pipes that lead nowhere, to a port that is not there, or lie on another pipe are dropped. */
+  function checkPipes(items: Item[]): Item[] {
+    const byId = new Map(items.map(i => [i.id, i] as [string, Item])), kept: Item[] = [];
+    // The ports of a kind of a later version are not known here: its pipes stay.
+    const there = (end: PipeEnd): boolean => { const item = byId.get(end.itemId); return !!item && !isPipe(item) && (!specOf(item.type) || !!portsOf(item)[end.port]); };
+    return items.filter(pipe => {
+      if (!isPipe(pipe)) return true;
+      const from = endOf(pipe, 'from'), to = endOf(pipe, 'to');
+      if (from.itemId === to.itemId || !there(from) || !there(to) || joined(kept, from, to)) return false;
+      kept.push(pipe);
+      return true;
+    });
+  }
+
+  function joined(pipes: Item[], a: PipeEnd, b: PipeEnd): boolean {
+    return pipes.some(p => (sameEnd(endOf(p, 'from'), a) && sameEnd(endOf(p, 'to'), b)) || (sameEnd(endOf(p, 'from'), b) && sameEnd(endOf(p, 'to'), a)));
+  }
+
+  /** Why these two ports cannot be joined; '' = they can. */
+  export function joinProblem(screen: Screen, from: PipeEnd, to: PipeEnd): string {
+    const ports = [from, to].map(end => { const item = screen.items.find(i => i.id === end.itemId); return item ? portsOf(item)[end.port] : undefined; });
+    if (ports.some(p => !p)) return 'Đầu nối này không còn trên màn hình.';
+    if (from.itemId === to.itemId) return 'Hai đầu nối phải ở hai vật khác nhau.';
+    if (joined(screen.items.filter(isPipe), from, to)) return 'Hai đầu nối này đã có ống.';
+    return room(screen) ? '' : 'Màn hình đã đủ ' + MAX_ITEMS + ' vật. Hãy thêm màn hình mới.';
+  }
+
+  export function addPipe(screen: Screen, from: PipeEnd, to: PipeEnd): Item | null {
+    if (joinProblem(screen, from, to)) return null;
+    const pipe: Item = { id: newId('mi'), type: 'pipe', x: 0, y: 0, angle: 0, props: { from: { ...from }, to: { ...to } } };
+    screen.items.push(pipe);
+    return pipe;
+  }
+
+  /** The same pipe, flowing the other way. */
+  export function turnPipe(pipe: Item): void { [pipe.props.from, pipe.props.to] = [pipe.props.to, pipe.props.from]; }
+
+  /** Pipes with an end at one of these items. */
+  export function pipesAt(items: Item[], ids: string[]): Item[] {
+    const at = new Set(ids);
+    return items.filter(i => isPipe(i) && (at.has(endOf(i, 'from').itemId) || at.has(endOf(i, 'to').itemId)));
+  }
+
+  /** How far a pipe goes straight on from a port before its first turn, and how far it keeps from what it goes around. */
+  const STUB = 16, AROUND = 40;
+
+  /** Way of a pipe in right angles, from its first port to its second; null when one of them is not known here. */
+  export function routeOf(pipe: Item, byId: (id: string) => Item | undefined): Point[] | null {
+    const ends = (['from', 'to'] as const).map(key => { const end = endOf(pipe, key), item = byId(end.itemId); return item ? portAt(item, end.port) : null; });
+    const [A, B] = ends;
+    if (!A || !B) return null;
+    // Ports close together: a shorter start, or the pipe would go past the other port and back.
+    const stub = Math.min(STUB, Math.max(Math.abs(A.x - B.x), Math.abs(A.y - B.y)) / 2);
+    const a: Point = { x: A.x + A.dx * stub, y: A.y + A.dy * stub }, b: Point = { x: B.x + B.dx * stub, y: B.y + B.dy * stub };
+    const xs = [(a.x + b.x) / 2, Math.min(a.x, b.x) - AROUND, Math.max(a.x, b.x) + AROUND], ys = [(a.y + b.y) / 2, Math.min(a.y, b.y) - AROUND, Math.max(a.y, b.y) + AROUND];
+    // Of ways as good the first is taken: a turn half way looks better than one right at a port.
+    const ways: Point[][] = [...xs.map(x => [{ x, y: a.y }, { x, y: b.y }]), ...ys.map(y => [{ x: a.x, y }, { x: b.x, y }]), [{ x: b.x, y: a.y }], [{ x: a.x, y: b.y }]];
+    let best: Point[] = [], bestScore = Infinity;
+    ways.forEach(way => {
+      const points = [A, a, ...way, b, B].reduce<Point[]>((all, p) => {
+        const last = all[all.length - 1];
+        if (!last || Math.hypot(p.x - last.x, p.y - last.y) > 0.5) all.push({ x: hundredth(p.x), y: hundredth(p.y) });
+        return all;
+      }, []);
+      let score = 0;
+      const straight: Point[] = [];
+      points.forEach((p, i) => {
+        const before = points[i - 1], next = points[i + 1];
+        if (before) score += Math.hypot(p.x - before.x, p.y - before.y);
+        if (p.x < FRAME.x || p.y < FRAME.y || p.x > FRAME.x + FRAME.w || p.y > FRAME.y + FRAME.h) score += 5000;
+        if (!before || !next) { straight.push(p); return; }
+        const ux = p.x - before.x, uy = p.y - before.y, vx = next.x - p.x, vy = next.y - p.y;
+        if (Math.abs(ux * vy - uy * vx) > 0.01 * Math.hypot(ux, uy) * Math.hypot(vx, vy)) { score += 60; straight.push(p); }
+        // Straight back over itself.
+        else if (ux * vx + uy * vy < 0) { score += 5000; straight.push(p); }
+      });
+      // A way that is only as good does not replace the one before: no jumping to and fro while something is dragged.
+      if (score < bestScore - 0.5) { best = straight; bestScore = score; }
+    });
+    return best;
+  }
+
+  /** Kinds that let something through only while they run or are open. */
+  export function gates(type: string): boolean { return type === 'pump' || type === 'valve'; }
+
+  /**
+   * Pipes something flows in: from both ends the way goes on, through pumps that run and valves that are open (`open`),
+   * to a tank, to an open end, or around to the pipe itself.
+   */
+  export function flowing(items: Item[], open: (item: Item) => boolean): Set<string> {
+    const pipes = items.filter(isPipe), byId = new Map(items.map(i => [i.id, i] as [string, Item])), at = new Map<string, Item[]>();
+    pipes.forEach(p => (['from', 'to'] as const).forEach(key => { const id = endOf(p, key).itemId; at.set(id, (at.get(id) || []).concat(p)); }));
+    const goesOn = (pipe: Item, first: 'from' | 'to'): boolean => {
+      const todo: [Item, 'from' | 'to'][] = [[pipe, first]], seen = new Set<string>();
+      for (let next = todo.pop(); next; next = todo.pop()) {
+        const end = endOf(next[0], next[1]), item = byId.get(end.itemId);
+        if (!item || item.type === 'tank') return true;
+        if (gates(item.type) && !open(item)) continue;
+        const on: [Item, 'from' | 'to'][] = [];
+        (at.get(item.id) || []).forEach(p => (['from', 'to'] as const).forEach(key => {
+          const here = endOf(p, key);
+          if (here.itemId === item.id && here.port !== end.port) on.push([p, key === 'from' ? 'to' : 'from']);
+        }));
+        if (!on.length || on.some(([p]) => p === pipe)) return true;
+        on.forEach(way => { const key = way[0].id + ' ' + way[1]; if (!seen.has(key)) { seen.add(key); todo.push(way); } });
+      }
+      return false;
+    };
+    return new Set(pipes.filter(p => goesOn(p, 'from') && goesOn(p, 'to')).map(p => p.id));
+  }
+
+  // ---- Changing an item ------------------------------------------------------------------------------------
 
   /** Drawing order is the order in the list. */
   export function orderItem(screen: Screen, id: string, front: boolean): void {
@@ -204,10 +452,26 @@ namespace GrafcetStudioMonitorScreen {
     if (front) screen.items.push(item); else screen.items.unshift(item);
   }
 
-  export function rotateItem(item: Item, degrees: number): void { item.angle = turn(item.angle + degrees); keepInside(item); }
+  const hundredth = (value: number): number => Math.round(value * 100) / 100;
 
-  /** False when the text is not a value of the field (nothing changes). */
-  export function setField(item: Item, key: string, raw: unknown): boolean {
+  function moveBy(group: Item[], dx: number, dy: number): void { group.forEach(i => { i.x = hundredth(i.x + dx); i.y = hundredth(i.y + dy); }); }
+
+  /** Turns an item about its own middle, and what it carries along with it. */
+  export function rotateItem(item: Item, degrees: number, group: Item[] = [item]): void {
+    const a = degrees * Math.PI / 180, cos = Math.cos(a), sin = Math.sin(a), { x, y } = item;
+    group.forEach(i => {
+      const dx = i.x - x, dy = i.y - y;
+      if (i !== item) { i.x = hundredth(x + dx * cos - dy * sin); i.y = hundredth(y + dx * sin + dy * cos); }
+      i.angle = turn(i.angle + degrees);
+    });
+    keepInside(group);
+  }
+
+  /**
+   * False when the text is not a value of the field (nothing changes). `group`: the item and what it carries
+   * (clusterOf), which goes along.
+   */
+  export function setField(item: Item, key: string, raw: unknown, group: Item[] = [item]): boolean {
     if (key === 'variable') {
       const name = String(raw ?? '').trim();
       if (name) item.variable = name; else delete item.variable;
@@ -216,15 +480,27 @@ namespace GrafcetStudioMonitorScreen {
     if (key === 'x' || key === 'y' || key === 'angle') {
       const value = fieldValue({ key, label: '', kind: 'number', def: 0 }, raw);
       if (typeof value !== 'number') return false;
-      item[key] = key === 'angle' ? turn(value) : coord(value);
-      keepInside(item);
+      if (key === 'angle') { rotateItem(item, value - item.angle, group); return true; }
+      moveBy(group.slice(1), key === 'x' ? value - item.x : 0, key === 'y' ? value - item.y : 0);
+      item[key] = value;
+      keepInside(group);
       return true;
+    }
+    // A picture keeps its proportion: the height sets the width.
+    if (item.type === 'picture' && key === 'height') {
+      const height = fieldValue({ key, label: '', kind: 'number', def: 0 }, raw);
+      return typeof height === 'number' && setField(item, 'width', height / numberOf(item, 'ratio'), group);
     }
     const field = (specOf(item.type)?.fields || []).find(f => f.key === key);
     const value = field ? fieldValue(field, raw) : undefined;
     if (value === undefined) return false;
+    const from = carrySpot(item);
     item.props[key] = value;
-    if (key === 'labelX' || key === 'labelY') keepLabelInside(item); else keepInside(item);
+    if (item.type === 'picture') fitPicture(item);
+    // A longer stroke or axis moves the spot things are fixed to: they keep their place on it.
+    const by = carrySpot(item) - from, a = item.angle * Math.PI / 180;
+    if (by) moveBy(group.slice(1), by * Math.cos(a), by * Math.sin(a));
+    if (key === 'labelX' || key === 'labelY') keepLabelInside(item); else keepInside(group);
     return true;
   }
 
@@ -235,26 +511,82 @@ namespace GrafcetStudioMonitorScreen {
   /** Half the length of a cylinder body. */
   export function cylinderHalf(item: Item): number { return (numberOf(item, 'stroke') + 20) / 2; }
 
+  export function heightOf(item: Item): number { return item.type === 'picture' ? numberOf(item, 'width') * numberOf(item, 'ratio') : numberOf(item, 'height'); }
+
+  /** As large as the frame at most, and never too small to be seen. */
+  function fitPicture(item: Item): void {
+    const ratio = numberOf(item, 'ratio');
+    item.props.width = hundredth(Math.min(FRAME.w, FRAME.h / ratio, Math.max(numberOf(item, 'width'), 10 / Math.max(1, ratio))));
+  }
+
+  /** Another picture for the item, `width` x `height` in any unit. The first one gets a good part of the frame, a later one the width of the last. */
+  export function setPicture(item: Item, image: string, width: number, height: number, look: string, group: Item[] = [item]): void {
+    const first = !item.props.image, ratio = clamp(height / width || 1, 0.001, 1000);
+    item.props.image = image;
+    item.props.ratio = ratio;
+    item.props.look = look;
+    if (first) item.props.width = Math.min(FRAME.w, FRAME.h / ratio) * 0.6;
+    fitPicture(item);
+    keepInside(group);
+  }
+
   /** How far the moving part of a symbol goes. */
   export function travelOf(item: Item): number { return item.type === 'cylinder' ? numberOf(item, 'stroke') : item.type === 'servo' ? Math.max(0, numberOf(item, 'width') - 32) : 0; }
+
+  /** Where things are fixed to an item, along its own axis: the end of a rod, the slide of a servo. */
+  function carrySpot(item: Item): number { return item.type === 'cylinder' ? cylinderHalf(item) + 18 : item.type === 'servo' ? 16 - numberOf(item, 'width') / 2 : 0; }
+
+  /** How far the moving part has gone from its start: along the item's axis, or turned about its middle. */
+  export interface Motion { dx: number; deg: number; }
+
+  /** `at`: 0 = start, 1 = end of the way; for a table 1 = once around, and it can be more than 1. */
+  export function motionOf(item: Item, at: number): Motion {
+    if (item.type === 'rotary') return { dx: 0, deg: at * numberOf(item, 'sweep') };
+    if (item.type === 'table') return { dx: 0, deg: at * (textOf(item, 'way') === 'ccw' ? -360 : 360) };
+    return { dx: at * travelOf(item), deg: 0 };
+  }
+
+  export function moves(item: Item): boolean { return ['cylinder', 'rotary', 'gripper', 'servo', 'table'].indexOf(item.type) >= 0; }
+
+  /** Middle of an item now, carried along by everything above it. */
+  export function placeNow(item: Item, byId: (id: string) => Item | undefined, motion: (carrier: Item) => Motion): { x: number; y: number } {
+    let { x, y } = item, above = byId(item.parentId || '');
+    // Each place is the one with every axis at its start, so the nearest carrier moves it first, then the next one up.
+    for (let depth = 0; above && depth < MAX_ITEMS; depth++) {
+      const { dx, deg } = motion(above), a = above.angle * Math.PI / 180, r = deg * Math.PI / 180, fromX = x - above.x, fromY = y - above.y;
+      x = above.x + fromX * Math.cos(r) - fromY * Math.sin(r) + dx * Math.cos(a);
+      y = above.y + fromX * Math.sin(r) + fromY * Math.cos(r) + dx * Math.sin(a);
+      above = byId(above.parentId || '');
+    }
+    return { x, y };
+  }
 
   /** Length of the small scale under a number. */
   export function scaleWidth(item: Item): number { return Math.min(80, numberOf(item, 'width') - 10); }
 
   /** The symbol without its label, in the item's own axes. */
   export function boxOf(item: Item): Box {
-    const w = numberOf(item, 'width'), h = numberOf(item, 'height');
+    const w = numberOf(item, 'width'), h = heightOf(item);
     switch (item.type) {
       case 'cylinder': return { x: -cylinderHalf(item) - 5, y: -17, w: numberOf(item, 'stroke') + 48, h: 45 };
       case 'servo': return { x: -w / 2 - 24, y: -19, w: w + 30, h: 38 };
+      case 'rotary': return { x: -30, y: -30, w: 60, h: 60 };
+      case 'gripper': return { x: -4, y: -22, w: 48, h: 44 };
+      case 'table': return { x: -w / 2 - 12, y: -w / 2 - 12, w: w + 24, h: w + 24 };
+      case 'robot': return { x: -26, y: -40, w: 64, h: 64 };
       case 'lamp': return { x: -50, y: -20, w: 100, h: 58 };
       case 'number': return { x: -w / 2, y: -24, w, h: 48 };
       case 'step': return { x: -4, y: -16, w: 350, h: 42 };
+      case 'pump': return { x: -22, y: -22, w: 44, h: 44 };
+      case 'valve': return { x: -22, y: -32, w: 44, h: 46 };
+      case 'mixer': return { x: -30, y: -16, w: 60, h: h + 27 };
+      case 'pipeEnd': return { x: -w / 2, y: -16, w, h: 32 };
+      case 'pipe': return { x: 0, y: 0, w: 0, h: 0 };
       case 'text': {
         const size = numberOf(item, 'size');
         return { x: -4, y: -size, w: Math.max(20, textOf(item, 'text').length * size * 0.6) + 8, h: size * 1.5 };
       }
-      case 'rect': return { x: -w / 2, y: -h / 2, w, h };
+      case 'rect': case 'picture': case 'tank': return { x: -w / 2, y: -h / 2, w, h };
       default: return { x: -30, y: -20, w: 60, h: 40 };
     }
   }
@@ -274,31 +606,43 @@ namespace GrafcetStudioMonitorScreen {
     return { x, y, w: Math.max(...xs) - x, h: Math.max(...ys) - y };
   }
 
-  const clamp = (value: number, min: number, max: number): number => Math.max(min, Math.min(max, value));
-
-  /** Moves an item back into the frame, with its label and the way of its rod. */
-  function keepInside(item: Item): void {
-    let box = extentOf(item);
-    // Only a label set far away can make it larger than the frame: then the symbol counts, and the label follows.
-    if (box.w > FRAME.w || box.h > FRAME.h) box = extentOf({ ...item, props: { ...item.props, showLabel: false } });
-    shift(item, box);
-    keepLabelInside(item);
+  /** Box around all of them. */
+  function around(items: Item[], extent: (item: Item) => Box = extentOf): Box {
+    const all = items.map(extent), x = Math.min(...all.map(b => b.x)), y = Math.min(...all.map(b => b.y));
+    return { x, y, w: Math.max(...all.map(b => b.x + b.w)) - x, h: Math.max(...all.map(b => b.y + b.h)) - y };
   }
 
-  /** Moves an item as far as `box` must move to lie in the frame; what is larger than the frame starts at its left / top. */
-  function shift(item: Item, box: Box): void {
+  const clamp = (value: number, min: number, max: number): number => Math.max(min, Math.min(max, value));
+
+  /** The symbol and the way of its rod, without the label. */
+  export function bareExtentOf(item: Item): Box { return extentOf({ ...item, props: { ...item.props, showLabel: false } }); }
+
+  /** Moves a cluster back into the frame as a whole, with its labels and the way of its rods; axes count at their start. */
+  function keepInside(group: Item[]): void {
+    let box = around(group);
+    // Labels set far away can make it larger than the frame: then the symbols count, and the labels follow.
+    if (box.w > FRAME.w || box.h > FRAME.h) box = around(group, bareExtentOf);
+    shift(group, box);
+    // A cluster larger than the frame (a long one turned upright): what is left outside goes to the edge.
+    group.forEach(item => { shift([item], bareExtentOf(item)); keepLabelInside(item); });
+  }
+
+  /** Moves items as far as `box` must move to lie in the frame; what is larger than the frame starts at its left / top. */
+  function shift(items: Item[], box: Box): void {
     const dx = clamp(box.x, 0, Math.max(0, FRAME.w - box.w)) - box.x, dy = clamp(box.y, 0, Math.max(0, FRAME.h - box.h)) - box.y;
     // Less than that is rounding of a turned item.
-    if (Math.abs(dx) > 0.01) item.x = Math.round((item.x + dx) * 100) / 100;
-    if (Math.abs(dy) > 0.01) item.y = Math.round((item.y + dy) * 100) / 100;
+    items.forEach(item => {
+      if (Math.abs(dx) > 0.01) item.x = hundredth(item.x + dx);
+      if (Math.abs(dy) > 0.01) item.y = hundredth(item.y + dy);
+    });
   }
 
   /** A drawing made before there was a frame: moved as a whole so it keeps its layout; what is still outside goes to the edge. */
   function moveInside(items: Item[]): Item[] {
-    if (!items.length) return items;
-    const all = items.map(extentOf), x = Math.min(...all.map(b => b.x)), y = Math.min(...all.map(b => b.y));
-    const box = { x, y, w: Math.max(...all.map(b => b.x + b.w)) - x, h: Math.max(...all.map(b => b.y + b.h)) - y };
-    items.forEach(item => { shift(item, box); keepInside(item); });
+    const placed = items.filter(i => !isPipe(i));
+    if (!placed.length) return items;
+    shift(placed, around(placed));
+    placed.filter(i => !i.parentId).forEach(item => keepInside(clusterOf(placed, item)));
     return items;
   }
 
@@ -308,8 +652,9 @@ namespace GrafcetStudioMonitorScreen {
     item.props.labelY = clamp(item.y + numberOf(item, 'labelY'), 0, FRAME.h - LABEL_H) - item.y;
   }
 
-  /** Places taken by items. Blocks do not count: they are backgrounds, things stand on them. */
-  function takenBy(items: Item[]): Box[] { return items.filter(i => i.type !== 'rect').map(extentOf); }
+  const isGround = (item: Item): boolean => item.type === 'rect' || item.type === 'picture';
+  /** Places taken by items. Blocks and pictures do not count: they are backgrounds, things stand on them. */
+  function takenBy(items: Item[]): Box[] { return items.filter(i => !isGround(i) && !isPipe(i)).map(extentOf); }
   function isFree(box: Box, taken: Box[]): boolean {
     return box.x >= 0 && box.y >= 0 && box.x + box.w <= FRAME.w && box.y + box.h <= FRAME.h
       && !taken.some(b => box.x < b.x + b.w && b.x < box.x + box.w && box.y < b.y + b.h && b.y < box.y + box.h);
@@ -317,7 +662,7 @@ namespace GrafcetStudioMonitorScreen {
 
   /** Moves an item just added by a click to the free spot nearest to where it is. No free spot = it stays. */
   export function settle(screen: Screen, item: Item): void {
-    if (item.type === 'rect') return;
+    if (isGround(item)) return;
     const own = extentOf(item), taken = takenBy(screen.items.filter(i => i !== item)), pace = GRID * 4;
     let best: { dx: number; dy: number } | null = null, bestD = Infinity;
     for (let dy = -Math.floor(own.y / pace) * pace; own.y + dy + own.h <= FRAME.h; dy += pace) {
@@ -332,16 +677,20 @@ namespace GrafcetStudioMonitorScreen {
   /** Where the resize handle sits, in the item's own axes; null = this kind has no size to drag. */
   export function handleOf(item: Item): { x: number; y: number } | null {
     if (item.type === 'cylinder') return { x: cylinderHalf(item) + 18, y: 0 };
-    if (item.type === 'servo' || item.type === 'number') return { x: numberOf(item, 'width') / 2, y: 0 };
-    return item.type === 'rect' ? { x: numberOf(item, 'width') / 2, y: numberOf(item, 'height') / 2 } : null;
+    if (['servo', 'table', 'number', 'pipeEnd'].indexOf(item.type) >= 0) return { x: numberOf(item, 'width') / 2, y: 0 };
+    if (item.type === 'mixer') return { x: 0, y: heightOf(item) };
+    return isGround(item) || item.type === 'tank' ? { x: numberOf(item, 'width') / 2, y: heightOf(item) / 2 } : null;
   }
 
   /** The handle dragged to x, y (the item's own axes); the middle of the item stays where it is. */
-  export function resizeItem(item: Item, x: number, y: number, grid: boolean): void {
-    if (item.type === 'cylinder') { setField(item, 'stroke', snap((Math.abs(x) - 18) * 2 - 20, grid)); return; }
+  export function resizeItem(item: Item, x: number, y: number, grid: boolean, group: Item[] = [item]): void {
+    if (item.type === 'cylinder') { setField(item, 'stroke', snap((Math.abs(x) - 18) * 2 - 20, grid), group); return; }
     if (!handleOf(item)) return;
-    setField(item, 'width', snap(Math.abs(x) * 2, grid));
-    if (item.type === 'rect') setField(item, 'height', snap(Math.abs(y) * 2, grid));
+    if (item.type === 'mixer') { setField(item, 'height', snap(Math.max(0, y), grid), group); return; }
+    // Whichever side the pointer pulls further out decides.
+    if (item.type === 'picture') { setField(item, 'width', snap(Math.max(Math.abs(x), Math.abs(y) / numberOf(item, 'ratio')) * 2, grid), group); return; }
+    setField(item, 'width', snap(Math.abs(x) * 2, grid), group);
+    if (item.type === 'rect' || item.type === 'tank') setField(item, 'height', snap(Math.abs(y) * 2, grid), group);
   }
 
   /** A point of the screen in the item's own axes. */
@@ -358,11 +707,16 @@ namespace GrafcetStudioMonitorScreen {
   export interface Catalog { devices: Device[]; tags: Tag[]; }
   export interface CatalogEntry { label: string; format: string; comment?: string; signals: { name: string; dataType?: string; comment?: string; appOnly?: boolean }[]; }
 
-  /** Symbol for a struct: by its signals (LSH + LSL, INP or PointNo), else by its name. */
+  /** Symbol for a struct: a robot by its name, else by its signals (LSH + LSL, ZSO or ZSC, INP or PointNo), else by its name. */
   export function symbolFor(format: string, signals: string[]): string {
     const last = new Set(signals.map(s => s.slice(s.lastIndexOf('.') + 1).toUpperCase()));
+    if (/robot/i.test(format)) return 'robot';
     if (last.has('LSH') && last.has('LSL')) return 'cylinder';
+    if (last.has('ZSO') || last.has('ZSC')) return 'valve';
     if (last.has('INP') || last.has('POINTNO')) return 'servo';
+    if (/pump|bơm|(^|_)bom(_|\d|$)/i.test(format)) return 'pump';
+    if (/mixer|agitat|stirr|khuấy/i.test(format)) return 'mixer';
+    if (/valve|(^|_)van(_|\d|$)/i.test(format)) return 'valve';
     if (/servo|robo/i.test(format)) return 'servo';
     return /cyl/i.test(format) ? 'cylinder' : '';
   }
@@ -370,8 +724,11 @@ namespace GrafcetStudioMonitorScreen {
   const isBool = (type: string | undefined): boolean => /^bool$/i.test(String(type || 'Bool').trim());
   const isNumber = (type: string | undefined): boolean => /^(u?(s|d|l)?int|word|dword|real|lreal|float|byte)\b/i.test(String(type || '').trim());
 
-  /** What the items can be bound to: struct variables as devices, and every Bool / number as "Name" or "Name.Signal". */
-  export function catalog(entries: CatalogEntry[]): Catalog {
+  /**
+   * What the items can be bound to: struct variables as devices, and every Bool / number as "Name" or "Name.Signal".
+   * `chosen`: the symbol the device library names for a struct; one that is not known here counts as none.
+   */
+  export function catalog(entries: CatalogEntry[], chosen: (format: string) => string = () => ''): Catalog {
     const out: Catalog = { devices: [], tags: [] };
     const seen = new Set<string>();
     const tag = (name: string, type: string | undefined, comment: string): void => {
@@ -382,7 +739,8 @@ namespace GrafcetStudioMonitorScreen {
       if (!label) return;
       const signals = entry.signals.filter(s => !s.appOnly && s.name);
       if (!signals.length) { tag(label, entry.format, entry.comment || ''); return; }
-      out.devices.push({ label, format: entry.format, comment: entry.comment || '', symbol: symbolFor(entry.format, signals.map(s => s.name)),
+      const symbol = chosen(entry.format);
+      out.devices.push({ label, format: entry.format, comment: entry.comment || '', symbol: specOf(symbol)?.source === 'device' ? symbol : symbolFor(entry.format, signals.map(s => s.name)),
         signals: signals.map(s => ({ name: s.name, comment: s.comment || '' })) });
       signals.forEach(s => tag(label + '.' + s.name, s.dataType, [entry.comment, s.comment].filter(Boolean).join(' · ')));
     });

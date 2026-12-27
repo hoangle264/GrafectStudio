@@ -6,6 +6,8 @@
 interface MonDrag {
   kind: 'move' | 'label' | 'size' | 'pan';
   item?: MonItem;
+  /** The item and what it carries: they go along. */
+  group: MonItem[];
   /** Text of all screens before the drag, for undo. */
   before: string;
   startX: number; startY: number;
@@ -24,6 +26,8 @@ const MON_TOOLS: [action: string, text: string, title: string][] = [
 
 let monDrag: MonDrag | null = null;
 let monNew: MonNew | null = null;
+/** What the picture being chosen is for: an item that is there, or a new one at x, y. */
+let monPicking: { screenId: string; itemId: string; x: number; y: number } | null = null;
 
 // ---- Changes and undo --------------------------------------------------------------------------------------
 
@@ -59,6 +63,8 @@ function monitorHistoryStep(direction: 'undo' | 'redo'): boolean {
 function monSelect(id: string): void {
   if (id === mon.selected) return;
   mon.selected = id;
+  mon.attaching = false;
+  monRenderHint();
   monRenderSelection();
   monRenderBar();
   monRenderProps();
@@ -68,6 +74,10 @@ function monSelect(id: string): void {
 
 /** `settle`: added by a click, so the item looks for a free spot. A drop stays where the user put it. */
 function monAdd(type: string, x: number, y: number, settle = false): void {
+  if (type === 'pipe') { monPiping(true); return; }
+  mon.piping = false;
+  // The file first: without one there is nothing to put on the screen.
+  if (type === 'picture') { monPickPicture('', x, y); return; }
   monCommit(() => {
     const item = MON.addItem(monScreen(), type, MON.snap(x, mon.grid), MON.snap(y, mon.grid));
     if (!item) return;
@@ -77,14 +87,50 @@ function monAdd(type: string, x: number, y: number, settle = false): void {
   revealPropsForSelection(true);
 }
 
+// ---- Pictures ----------------------------------------------------------------------------------------------
+
+/** Opens the file dialog, for the picture of an item or ('') for a new one at x, y. */
+function monPickPicture(itemId: string, x = 0, y = 0): void {
+  const input = monEl<HTMLInputElement>('ms-file');
+  if (!input) return;
+  monPicking = { screenId: mon.screenId, itemId, x, y };
+  input.value = '';   // the same file again counts as well
+  input.click();
+}
+
+async function monPictureChosen(input: HTMLInputElement): Promise<void> {
+  const file = input.files && input.files[0], to = monPicking, from = project;
+  monPicking = null;
+  if (!file || !to) return;
+  // Only a file that takes a while: a box that flashes up is in the way.
+  const wait = setTimeout(() => showBusy('Đang đọc ảnh…'), 300);
+  try {
+    const { picture, dark, note } = await GrafcetStudioMonitorPictures.take(file);
+    const screen = project === from ? monScreens().find(s => s.id === to.screenId) : undefined;
+    if (!screen || (to.itemId && !screen.items.some(i => i.id === to.itemId))) { toast('Màn hình đã đổi trong lúc đọc ảnh. Hãy chọn lại.', { kind: 'warn' }); return; }
+    if (!to.itemId && !MON.room(screen)) { toast('Màn hình đã đủ ' + MON.MAX_ITEMS + ' vật. Hãy thêm màn hình mới.', { kind: 'warn' }); return; }
+    monCommit(() => {
+      const item = to.itemId ? screen.items.find(i => i.id === to.itemId)! : MON.addItem(screen, 'picture', MON.snap(to.x, mon.grid), MON.snap(to.y, mon.grid))!;
+      MON.setPicture(item, picture.id, picture.width, picture.height, dark ? 'lines' : 'gray', MON.clusterOf(screen.items, item));
+      // A background: under what is drawn already.
+      if (!to.itemId) MON.orderItem(screen, item.id, false);
+      if (mon.screenId === screen.id) mon.selected = item.id;
+    });
+    revealPropsForSelection(true);
+    if (note) toast(note, { kind: 'info', duration: 5000 });
+  } catch (err) {
+    notifyError(err instanceof Error ? err.message : 'Không đọc được file này.');
+  } finally { clearTimeout(wait); hideBusy(); }
+}
+
 function monAction(action: string): void {
   const item = monSelected(), screen = monScreen();
   if (action === 'undo' || action === 'redo') { monitorHistoryStep(action); return; }
   if (action === 'grid') { mon.grid = !mon.grid; monRenderBar(); return; }
-  if (!item) return;
+  if (!item || (action !== 'delete' && MON.isPipe(item))) return;
   monCommit(() => {
     if (action === 'copy') { const copy = MON.duplicateItem(screen, item.id); if (copy) mon.selected = copy.id; }
-    if (action === 'turn') MON.rotateItem(item, 90);
+    if (action === 'turn') MON.rotateItem(item, 90, MON.clusterOf(screen.items, item));
     if (action === 'front' || action === 'back') MON.orderItem(screen, item.id, action === 'front');
     if (action === 'delete') { MON.removeItem(screen, item.id); mon.selected = ''; }
   });
@@ -95,7 +141,7 @@ function monitorKey(e: KeyboardEvent): void {
   if (monDrag || (e.target as HTMLElement).closest('input, textarea, select') || document.querySelector('.modal-bg.show')) return;
   const mod = e.ctrlKey || e.metaKey, key = e.key.toLowerCase(), item = monSelected();
   const arrow = ({ arrowleft: [-1, 0], arrowright: [1, 0], arrowup: [0, -1], arrowdown: [0, 1] } as Record<string, [number, number]>)[key];
-  const focused = (e.target as Element).closest('#ms-svg [data-id]');
+  const focused = (e.target as Element).closest('#ms-svg [data-id]'), port = (e.target as Element).closest<SVGGElement>('#ms-svg [data-port]');
   let run: (() => void) | null = null;
   if (!mon.design) {
     if (key === 'escape') run = () => monSelect('');
@@ -104,14 +150,17 @@ function monitorKey(e: KeyboardEvent): void {
   else if (mod && key === 'y') run = () => monAction('redo');
   else if (mod && key === 'd') run = () => monAction('copy');
   else if (mod || e.altKey) return;
-  else if (key === 'escape') run = () => monSelect('');
+  else if (key === 'escape' && mon.piping) run = () => { if (mon.pipeFrom) { mon.pipeFrom = null; monRenderHint(); monRenderSelection(); } else monPiping(false); };
+  else if (port && (key === 'enter' || key === ' ')) run = () => monPortPicked(port);
+  else if (key === 'escape') run = () => { if (mon.attaching) { mon.attaching = false; monRenderHint(); } else monSelect(''); };
+  else if (focused && mon.attaching && (key === 'enter' || key === ' ')) run = () => monAttachTo(focused.getAttribute('data-id') || '');
   else if (focused && (key === 'enter' || key === ' ')) run = () => monSelect(focused.getAttribute('data-id') || '');
   else if (item && (key === 'delete' || key === 'backspace')) run = () => monAction('delete');
   else if (item && key === 'r') run = () => monAction('turn');
-  else if (item && arrow) run = () => monCommit(() => {
-    const by = e.shiftKey ? 1 : MON.GRID;
-    MON.setField(item, 'x', item.x + arrow[0] * by);
-    MON.setField(item, 'y', item.y + arrow[1] * by);
+  else if (item && arrow && !MON.isPipe(item)) run = () => monCommit(() => {
+    const by = e.shiftKey ? 1 : MON.GRID, group = MON.clusterOf(monScreen().items, item);
+    MON.setField(item, 'x', item.x + arrow[0] * by, group);
+    MON.setField(item, 'y', item.y + arrow[1] * by, group);
   });
   if (run) { e.preventDefault(); run(); }
 }
@@ -123,18 +172,18 @@ function monRenderBar(): void {
   if (!screens || !tools || !mode) return;
   screens.innerHTML = monScreens().map(s => `<button type="button" class="ms-btn" data-screen="${esc2(s.id)}" aria-pressed="${s.id === mon.screenId}">${esc2(s.name)}</button>`).join('')
     + (mon.design ? '<button type="button" class="ms-btn" data-screen="">+ Màn hình</button>' : '');
-  const item = monSelected(), full = !MON.room(monScreen());
-  const off = (action: string): boolean => (action === 'undo' || action === 'redo' ? !monitorHistoryCan(action) : action !== 'grid' && (!item || (action === 'copy' && full)));
+  const item = monSelected(), full = !MON.room(monScreen()), noCopy = !!item && MON.room(monScreen()) < MON.copiedWith(monScreen(), item).length;
+  const off = (action: string): boolean => (action === 'undo' || action === 'redo' ? !monitorHistoryCan(action) : action !== 'grid' && (!item || (action === 'copy' && noCopy) || (action !== 'delete' && MON.isPipe(item))));
   tools.innerHTML = mon.design ? MON_TOOLS.map(([action, text, title]) => `<button type="button" class="ms-btn" data-tool="${action}" title="${title}"${off(action) ? ' disabled' : ''}`
     + `${action === 'grid' ? ` aria-pressed="${mon.grid}"` : ''}>${text}</button>`).join('') : '';
   mode.textContent = mon.design ? 'Xong' : 'Thiết kế';
-  monEl('ms-lib')?.querySelectorAll('button').forEach(b => { b.disabled = full; });
+  monEl('ms-lib')?.querySelectorAll('button').forEach(b => { b.disabled = full; if (b.dataset.new === 'pipe') b.setAttribute('aria-pressed', String(mon.piping)); });
 }
 
 function monInitDesigner(panel: HTMLElement): void {
   const lib = monEl('ms-lib'), svg = monEl<SVGSVGElement>('ms-svg');
   if (!lib || !svg) return;
-  lib.innerHTML = '<h3>Kéo vào màn hình</h3><div class="ms-lib-grid">' + MON.TYPES.map(type =>
+  lib.innerHTML = '<h3>Kéo vào màn hình</h3><div class="ms-lib-grid">' + MON.TYPES.reduce<string[]>((all, type) => all.concat(type === 'pipeEnd' ? [type, 'pipe'] : type), []).map(type =>
     `<button type="button" data-new="${type}">${GrafcetStudioMonitorSymbols.icon(type)}<span>${esc2(MON.SPECS[type].name)}</span></button>`).join('') + '</div>';
   panel.querySelector('.ms-bar')?.addEventListener('click', e => {
     const button = (e.target as HTMLElement).closest<HTMLElement>('button');
@@ -180,14 +229,22 @@ function monInitDesigner(panel: HTMLElement): void {
     const button = (e.target as HTMLElement).closest<HTMLElement>('[data-new]');
     if (dragged) { dragged = false; return; }
     if (!button) return;
+    if (button.dataset.new === 'pipe') { monPiping(!mon.piping); return; }
     monAdd(button.dataset.new || '', mon.view.x + mon.view.w / 2, mon.view.y + mon.view.h / 2, true);
   });
+  const file = document.createElement('input');
+  file.type = 'file'; file.id = 'ms-file'; file.hidden = true;
+  // DWG and DXF can be picked too: the app then says what to do, instead of an empty folder.
+  file.accept = '.svg,.png,.jpg,.jpeg,.webp,.dwg,.dxf';
+  file.addEventListener('change', () => { void monPictureChosen(file); });
+  panel.appendChild(file);
   svg.addEventListener('pointerdown', monPointerDown);
   svg.addEventListener('pointermove', monPointerMove);
   svg.addEventListener('pointerup', monPointerUp);
   svg.addEventListener('pointercancel', monPointerUp);
   const props = monEl('monitor-props');
   props?.addEventListener('change', monPropChanged);
+  props?.addEventListener('input', e => { const input = e.target as HTMLInputElement; if (input.dataset.try !== undefined) monTry(Number(input.value) / 100); });
   props?.addEventListener('click', monPropClicked);
 }
 
@@ -197,19 +254,27 @@ function monPointerDown(e: PointerEvent): void {
   if (e.button > 1 || monDrag) return;
   const target = e.target as Element, node = target.closest<SVGGElement>('[data-id], [data-label]'), p = monPoint(e), id = (node && (node.dataset.id || node.dataset.label)) || '';
   const start = (kind: MonDrag['kind'], fromX: number, fromY: number, item?: MonItem): void => {
-    monDrag = { kind, item, before: JSON.stringify(monScreens()), startX: p.x, startY: p.y, fromX, fromY, moved: false, frame: 0, over: id };
+    monDrag = { kind, item, group: item ? MON.clusterOf(monScreen().items, item) : [], before: JSON.stringify(monScreens()), startX: p.x, startY: p.y, fromX, fromY, moved: false, frame: 0, over: id };
     (e.currentTarget as Element).setPointerCapture(e.pointerId);
     e.preventDefault();
   };
   // A field of the Properties panel being typed in is taken over first (its change event).
   if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
   if (!mon.design || e.button !== 0) { start('pan', mon.view.x, mon.view.y); return; }
+  if (mon.piping) {
+    const port = target.closest<SVGGElement>('[data-port]');
+    if (port) { e.preventDefault(); monPortPicked(port); } else start('pan', mon.view.x, mon.view.y);
+    return;
+  }
+  if (mon.attaching) { e.preventDefault(); if (node) monAttachTo(id); return; }
   const picked = monSelected();
   if (picked && target.closest('[data-handle]')) { start('size', 0, 0, picked); return; }
   if (node) {
     monSelect(id);
     const item = monSelected();
     if (!item) return;
+    // A pipe has no place of its own: it follows what it joins.
+    if (MON.isPipe(item)) { start('pan', mon.view.x, mon.view.y); return; }
     if (node.dataset.label) start('label', MON.numberOf(item, 'labelX'), MON.numberOf(item, 'labelY'), item);
     else start('move', item.x, item.y, item);
     return;
@@ -223,38 +288,126 @@ function monPointerMove(e: PointerEvent): void {
   if (!drag) return;
   const p = monPoint(e), dx = p.x - drag.startX, dy = p.y - drag.startY, item = drag.item;
   if (!drag.moved && Math.hypot(dx, dy) * monScale() < MON_DRAG_START) return;
+  // An axis tried out goes back first: things are dragged where they stand at the start.
+  if (!drag.moved && drag.kind !== 'pan' && mon.tries.size) { monTryReset(); monRenderProps(); }
   drag.moved = true;
   // startX / startY stay under the pointer: the view moves, not the point.
   if (drag.kind === 'pan') { monSetView(mon.view.x - dx, mon.view.y - dy, mon.view.w); return; }
   if (!item) return;
   if (drag.kind === 'move') {
-    MON.setField(item, 'x', MON.snap(drag.fromX + dx, mon.grid));
-    MON.setField(item, 'y', MON.snap(drag.fromY + dy, mon.grid));
+    MON.setField(item, 'x', MON.snap(drag.fromX + dx, mon.grid), drag.group);
+    MON.setField(item, 'y', MON.snap(drag.fromY + dy, mon.grid), drag.group);
   } else if (drag.kind === 'label') {
     MON.setField(item, 'labelX', Math.round(drag.fromX + dx));
     MON.setField(item, 'labelY', Math.round(drag.fromY + dy));
   } else {
     const local = MON.toLocal(item, p.x, p.y);
-    MON.resizeItem(item, local.x, local.y, mon.grid);
+    MON.resizeItem(item, local.x, local.y, mon.grid, drag.group);
   }
-  if (!drag.frame) drag.frame = requestAnimationFrame(() => { drag.frame = 0; if (monDrag === drag) monRedraw(item, drag.kind === 'size'); });
+  if (!drag.frame) drag.frame = requestAnimationFrame(() => { drag.frame = 0; if (monDrag === drag) monRedraw(drag.group, drag.kind === 'size'); });
 }
 
 /** Pixels per unit of the screen being drawn. */
 function monScale(): number { return monEl<SVGSVGElement>('ms-svg')?.getScreenCTM()?.a || 1; }
 
-/** While dragging only the dragged item and its label change, not the whole screen. */
-function monRedraw(item: MonItem, resized: boolean): void {
-  const node = mon.nodes.get(item.id), label = mon.labels.get(item.id);
-  if (node && resized) {
+/** While dragging only the dragged item, what it carries and their labels change, not the whole screen. */
+function monRedraw(group: MonItem[], resized: boolean): void {
+  const item = group[0], place = mon.places.get(item.id), carrier = monItem(item.parentId);
+  if (place && resized) {
     const holder = document.createElementNS('http://www.w3.org/2000/svg', 'g');
-    holder.innerHTML = monNodeHtml(item);
-    const fresh = holder.firstElementChild as SVGGElement;
-    node.replaceWith(fresh);
-    mon.nodes.set(item.id, fresh);
-  } else node?.setAttribute('transform', monPlace(item));
-  label?.setAttribute('transform', monLabelPlace(item));
+    holder.innerHTML = monNodeHtml(item, monBelow(), carrier);
+    monIndexNodes(holder);
+    place.replaceWith(holder.firstElementChild!);
+  } else place?.setAttribute('transform', monPlaceIn(item, carrier));
+  group.forEach(i => mon.labels.get(i.id)?.setAttribute('transform', monLabelPlace(i)));
+  monMovePipes(group);
   monRenderSelection();
+}
+
+// ---- Pipes -------------------------------------------------------------------------------------------------
+
+/** "Ống nối" on or off: while it is on, a click on a port and another one joins them. */
+function monPiping(on: boolean): void {
+  if (on) monSelect('');
+  mon.piping = on && MON.room(monScreen()) > 0;
+  mon.pipeFrom = null;
+  monRenderHint();
+  monRenderSelection();
+  monRenderBar();
+}
+
+/** The mode stays on, so several pipes can be drawn one after the other. */
+function monPortPicked(node: SVGGElement): void {
+  const end: GrafcetStudioMonitorScreen.PipeEnd = { itemId: node.dataset.of || '', port: Number(node.dataset.port) }, from = mon.pipeFrom;
+  const again = !!from && from.itemId === end.itemId && from.port === end.port;
+  if (from && !again) {
+    const problem = MON.joinProblem(monScreen(), from, end);
+    if (problem) { toast(problem, { kind: 'warn' }); return; }
+    mon.pipeFrom = null;
+    monCommit(() => { MON.addPipe(monScreen(), from, end); });
+    return;
+  }
+  mon.pipeFrom = again ? null : end;
+  monRenderHint();
+  monRenderSelection();
+}
+
+function monPipeProps(pipe: MonItem): string {
+  const end = (key: 'from' | 'to', label: string): string => {
+    const item = monItem(MON.endOf(pipe, key).itemId);
+    return `<div class="pg-row"><div class="pg-name">${label}</div><div class="pg-val"><span class="ms-filename">${esc2(item ? monItemName(item) : '?')}</span></div></div>`;
+  };
+  return monGroup('ms-item', 'Ống nối', end('from', 'Từ') + end('to', 'Tới')
+    + '<div class="ms-prop-actions"><button type="button" class="btn" data-do="turnpipe">Đổi chiều</button><button type="button" class="btn r" data-do="droppipe">Xoá ống</button></div>')
+    + '<div class="pg-hint">Ống tự đi theo khi dời thiết bị. Ống sáng khi cả hai phía thông tới bồn hoặc đầu ống, qua bơm đang chạy và van đang mở.</div>';
+}
+
+/** Which signals tell the state of a pump, mixer or valve: a wrong guess shows before the PLC is there. */
+function monRolesHint(item: MonItem): string {
+  const device = MON.deviceOf(item, mon.catalog), roles = device && GrafcetStudioMonitorLive.rolesFor(item, device.signals.map(s => s.name), monLibraryDevice(device.format));
+  if (!roles || !roles.process) return '';
+  const valve = roles.process === 'valve';
+  const found = [[valve ? 'đã mở' : 'đang chạy', roles.work], ['đã đóng', roles.home], [valve ? 'lệnh mở' : 'lệnh chạy', roles.toWork], ['lệnh đóng', roles.toHome], ['lỗi', roles.error]]
+    .filter(([, name]) => name).map(([what, name]) => what + ': ' + name);
+  return '<div class="pg-hint">' + esc2(found.length ? 'Đọc ' + found.join(', ') + '.' : 'Không nhận ra tín hiệu nào.') + ' Chưa đúng thì chọn lại ở Device Library, tab Monitor.</div>';
+}
+
+// ---- Clusters ----------------------------------------------------------------------------------------------
+
+/** "Chọn trên hình": the item clicked carries the picked one from now on. */
+function monAttachTo(id: string): void {
+  const item = monSelected();
+  if (!item || id === item.id) return;
+  let done = false;
+  monCommit(() => { done = MON.attachItem(monScreen(), item.id, id); });
+  const carrier = monItem(id);
+  toast(done ? 'Đã gắn vào ' + (carrier ? monItemName(carrier) : '') : 'Không gắn được: vật đó không mang vật khác, hoặc đang được vật này mang.', { kind: done ? 'success' : 'info' });
+}
+
+/** Moves the picked axis by hand, `at` 0 to 1 of its way, to see its cluster go along without a PLC. */
+function monTry(at: number): void {
+  const item = monSelected();
+  if (!item) return;
+  mon.tries.set(item.id, at);
+  monMove(item, at);
+  monRenderSelection();
+}
+
+function monTryReset(): void {
+  mon.tries.forEach((_, id) => { const item = monItem(id); if (item) monMove(item, 0); });
+  mon.tries.clear();
+  monRenderSelection();
+}
+
+function monClusterHtml(item: MonItem): string {
+  const screen = monScreen(), carried = MON.clusterOf(screen.items, item).length - 1, tried = Math.round((mon.tries.get(item.id) || 0) * 100);
+  return monGroup('ms-cluster', 'Cụm chuyển động', monChoice('parent', 'Gắn vào', monOption('', '(đứng riêng)', item.parentId || '')
+      + MON.carriersFor(screen, item).map(i => monOption(i.id, monItemName(i), item.parentId || '')).join(''))
+    + '<div class="ms-prop-actions">' + (MON.moves(item) ? `<label class="ms-try">Thử chuyển động<input type="range" id="ms-f-try" data-try min="0" max="100" value="${tried}"></label>` : '')
+    + `<button type="button" class="btn" data-do="attach">Chọn trên hình</button>`
+    + (item.parentId ? '<button type="button" class="btn" data-do="free">Tháo ra</button>' : '')
+    + (MON.moves(item) ? '<button type="button" class="btn" data-do="start">Về vị trí đầu</button>' : '') + '</div>'
+    + (carried ? `<div class="pg-hint">Đang mang ${carried} vật. Kéo, xoay, nhân đôi vật này thì chúng đi theo.</div>` : ''));
 }
 
 function monPointerUp(e: PointerEvent): void {
@@ -287,10 +440,24 @@ function monGroup(key: string, title: string, body: string): string {
   return `<div class="pg-cat" data-pg-cat="${key}"><div class="pg-cat-head" onclick="pgToggle(this)"><span class="pg-chev">&#9662;</span>${esc2(title)}</div><div class="pg-body">${body}</div></div>`;
 }
 
+/** Name of the picture, and what to do when there is none. */
+function monPictureRow(item: MonItem): string {
+  const id = MON.textOf(item, 'image'), view = id ? GrafcetStudioMonitorPictures.view(id, monPictureArrived) : null, lost = !!view && view.state === 'missing';
+  return `<div class="pg-row"><div class="pg-name">Ảnh</div><div class="pg-val"><span class="ms-filename${lost ? ' ms-lost' : ''}" title="${esc2(view ? view.name : '')}">${esc2(!view ? '(chưa chọn)' : lost ? 'Không tìm thấy ảnh' : view.name)}</span></div></div>`
+    + `<div class="ms-prop-actions"><button type="button" class="btn" data-do="picture">${lost || !view ? 'Chọn ảnh…' : 'Đổi ảnh…'}</button></div>`
+    + '<div class="pg-hint">' + (lost ? 'Ảnh không còn trong máy này. Chọn lại đúng file cũ thì mọi vật dùng ảnh đó đều hiện lại. ' : '') + 'Nhận SVG, PNG, JPG, WebP. Bản vẽ DWG/DXF phải xuất ra SVG trước.</div>';
+}
+
 function monFieldRow(item: MonItem, field: GrafcetStudioMonitorScreen.Field): string {
+  if (field.kind === 'picture') return monPictureRow(item);
   const value = MON.textOf(item, field.key);
   if (field.kind === 'flag') return monRow(field.key, field.label, `<input type="checkbox" class="pg-check" id="ms-f-${field.key}" data-field="${field.key}"${item.props[field.key] ? ' checked' : ''}>`);
   if (field.kind === 'choice') return monChoice(field.key, field.label, (field.choices || []).map(c => monOption(c[0], c[1], value)).join(''));
+  if (field.kind === 'signal') {
+    const signals = (MON.deviceOf(item, mon.catalog)?.signals || []).map(s => s.name), found = GrafcetStudioMonitorLive.robotSignal(field.key, signals);
+    return monChoice(field.key, field.label, monOption('', found ? 'Tự nhận: ' + found : '(không có)', value)
+      + (value && signals.indexOf(value) < 0 ? monOption(value, value + ' (không có trong struct)', value) : '') + signals.map(s => monOption(s, s, value)).join(''));
+  }
   if (field.kind === 'flow') {
     const unit = (id: string | null | undefined): string => (project.units || []).find(u => u.id === id)?.name || '';
     return monChoice(field.key, field.label, monOption('', '(chưa chọn)', value)
@@ -308,11 +475,11 @@ function monVariableRow(item: MonItem, source: 'device' | 'bool' | 'number'): st
       + (known ? '' : '<div class="pg-hint">Project không có biến này. Nếu đây là địa chỉ PLC thì vẫn dùng được.</div>');
   }
   const device = MON.deviceOf(item, mon.catalog), value = device ? device.label : current;
-  const list = (match: boolean): string => mon.catalog.devices.filter(d => (d.symbol === item.type) === match)
+  const list = (match: boolean): string => mon.catalog.devices.filter(d => (d.symbol === MON.kindOf(item.type)) === match)
     .map(d => monOption(d.label, d.comment ? d.label + ' ' + d.comment : d.label, value)).join('');
   const others = list(false);
   return monChoice('variable', 'Thiết bị', monOption('', '(chưa gán)', value) + (current && !device ? monOption(current, current + ' (không còn trong project)', value) : '')
-    + list(true) + (others ? `<optgroup label="Loại khác">${others}</optgroup>` : ''));
+    + list(true) + (others ? `<optgroup label="Loại khác">${others}</optgroup>` : '')) + monRolesHint(item);
 }
 
 function monRenderProps(): void {
@@ -337,12 +504,13 @@ function monFillProps(box: HTMLElement): void {
       + '<div class="pg-hint">Kéo ký hiệu từ thư viện vào, rồi chọn thiết bị ở đây. Bấm một vật để sửa.</div>';
     return;
   }
+  if (MON.isPipe(item)) { box.innerHTML = monPipeProps(item); return; }
   const spec = MON.specOf(item.type);
-  const fields = (spec ? spec.fields : []).filter(f => !/^label[XY]$/.test(f.key));
+  const fields = (spec ? spec.fields : []).filter(f => !f.hidden && !/^label[XY]$/.test(f.key));
   box.innerHTML = monGroup('ms-item', spec ? spec.name : 'Ký hiệu của bản mới hơn', (spec && spec.source ? monVariableRow(item, spec.source) : '')
-    + fields.map(f => monFieldRow(item, f)).join('')
+    + fields.map(f => monFieldRow(item, f) + (item.type === 'picture' && f.key === 'width' ? monInput('height', 'Cao', String(Math.round(MON.heightOf(item) * 100) / 100), 'inputmode="decimal"') : '')).join('')
     + (spec ? '' : '<div class="pg-hint">Bản app này chưa vẽ được ký hiệu này. Dữ liệu của nó vẫn được giữ.</div>'))
-    + monGroup('ms-place', 'Vị trí', monInput('x', 'X', String(Math.round(item.x))) + monInput('y', 'Y', String(Math.round(item.y))) + monInput('angle', 'Góc', String(item.angle)));
+    + monClusterHtml(item) + monGroup('ms-place', 'Vị trí', monInput('x', 'X', String(Math.round(item.x))) + monInput('y', 'Y', String(Math.round(item.y))) + monInput('angle', 'Góc', String(item.angle)));
 }
 
 function monPropChanged(e: Event): void {
@@ -353,7 +521,8 @@ function monPropChanged(e: Event): void {
   if (!item && key !== 'screenName') return;
   monCommit(() => {
     // A value that is not one is not taken; drawing the panel again puts the old one back.
-    if (item) MON.setField(item, key, value);
+    if (item && key === 'parent') MON.attachItem(monScreen(), item.id, String(value));
+    else if (item) MON.setField(item, key, value, MON.clusterOf(monScreen().items, item));
     else if (String(value).trim()) monScreen().name = MON.uniqueName(monScreens(), String(value).trim(), mon.screenId);
   }, undefined, false);
   // After the browser has moved the focus: Tab goes on to the next field instead of losing its place.
@@ -364,6 +533,13 @@ function monPropClicked(e: Event): void {
   if (!mon.design) { mlPaneClicked(e); return; }
   const action = (e.target as HTMLElement).closest<HTMLElement>('[data-do]')?.dataset.do;
   if (!action) return;
+  const item = monSelected();
+  if (action === 'attach') { mon.attaching = true; monRenderHint(); }
+  if (action === 'free' && item) monCommit(() => { MON.attachItem(monScreen(), item.id, ''); });
+  if (action === 'turnpipe' && item) monCommit(() => MON.turnPipe(item));
+  if (action === 'droppipe') monAction('delete');
+  if (action === 'picture' && item) monPickPicture(item.id);
+  if (action === 'start') { monTryReset(); monRenderProps(); }
   if (action === 'drop' && monScreens().length > 1) {
     monCommit(() => { project.monitorScreens = monScreens().filter(s => s.id !== mon.screenId); });
     toast('Đã xoá màn hình', { action: { label: 'Hoàn tác', run: () => { if (monitorTabOpen()) monitorHistoryStep('undo'); } } });

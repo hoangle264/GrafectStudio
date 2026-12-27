@@ -86,6 +86,9 @@ interface ImportRawProjectPayload {
   loadedBaseline?: GrafcetStudioProject.LoadedBaseline;
   codegenExport?: GrafcetStudioProject.CodegenExportSettings;
   monitorScreens?: unknown;
+  /** Pictures of the monitoring screens (monitor-picture.ts). */
+  monitorPictures?: unknown;
+  servoPoints?: GrafcetStudioProject.ServoPoint[];
   diagrams?: ImportRawDiagramEntry[];
 }
 
@@ -163,6 +166,9 @@ async function importProjectFile(raw: ImportProjectFile): Promise<void> {
   });
   if (!choice) return;
   const replace = choice === 'replace';
+  // Pictures first: they are written while waiting, everything after this happens in one go.
+  const pictures = await GrafcetStudioMonitorPictures.fromFile(raw.monitorPictures);
+  raw.monitorScreens = GrafcetStudioMonitorPictures.renamed(GrafcetStudioMonitorScreen.normalizeScreens(raw.monitorScreens), pictures.ids);
   const beforeImport = captureProjectSnapshot();
 
   if (replace) replaceProjectWithImport(raw);
@@ -174,7 +180,9 @@ async function importProjectFile(raw: ImportProjectFile): Promise<void> {
   saveProject(); renderTree(); renderTabs();
   const firstDiag = project.diagrams[0];
   if (firstDiag) openTab(firstDiag.id);
-  toast(`${replace ? 'Replaced' : 'Merged'}: ${raw.diagrams.length} diagrams, ${(raw.units || []).length} units`, {
+  toast(`${replace ? 'Replaced' : 'Merged'}: ${raw.diagrams.length} diagrams, ${(raw.units || []).length} units`
+    + (pictures.failed ? `. ${pictures.failed} ảnh máy không nhập được: file hỏng hoặc hết chỗ lưu` : ''), {
+    kind: pictures.failed ? 'warn' : 'success',
     action: { label: 'Undo', run: () => { restoreProjectSnapshot(beforeImport); toast('Import undone'); } }
   });
 }
@@ -201,6 +209,7 @@ function replaceProjectWithImport(raw: ImportProjectFile): void {
     loadedBaseline: raw.loadedBaseline ? JSON.parse(JSON.stringify(raw.loadedBaseline)) : undefined,
     codegenExport: raw.codegenExport ? JSON.parse(JSON.stringify(raw.codegenExport)) : undefined,
     monitorScreens: GrafcetStudioMonitorScreen.normalizeScreens(raw.monitorScreens),
+    servoPoints: JSON.parse(JSON.stringify(raw.servoPoints || [])),
     diagrams: []
   };
   if (raw.devCategories) (project as unknown as { devCategories?: unknown[] }).devCategories = raw.devCategories.map(c => ({ ...c }));
@@ -239,6 +248,9 @@ function mergeImportIntoProject(raw: ImportProjectFile): void {
     (raw.variables.imported || []).forEach(v => typeof upsertProjectVariable === 'function' ? upsertProjectVariable('imported', v as GrafcetStudioProject.ProjectVariable) : project.variables.imported.push(v as GrafcetStudioProject.ProjectVariable));
     (raw.variables.user || []).forEach(v => typeof upsertProjectVariable === 'function' ? upsertProjectVariable('user', v as GrafcetStudioProject.ProjectVariable) : project.variables.user.push(v as GrafcetStudioProject.ProjectVariable));
   }
+  // Points of servos that have none here yet.
+  const pointed = new Set((project.servoPoints || []).map(p => p.variable.toLowerCase()));
+  project.servoPoints = (project.servoPoints || []).concat((raw.servoPoints || []).filter(p => p && !pointed.has(String(p.variable).toLowerCase())));
   if (raw.ioMapping) {
     if (typeof ensureProjectIOMapping === 'function') ensureProjectIOMapping();
     project.ioMapping = JSON.parse(JSON.stringify(raw.ioMapping || { physicalIOs: [], entries: [] }));
@@ -284,7 +296,8 @@ function addImportedDiagram(d: ImportRawDiagramEntry, keepId: boolean, machineNa
   return newId;
 }
 
-function exportProject(): void {
+/** The project is taken as it is now; only its pictures are waited for. */
+async function exportProject(): Promise<void> {
   flushState(); // ensure active diagram is saved first
   const diagrams = project.diagrams.map(d => ({
     // Full diagram descriptor
@@ -329,16 +342,21 @@ function exportProject(): void {
     // Files unticked in the Generate dialog's Result step.
     codegenExport: project.codegenExport ? JSON.parse(JSON.stringify(project.codegenExport)) : undefined,
     monitorScreens: JSON.parse(JSON.stringify(project.monitorScreens || [])),
+    servoPoints: JSON.parse(JSON.stringify(project.servoPoints || [])),
     diagrams,
     version: '3.0',
     exported: new Date().toISOString()
   };
-  const blob = new Blob([JSON.stringify(exp, null, 2)], { type: 'application/json' });
+  const name = project.name.replace(/\s+/g, '_') + '.grafcet2';
+  const ids = GrafcetStudioMonitorPictures.idsOn(exp.monitorScreens);
+  const { pictures, missing } = ids.length ? await GrafcetStudioMonitorPictures.forFile(ids) : { pictures: [], missing: 0 };
+  const blob = new Blob([JSON.stringify(ids.length ? { ...exp, monitorPictures: pictures } : exp, null, 2)], { type: 'application/json' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
-  a.download = project.name.replace(/\s+/g, '_') + '.grafcet2';
+  a.download = name;
   a.click();
-  toast('Project exported (v3.0)');
+  if (missing) toast(`Project exported (v3.0), thiếu ${missing} ảnh máy: không tìm thấy trong máy này`, { kind: 'warn', duration: 8000 });
+  else toast('Project exported (v3.0)');
 }
 
 function exportHTML(): void {

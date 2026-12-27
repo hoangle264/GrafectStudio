@@ -48,6 +48,7 @@ Một file .xlsx là bản gốc cho Struct Data, bảng biến và IO Mapping. 
 | Flows *(2026-12-05)* | FlowCode, Name, Task, Comment, Diagram, Group | 1 flow = 1 diagram Macro. FlowCode + Diagram được Sync (`project.flowLinks`): diagram Word / Numeric lấy địa chỉ bước từ biến flow (DESIGN_FLOW_STRUCT.md) |
 | Relations *(2026-12-05, chưa code)* | Case, Source, Signal, OnOff, Targets, Var, Comment | Targets cho nhiều đích (`T1,T2,T3,T4`). Var chỉ Start/Interlock/Skip. Case = nhóm OR, Case trống = Bình thường |
 | Cases *(2026-12-05, chưa code)* | Case, When, Required | Các trường hợp cần xử lý (edge case) |
+| Points *(2026-12-27, tuỳ chọn)* | Variable, PointNo, Name, Position, Unit | Bảng điểm servo, chỉ cho màn hình Giám sát ([DESIGN_MONITOR_SCREEN.md](DESIGN_MONITOR_SCREEN.md)). Dòng sai chỉ cảnh báo. Xuất đè thì chép nguyên từ file cũ |
 | _Lists | (ẩn) | Danh sách thả xuống |
 
 ## Quy tắc kiểm tra khi đọc

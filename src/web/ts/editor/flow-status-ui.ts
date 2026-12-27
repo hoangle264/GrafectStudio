@@ -141,6 +141,11 @@ function flowStatusReset(): void {
   fs.library = null;
   fs.follow = true;
   fs.followKey = '';
+  flowStatusLoadLibrary();
+}
+
+/** Asks the host for Devices.json; the answer comes to flowStatusReceiveLibrary. */
+function flowStatusLoadLibrary(): void {
   const host = pmHost();
   if (!host || typeof cgGetCodegenAssets !== 'function') return;
   fs.libraryRequest = FS_LIBRARY_REQUEST + Date.now();
