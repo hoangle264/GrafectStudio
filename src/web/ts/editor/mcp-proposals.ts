@@ -4,6 +4,7 @@
 // Preview panel; nothing changes until the user presses Apply there. get_proposal_status reports what the user did.
 // Flow Relations proposals are checked against the linked workbook as read now, and Apply only opens the Flow
 // Relations view with the changes as an unsaved draft: writing the sheet stays the user's Save.
+// Monitoring screens: mcp-monitor.ts.
 
 interface McpFlowRelationsPrep {
   path: string;
@@ -63,10 +64,17 @@ async function mcpSubmitProposal(args: Record<string, unknown>): Promise<unknown
   const check = aiChatValidatePreview(proposal);
   if (!check.ok) return mcpRejected(check.errors, check.warnings);
   let warnings = check.warnings || [];
+  let details: Record<string, unknown> = {};
   if (proposal.intent === 'edit-flow-relations') {
     const prep = await mcpPrepareFlowRelations(proposal);
     if ('errors' in prep) return mcpRejected(prep.errors, prep.warnings);
     MCP_PROPOSAL_STATE.flowRelations[proposal.id] = prep;
+    warnings = warnings.concat(prep.warnings);
+  }
+  if (proposal.intent === 'edit-monitor-screen') {
+    const prep = await mcpPrepareMonitorScreen(proposal);
+    if ('errors' in prep) return mcpRejected(prep.errors);
+    details = prep.answer;
     warnings = warnings.concat(prep.warnings);
   }
   MCP_PROPOSAL_STATE.submitted[proposal.id] = true;
@@ -76,6 +84,7 @@ async function mcpSubmitProposal(args: Record<string, unknown>): Promise<unknown
     accepted: true,
     proposalId: proposal.id,
     status: 'pending',
+    ...details,
     warnings,
     note: proposal.intent === 'edit-flow-relations'
       ? 'Shown in the AI Preview panel. Apply opens Flow Relations with the changes as an unsaved draft; the workbook is written only when the user presses Save to Excel there.'
@@ -90,7 +99,7 @@ function mcpProposalStatus(args: Record<string, unknown>): unknown {
   const proposal = record.proposal;
   const prep = MCP_PROPOSAL_STATE.flowRelations[id];
   let status = 'pending';
-  if (proposal.status === 'applied') status = record.undone ? 'undone' : 'applied';
+  if (proposal.status === 'applied') status = record.undone || mcpMonitorUndone(id) ? 'undone' : 'applied';
   else if (proposal.status === 'discarded') status = 'discarded';
   else if (prep && prep.opening) status = 'applying';
   const result: Record<string, unknown> = { proposalId: id, intent: proposal.intent, status };
@@ -99,6 +108,7 @@ function mcpProposalStatus(args: Record<string, unknown>): unknown {
   if (status === 'applied' && proposal.intent === 'edit-flow-relations') {
     result.note = 'Loaded into Flow Relations as an unsaved draft. It is in the workbook only after the user presses Save to Excel.';
   }
+  if (status === 'applied' && proposal.intent === 'edit-monitor-screen') Object.assign(result, mcpMonitorApplied(id));
   return result;
 }
 

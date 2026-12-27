@@ -682,6 +682,8 @@
       case 'create-structure': return validateCreateStructurePreconditions(base.proposal, context);
       case 'create-diagram': return validateCreateDiagramPreconditions(base.proposal, context);
       case 'edit-flow-relations': return validateEditFlowRelationsPreconditions(base.proposal, context);
+      // The page checks and applies these (mcp-monitor.ts): it knows the variables, the drawing and the undo of the tab.
+      case 'edit-monitor-screen': return success(base.proposal.id, true, [], [], false);
       default: return fail(base.proposal.id, true, ['Unsupported proposal intent.']);
     }
   }
@@ -788,6 +790,7 @@
       case 'create-structure': return applyCreateStructure(base.proposal, context, preflight);
       case 'create-diagram': return applyCreateDiagram(base.proposal, context, preflight);
       case 'edit-flow-relations': return fail(base.proposal.id, false, ['Flow Relations proposals are applied from the AI Preview panel, which opens Flow Relations with the change as a draft.']);
+      case 'edit-monitor-screen': return fail(base.proposal.id, false, ['Monitoring screen proposals are applied from the AI Preview panel.']);
       default: return fail(base.proposal.id, false, ['Unsupported proposal intent.']);
     }
   }

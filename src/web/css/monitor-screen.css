@@ -86,7 +86,7 @@
 .ms-small{font-size:11px;}
 .ms-value{font-size:17px;font-weight:700;fill:#eef1f5;}
 .ms-value .ms-unit{font-size:12px;font-weight:400;fill:#8d95a1;}
-#ms-svg text{paint-order:stroke;stroke:#2b2f36;stroke-width:3px;stroke-linejoin:round;}
+:is(#ms-svg,.ms-still) text{paint-order:stroke;stroke:#2b2f36;stroke-width:3px;stroke-linejoin:round;}
 #ms-dots circle{fill:#4b525d;}
 .ms-frame{fill:#2b2f36;stroke:#59616d;}
 .ms-design .ms-frame{stroke:#93c5fd;}
@@ -201,3 +201,16 @@
 .ms-tagname{color:var(--text3);}
 .ms-sigval{text-align:right;color:var(--text2);}
 .ms-sigval.ms-set{color:var(--text);font-weight:700;}
+
+/* Preview of a proposed screen (mcp-monitor.ts): the same drawing, nothing to click */
+.ms-still{display:block;width:100%;height:auto;user-select:none;}
+.ms-still *{pointer-events:none;}
+.ms-mark{fill:none;stroke:var(--cyan);stroke-width:1.5;vector-effect:non-scaling-stroke;}
+.ms-mark-changed{stroke-dasharray:5 4;}
+.ai-ms-picture{margin-top:6px;border:1px solid var(--border);border-radius:var(--radius);background:var(--bg);overflow:hidden;}
+.ai-ms-foot{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:6px 0;color:var(--text2);font-size:var(--fs-xs);}
+.ai-ms-key{display:inline-block;width:22px;margin-right:5px;border-top:2px solid var(--cyan);vertical-align:middle;}
+.ai-ms-key-changed{margin-left:10px;border-top-style:dashed;}
+.ai-ms-removed{margin-bottom:8px;}
+.ai-screen-modal{width:min(96vw,calc((96vh - 60px) * 1.75));max-width:none;}
+.ai-screen-modal .modal-header{color:var(--text);font-weight:600;}

@@ -111,6 +111,8 @@ src/web/js/codegen/output-diff.js
 src/web/js/codegen/output-ladder.js
 src/web/js/codegen/export-select.js
 src/web/js/ai/mcp-read.js
+src/web/js/ai/monitor-screen-ops.js
+src/web/js/editor/mcp-monitor.js
 src/web/js/editor/mcp-tools.js
 src/web/js/editor/mcp-proposals.js
 src/web/js/ai/flow-relations-ops.js

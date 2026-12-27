@@ -39,6 +39,8 @@ const fs = {
   tags: new Set<string>(),
   library: null as GrafcetStudioDeviceLibrary.FileLibrary | null,
   libraryRequest: '',
+  /** Callers of flowStatusFreshLibrary still waiting. */
+  libraryWaiters: [] as (() => void)[],
   /** Time shown while the connection is lost. */
   frozenAt: 0,
   timer: 0,
@@ -153,6 +155,21 @@ function flowStatusLoadLibrary(): void {
   host.postMessage({ type: GrafcetStudioDeviceLibrary.LOAD_MESSAGE, payload: { requestId: fs.libraryRequest, path: cgGetCodegenAssets().deviceLibraryPath } });
 }
 
+/** Reads Devices.json again; false when it did not come in time or could not be read. */
+function flowStatusFreshLibrary(waitMs: number): Promise<boolean> {
+  if (!pmHost()) return Promise.resolve(false);
+  return new Promise(resolve => {
+    const done = (arrived: boolean): void => {
+      window.clearTimeout(timer);
+      fs.libraryWaiters = fs.libraryWaiters.filter(w => w !== waiter);
+      resolve(arrived && !!fs.library);
+    };
+    const waiter = (): void => done(true), timer = window.setTimeout(() => done(false), waitMs);
+    fs.libraryWaiters.push(waiter);
+    flowStatusLoadLibrary();
+  });
+}
+
 /** True when the answer was for the flow status table (device-library-ui.ts asks first). */
 function flowStatusReceiveLibrary(message: { requestId?: string; ok?: boolean; library?: GrafcetStudioDeviceLibrary.FileLibrary | null }): boolean {
   if (!message || !String(message.requestId || '').startsWith(FS_LIBRARY_REQUEST)) return false;
@@ -160,6 +177,7 @@ function flowStatusReceiveLibrary(message: { requestId?: string; ok?: boolean; l
     fs.library = message.ok ? message.library || null : null;
     fs.waits = {};
     if (typeof monitorLibraryChanged === 'function') monitorLibraryChanged();
+    fs.libraryWaiters.slice().forEach(waiter => waiter());
   }
   return true;
 }

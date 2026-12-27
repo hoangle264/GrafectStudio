@@ -102,7 +102,7 @@ namespace GrafcetStudioMonitorScreen {
   /** The kind whose devices this one shows: a rotary cylinder or a gripper is a cylinder device. */
   export function kindOf(type: string): string { return specOf(type)?.like || type; }
   /** An unknown kind of a later version may carry too: what it carries stays attached. */
-  function canCarry(type: string): boolean { const spec = specOf(type); return !spec || !!spec.carries; }
+  export function canCarry(type: string): boolean { const spec = specOf(type); return !spec || !!spec.carries; }
 
   /** The value a field takes for what was typed or loaded; undefined when it is not one. */
   export function fieldValue(field: Field, raw: unknown): Value | undefined {
@@ -116,6 +116,19 @@ namespace GrafcetStudioMonitorScreen {
     if (typeof raw !== 'string' && typeof raw !== 'number') return undefined;
     const value = String(raw);
     return field.kind === 'choice' && !(field.choices || []).some(c => c[0] === value) ? undefined : value;
+  }
+
+  /** Why `raw` is not a value of the field, '' = it is. For what an AI client sends: nothing is corrected here, unlike fieldValue. */
+  export function valueProblem(field: Field, raw: unknown): string {
+    if (field.kind === 'flag') return typeof raw === 'boolean' ? '' : 'must be true or false';
+    if (field.kind === 'number') {
+      if (raw === null && field.optional) return '';
+      const { min, max } = field, range = min !== undefined && max !== undefined ? ` from ${min} to ${max}` : '';
+      const fits = typeof raw === 'number' && Number.isFinite(raw) && raw >= (min ?? -Infinity) && raw <= (max ?? Infinity) && (!field.whole || Number.isInteger(raw));
+      return fits ? '' : 'must be a ' + (field.whole ? 'whole ' : '') + 'number' + range + (field.optional ? ', or null' : '');
+    }
+    if (field.kind === 'choice') return (field.choices || []).some(c => c[0] === raw) ? '' : 'must be one of ' + (field.choices || []).map(c => '"' + c[0] + '"').join(', ');
+    return typeof raw === 'string' ? '' : 'must be a string';
   }
 
   export function numberOf(item: Item, key: string): number { return Number(item.props[key]) || 0; }
@@ -224,13 +237,19 @@ namespace GrafcetStudioMonitorScreen {
 
   export function snap(value: number, on: boolean): number { return on ? Math.round(value / GRID) * GRID : Math.round(value); }
 
+  /** An item with the default settings of its kind, on no screen yet. */
+  export function itemOf(id: string, type: string, x: number, y: number): Item {
+    const item: Item = { id, type, x, y, angle: 0, props: {} };
+    (specOf(type)?.fields || []).forEach(field => { item.props[field.key] = field.def; });
+    return item;
+  }
+
   /** Null when the screen is full. A spot already taken moves on a little, so items added by click do not hide each other. */
   export function addItem(screen: Screen, type: string, x: number, y: number, variable?: string): Item | null {
     const spec = specOf(type);
     if (!spec || !room(screen)) return null;
     while (screen.items.some(i => i.x === x && i.y === y)) { x += 20; y += 20; }
-    const item: Item = { id: newId('mi'), type, x, y, angle: 0, props: {} };
-    spec.fields.forEach(field => { item.props[field.key] = field.def; });
+    const item = itemOf(newId('mi'), type, x, y);
     if (variable) item.variable = variable;
     keepInside([item]);
     screen.items.push(item);
@@ -311,16 +330,20 @@ namespace GrafcetStudioMonitorScreen {
   export function endOf(pipe: Item, key: 'from' | 'to'): PipeEnd { return pipe.props[key] as PipeEnd; }
   const sameEnd = (a: PipeEnd, b: PipeEnd): boolean => a.itemId === b.itemId && a.port === b.port;
 
+  /** The name says where the port is while the item is not turned; an AI client names ports by it. */
+  export interface NamedPort extends Port { name: string; }
+
   /** Ports in the item's own axes; none = pipes cannot be joined to it. The order is part of the saved project. */
-  export function portsOf(item: Item): Port[] {
+  export function portsOf(item: Item): NamedPort[] {
     const w = numberOf(item, 'width'), h = heightOf(item);
-    const side = (x: number): Port[] => [{ x: -x, y: 0, dx: -1, dy: 0 }, { x, y: 0, dx: 1, dy: 0 }];
+    const side = (x: number): NamedPort[] => [{ name: 'left', x: -x, y: 0, dx: -1, dy: 0 }, { name: 'right', x, y: 0, dx: 1, dy: 0 }];
     switch (item.type) {
       case 'pump': return side(18);
       case 'valve': return side(17);
       case 'pipeEnd': return side(w / 2);
       // Two in the lid, one low on each side, one in the bottom.
-      case 'tank': return [{ x: -w / 3, y: -h / 2, dx: 0, dy: -1 }, { x: w / 3, y: -h / 2, dx: 0, dy: -1 }, { x: -w / 2, y: h / 4, dx: -1, dy: 0 }, { x: w / 2, y: h / 4, dx: 1, dy: 0 }, { x: 0, y: h / 2, dx: 0, dy: 1 }];
+      case 'tank': return [{ name: 'topLeft', x: -w / 3, y: -h / 2, dx: 0, dy: -1 }, { name: 'topRight', x: w / 3, y: -h / 2, dx: 0, dy: -1 },
+        { name: 'left', x: -w / 2, y: h / 4, dx: -1, dy: 0 }, { name: 'right', x: w / 2, y: h / 4, dx: 1, dy: 0 }, { name: 'bottom', x: 0, y: h / 2, dx: 0, dy: 1 }];
       default: return [];
     }
   }
@@ -345,8 +368,9 @@ namespace GrafcetStudioMonitorScreen {
     });
   }
 
-  function joined(pipes: Item[], a: PipeEnd, b: PipeEnd): boolean {
-    return pipes.some(p => (sameEnd(endOf(p, 'from'), a) && sameEnd(endOf(p, 'to'), b)) || (sameEnd(endOf(p, 'from'), b) && sameEnd(endOf(p, 'to'), a)));
+  /** One of these items is a pipe between the two ports, whichever way it flows. */
+  export function joined(items: Item[], a: PipeEnd, b: PipeEnd): boolean {
+    return items.some(p => isPipe(p) && (sameEnd(endOf(p, 'from'), a) && sameEnd(endOf(p, 'to'), b) || sameEnd(endOf(p, 'from'), b) && sameEnd(endOf(p, 'to'), a)));
   }
 
   /** Why these two ports cannot be joined; '' = they can. */
@@ -354,13 +378,15 @@ namespace GrafcetStudioMonitorScreen {
     const ports = [from, to].map(end => { const item = screen.items.find(i => i.id === end.itemId); return item ? portsOf(item)[end.port] : undefined; });
     if (ports.some(p => !p)) return 'Đầu nối này không còn trên màn hình.';
     if (from.itemId === to.itemId) return 'Hai đầu nối phải ở hai vật khác nhau.';
-    if (joined(screen.items.filter(isPipe), from, to)) return 'Hai đầu nối này đã có ống.';
+    if (joined(screen.items, from, to)) return 'Hai đầu nối này đã có ống.';
     return room(screen) ? '' : 'Màn hình đã đủ ' + MAX_ITEMS + ' vật. Hãy thêm màn hình mới.';
   }
 
+  export function pipeOf(id: string, from: PipeEnd, to: PipeEnd): Item { return { id, type: 'pipe', x: 0, y: 0, angle: 0, props: { from: { ...from }, to: { ...to } } }; }
+
   export function addPipe(screen: Screen, from: PipeEnd, to: PipeEnd): Item | null {
     if (joinProblem(screen, from, to)) return null;
-    const pipe: Item = { id: newId('mi'), type: 'pipe', x: 0, y: 0, angle: 0, props: { from: { ...from }, to: { ...to } } };
+    const pipe = pipeOf(newId('mi'), from, to);
     screen.items.push(pipe);
     return pipe;
   }
@@ -447,6 +473,23 @@ namespace GrafcetStudioMonitorScreen {
   /** An empty frame: always drawn under the devices, whatever its place in the list. */
   export function isFrame(item: Item): boolean { return item.type === 'rect' && !item.parentId && numberOf(item, 'shade') === 0; }
 
+  /** What each item carries directly, in drawing order. */
+  export function carriedBy(items: Item[]): Map<string, Item[]> {
+    const below = new Map<string, Item[]>();
+    items.forEach(i => { if (i.parentId) { const list = below.get(i.parentId); if (list) list.push(i); else below.set(i.parentId, [i]); } });
+    return below;
+  }
+
+  /**
+   * Items that stand on their own in the order they are drawn, lowest first; the pipes are between `under` and `above`.
+   * Frames lie under everything. Pictures below every device lie under the frames as well, or they would hide them.
+   */
+  export function layersOf(items: Item[]): { under: Item[]; pipes: Item[]; above: Item[] } {
+    const roots = items.filter(i => !i.parentId && !isPipe(i)), firstUp = roots.findIndex(i => i.type !== 'picture' && !isFrame(i));
+    const isUnder = (item: Item, at: number): boolean => item.type === 'picture' && (firstUp < 0 || at < firstUp);
+    return { under: [...roots.filter(isUnder), ...roots.filter(isFrame)], pipes: items.filter(isPipe), above: roots.filter((i, at) => !isFrame(i) && !isUnder(i, at)) };
+  }
+
   export type Order = 'front' | 'forward' | 'backward' | 'back';
 
   /**
@@ -493,22 +536,33 @@ namespace GrafcetStudioMonitorScreen {
 
   function moveBy(group: Item[], dx: number, dy: number): void { group.forEach(i => { i.x = hundredth(i.x + dx); i.y = hundredth(i.y + dy); }); }
 
-  /** Turns an item about its own middle, and what it carries along with it. */
-  export function rotateItem(item: Item, degrees: number, group: Item[] = [item]): void {
+  function turnBy(item: Item, degrees: number, group: Item[]): void {
     const a = degrees * Math.PI / 180, cos = Math.cos(a), sin = Math.sin(a), { x, y } = item;
     group.forEach(i => {
       const dx = i.x - x, dy = i.y - y;
       if (i !== item) { i.x = hundredth(x + dx * cos - dy * sin); i.y = hundredth(y + dx * sin + dy * cos); }
       i.angle = turn(i.angle + degrees);
     });
+  }
+
+  /** Turns an item about its own middle, and what it carries along with it. */
+  export function rotateItem(item: Item, degrees: number, group: Item[] = [item]): void {
+    turnBy(item, degrees, group);
     keepInside(group);
   }
 
   /**
    * False when the text is not a value of the field (nothing changes). `group`: the item and what it carries
-   * (clusterOf), which goes along.
+   * (clusterOf), which goes along. All of it stays in the frame.
    */
   export function setField(item: Item, key: string, raw: unknown, group: Item[] = [item]): boolean {
+    if (!changeField(item, key, raw, group)) return false;
+    if (key === 'labelX' || key === 'labelY') keepLabelInside(item); else if (key !== 'variable') keepInside(group);
+    return true;
+  }
+
+  /** setField without the push back into the frame: where things end up is exactly what was asked for. */
+  export function changeField(item: Item, key: string, raw: unknown, group: Item[] = [item]): boolean {
     if (key === 'variable') {
       const name = String(raw ?? '').trim();
       if (name) item.variable = name; else delete item.variable;
@@ -517,16 +571,15 @@ namespace GrafcetStudioMonitorScreen {
     if (key === 'x' || key === 'y' || key === 'angle') {
       const value = fieldValue({ key, label: '', kind: 'number', def: 0 }, raw);
       if (typeof value !== 'number') return false;
-      if (key === 'angle') { rotateItem(item, value - item.angle, group); return true; }
+      if (key === 'angle') { turnBy(item, value - item.angle, group); return true; }
       moveBy(group.slice(1), key === 'x' ? value - item.x : 0, key === 'y' ? value - item.y : 0);
       item[key] = value;
-      keepInside(group);
       return true;
     }
     // A picture keeps its proportion: the height sets the width.
     if (item.type === 'picture' && key === 'height') {
       const height = fieldValue({ key, label: '', kind: 'number', def: 0 }, raw);
-      return typeof height === 'number' && setField(item, 'width', height / numberOf(item, 'ratio'), group);
+      return typeof height === 'number' && changeField(item, 'width', height / numberOf(item, 'ratio'), group);
     }
     const field = (specOf(item.type)?.fields || []).find(f => f.key === key);
     const value = field ? fieldValue(field, raw) : undefined;
@@ -537,7 +590,6 @@ namespace GrafcetStudioMonitorScreen {
     // A longer stroke or axis moves the spot things are fixed to: they keep their place on it.
     const by = carrySpot(item) - from, a = item.angle * Math.PI / 180;
     if (by) moveBy(group.slice(1), by * Math.cos(a), by * Math.sin(a));
-    if (key === 'labelX' || key === 'labelY') keepLabelInside(item); else keepInside(group);
     return true;
   }
 
@@ -572,6 +624,14 @@ namespace GrafcetStudioMonitorScreen {
 
   /** Where things are fixed to an item, along its own axis: the end of a rod, the slide of a servo. */
   function carrySpot(item: Item): number { return item.type === 'cylinder' ? cylinderHalf(item) + 18 : item.type === 'servo' ? 16 - numberOf(item, 'width') / 2 : 0; }
+
+  /** Where on the screen to put what the item is to carry: the end of a rod or arm, the slide of a servo, between the jaws. Null = no spot of its own. */
+  export function mountOf(item: Item): Point | null {
+    const at = item.type === 'cylinder' || item.type === 'servo' ? carrySpot(item) : item.type === 'rotary' || item.type === 'gripper' ? 28 : null;
+    if (at === null) return null;
+    const a = item.angle * Math.PI / 180;
+    return { x: hundredth(item.x + at * Math.cos(a)), y: hundredth(item.y + at * Math.sin(a)) };
+  }
 
   /** How far the moving part has gone from its start: along the item's axis, or turned about its middle. */
   export interface Motion { dx: number; deg: number; }
@@ -685,8 +745,10 @@ namespace GrafcetStudioMonitorScreen {
 
   function keepLabelInside(item: Item): void {
     if (!hasLabel(item)) return;
-    item.props.labelX = clamp(item.x + numberOf(item, 'labelX'), 0, FRAME.w - LABEL_W) - item.x;
-    item.props.labelY = clamp(item.y + numberOf(item, 'labelY'), 0, FRAME.h - LABEL_H) - item.y;
+    // Only a label that is outside is set: adding and subtracting x would change the last digits of any other.
+    const x = item.x + numberOf(item, 'labelX'), y = item.y + numberOf(item, 'labelY'), toX = clamp(x, 0, FRAME.w - LABEL_W), toY = clamp(y, 0, FRAME.h - LABEL_H);
+    if (Math.abs(toX - x) > 0.001) item.props.labelX = hundredth(toX - item.x);
+    if (Math.abs(toY - y) > 0.001) item.props.labelY = hundredth(toY - item.y);
   }
 
   function overlap(a: Box, b: Box): boolean { return a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h; }

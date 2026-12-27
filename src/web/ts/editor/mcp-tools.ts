@@ -14,6 +14,7 @@ interface McpToolOutcome { result: unknown; preview?: unknown; }
 const MCP_PERMISSION_WAIT_MS = 45000;
 const MCP_FLOW_RELATIONS_WAIT_MS = 20000;
 const MCP_GRANTS_WAIT_MS = 3000;
+const MCP_LIBRARY_WAIT_MS = 3000;
 
 const MCP_TOOL_STATE: {
   /** Open calls: the permission card each one waits on, if any. */
@@ -78,6 +79,8 @@ async function mcpCompute(tool: string, args: Record<string, unknown>): Promise<
     case 'get_flow_relations': return { result: await mcpFlowRelations(args) };
     case 'generate_preview': return mcpCodegenInput(args);
     case 'validate_project': return mcpValidateInput(args);
+    case 'get_monitor_symbols': return { result: GrafcetStudioAIMonitorScreen.symbols() };
+    case 'get_monitor_screens': return { result: await mcpMonitorScreens(args) };
     case 'submit_proposal': return { result: await mcpSubmitProposal(args) };
     case 'get_proposal_status': return { result: mcpProposalStatus(args) };
   }
@@ -104,6 +107,12 @@ function mcpDiagram(meta: GrafcetStudioProject.DiagramMeta): unknown {
     structuralFindings: aiFlowReviewRun(meta.id).findings,
     conventions: 'Empty transition condition is valid (true, or wait for the previous step to complete). The last step implicitly loops back to the initial step. An empty structuralFindings list means the app found no structural problem.'
   };
+}
+
+/** Devices.json is read first: it can name another symbol for a device, and the AI must see the one the tab uses. */
+async function mcpMonitorScreens(args: Record<string, unknown>): Promise<unknown> {
+  const read = await flowStatusFreshLibrary(MCP_LIBRARY_WAIT_MS);
+  return GrafcetStudioAIMonitorScreen.screens(project.monitorScreens, monProjectCatalog(), GrafcetStudioMcpRead.api.argString(args, 'screenId'), read);
 }
 
 /** One READ_FLOW_RELATIONS or CHECK_FLOW_RELATIONS round trip, answered through mcpOnFlowRelations. */

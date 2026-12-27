@@ -34,6 +34,9 @@ namespace GrafcetStudioMcpRead {
     review_diagram: { scopes: ['step'], title: 'AI wants the review of a diagram' },
     validate_project: { scopes: ALL_DATA_SCOPES, title: 'AI wants to check the whole project' },
     generate_preview: { scopes: ALL_DATA_SCOPES.concat([CODE_SCOPE]), title: 'AI wants to read the generated code' },
+    // What the app can draw, nothing of the project.
+    get_monitor_symbols: { scopes: [], title: 'AI reads the monitoring symbols' },
+    get_monitor_screens: { scopes: ['variable', 'diagram'], title: 'AI wants the monitoring screens' },
     // No permission card: the proposal itself is shown in the AI Preview panel, and nothing changes until Apply.
     submit_proposal: { scopes: [], title: 'AI proposes a change' },
     get_proposal_status: { scopes: [], title: 'AI asks what happened to its proposal' }

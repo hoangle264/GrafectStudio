@@ -106,12 +106,17 @@ function monSync(): void {
   mon.design = project.monitorScreens.every(s => !s.items.length);
 }
 
-function monReadCatalog(): void {
+/** What the project has to bind items to, as it is now. Also for the MCP tools, with the tab closed. */
+function monProjectCatalog(): GrafcetStudioMonitorScreen.Catalog {
   const cache = new Map<string, GrafcetStudioProject.DeviceSignal[]>();
-  mon.catalog = MON.catalog(gvtGetEntries().map(entry => ({
+  return MON.catalog(gvtGetEntries().map(entry => ({
     label: entry.label, format: entry.format, comment: String((entry.data as { comment?: string }).comment || ''),
     signals: entry.source === 'unit' ? gvtGetUnitSigList() : varsGetApi().gvtGetSigList(varsGetContext(), entry.data as GrafcetStudioProject.ProjectVariable, cache)
   })), format => GrafcetStudioDeviceLibrary.monitorRoles(monLibraryDevice(format))?.symbol || '');
+}
+
+function monReadCatalog(): void {
+  mon.catalog = monProjectCatalog();
   mon.points.clear();
   (project.servoPoints || []).forEach(p => { const key = String(p.variable).toLowerCase(); mon.points.set(key, (mon.points.get(key) || []).concat(p)); });
   mon.constants = GrafcetStudioConstants.numbers(project.constants);
@@ -167,14 +172,36 @@ function monFlowText(item: MonItem): GrafcetStudioMonitorSymbols.FlowText {
   };
 }
 
-function monLabelText(item: MonItem): GrafcetStudioMonitorSymbols.LabelText {
-  const device = MON.deviceOf(item, mon.catalog);
+/**
+ * What is needed to draw a screen. The functions that make its SVG take this and nothing of `mon`: the tab and the
+ * preview of an AI proposal (mcp-monitor.ts) are drawn by the same ones.
+ */
+interface MonView {
+  items: MonItem[];
+  below: Map<string, MonItem[]>;
+  find: (id: string | undefined) => MonItem | undefined;
+  catalog: GrafcetStudioMonitorScreen.Catalog;
+  stops: (item: MonItem) => GrafcetStudioMonitorLive.Stop[];
+  /** The item can be picked: with the mouse and with Tab. */
+  acts: (item: MonItem) => boolean;
+  /** Called when a picture that was not read yet is there. */
+  arrived: (id: string) => void;
+}
+
+/** The screen of the tab. */
+function monTabView(): MonView {
+  const items = monScreen().items;
+  return { items, below: MON.carriedBy(items), find: monItem, catalog: mon.catalog, stops: monStops, acts: item => mon.design || monOpens(item), arrived: monPictureArrived };
+}
+
+function monLabelText(item: MonItem, catalog: GrafcetStudioMonitorScreen.Catalog): GrafcetStudioMonitorSymbols.LabelText {
+  const device = MON.deviceOf(item, catalog);
   return { tag: item.variable || '?', name: device ? device.comment : '', state: device ? '–' : MON_UNASSIGNED };
 }
 
-function monItemName(item: MonItem): string {
+function monItemName(item: MonItem, find = monItem): string {
   const kind = MON.specOf(item.type)?.name || 'Ký hiệu của bản mới hơn';
-  if (MON.isPipe(item)) return kind + ' ' + (['from', 'to'] as const).map(key => { const end = monItem(MON.endOf(item, key).itemId); return end ? monItemName(end) : '?'; }).join(' → ');
+  if (MON.isPipe(item)) return kind + ' ' + (['from', 'to'] as const).map(key => { const end = find(MON.endOf(item, key).itemId); return end ? monItemName(end, find) : '?'; }).join(' → ');
   return [kind, item.variable || MON.textOf(item, item.type === 'text' ? 'text' : 'label')].filter(Boolean).join(' ');
 }
 
@@ -187,21 +214,26 @@ function monPlaceIn(item: MonItem, carrier?: MonItem): string {
   const p = MON.toLocal(carrier, item.x, item.y);
   return monPlace({ ...item, x: p.x, y: p.y, angle: item.angle - carrier.angle });
 }
-const monItem = (id: string | undefined): MonItem | undefined => (id ? monScreen().items.find(i => i.id === id) : undefined);
+function monItem(id: string | undefined): MonItem | undefined { return id ? monScreen().items.find(i => i.id === id) : undefined; }
 const monLabelPlace = (item: MonItem): string => `translate(${item.x + MON.numberOf(item, 'labelX')} ${item.y + MON.numberOf(item, 'labelY')})`;
+
+/** Points of a servo item, by what monReadCatalog read last. */
+function monStopsNow(item: MonItem): GrafcetStudioMonitorLive.Stop[] {
+  const key = (item.variable || '').toLowerCase();
+  return MON.kindOf(item.type) === 'servo' ? GrafcetStudioMonitorLive.stopsOf(item, mon.uses.get(key) || [], mon.points.get(key), mon.constants) : [];
+}
 
 function monStops(item: MonItem): GrafcetStudioMonitorLive.Stop[] {
   if (MON.kindOf(item.type) !== 'servo') return [];
-  const key = (item.variable || '').toLowerCase();
   let stops = mon.stops.get(item.id);
-  if (!stops) mon.stops.set(item.id, stops = GrafcetStudioMonitorLive.stopsOf(item, mon.uses.get(key) || [], mon.points.get(key), mon.constants));
+  if (!stops) mon.stops.set(item.id, stops = monStopsNow(item));
   return stops;
 }
 
-function monPictureText(item: MonItem): GrafcetStudioMonitorSymbols.PictureText {
+function monPictureText(item: MonItem, arrived: (id: string) => void): GrafcetStudioMonitorSymbols.PictureText {
   const id = MON.textOf(item, 'image');
   if (!id) return { href: '', note: 'Chưa chọn ảnh' };
-  const view = GrafcetStudioMonitorPictures.view(id, monPictureArrived);
+  const view = GrafcetStudioMonitorPictures.view(id, arrived);
   return { href: view.url, note: view.state === 'missing' ? 'Không tìm thấy ảnh' : '' };
 }
 
@@ -211,7 +243,7 @@ function monPictureArrived(id: string): void {
   const shows = (item: MonItem | undefined): boolean => !!item && item.type === 'picture' && item.props.image === id;
   monScreen().items.filter(shows).forEach(item => {
     const node = mon.nodes.get(item.id), b = MON.boxOf(item);
-    if (node) node.innerHTML = `<rect class="ms-hit" x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" rx="4"/>` + GrafcetStudioMonitorSymbols.symbol(item, undefined, [], monPictureText(item));
+    if (node) node.innerHTML = `<rect class="ms-hit" x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" rx="4"/>` + GrafcetStudioMonitorSymbols.symbol(item, undefined, [], monPictureText(item, monPictureArrived));
     if (node) monKeepPictures(node);
   });
   if (mon.design && shows(monSelected())) monRenderProps();
@@ -228,18 +260,11 @@ function monKeepPictures(root: Element): void {
 }
 
 /** An item with everything it carries: that lies in a group of its own, which goes with the moving part. */
-function monNodeHtml(item: MonItem, below: Map<string, MonItem[]>, carrier?: MonItem): string {
-  const b = MON.boxOf(item), carried = (below.get(item.id) || []).map(i => monNodeHtml(i, below, item)).join('');
-  const act = mon.design || monOpens(item), stops = monStops(item).map(s => s.at);
-  return `<g data-at="${esc2(item.id)}" transform="${monPlaceIn(item, carrier)}"><g class="ms-item${act ? ' ms-act' : ''}" data-id="${esc2(item.id)}"${act ? ` tabindex="0" role="button" aria-label="${esc2(monItemName(item))}"` : ''}>`
-    + `<rect class="ms-hit" x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" rx="4"/>${GrafcetStudioMonitorSymbols.symbol(item, item.type === 'step' ? monFlowText(item) : undefined, stops, item.type === 'picture' ? monPictureText(item) : undefined)}</g>${carried ? `<g class="ms-moves">${carried}</g>` : ''}</g>`;
-}
-
-/** What each item carries directly, in drawing order. */
-function monBelow(): Map<string, MonItem[]> {
-  const below = new Map<string, MonItem[]>();
-  monScreen().items.forEach(i => { if (i.parentId) { const list = below.get(i.parentId); if (list) list.push(i); else below.set(i.parentId, [i]); } });
-  return below;
+function monNodeHtml(view: MonView, item: MonItem, carrier?: MonItem): string {
+  const b = MON.boxOf(item), carried = (view.below.get(item.id) || []).map(i => monNodeHtml(view, i, item)).join('');
+  const act = view.acts(item), stops = view.stops(item).map(s => s.at);
+  return `<g data-at="${esc2(item.id)}" transform="${monPlaceIn(item, carrier)}"><g class="ms-item${act ? ' ms-act' : ''}" data-id="${esc2(item.id)}"${act ? ` tabindex="0" role="button" aria-label="${esc2(monItemName(item, view.find))}"` : ''}>`
+    + `<rect class="ms-hit" x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" rx="4"/>${GrafcetStudioMonitorSymbols.symbol(item, item.type === 'step' ? monFlowText(item) : undefined, stops, item.type === 'picture' ? monPictureText(item, view.arrived) : undefined)}</g>${carried ? `<g class="ms-moves">${carried}</g>` : ''}</g>`;
 }
 
 function monIndexNodes(root: Element): void {
@@ -264,13 +289,13 @@ function monMove(item: MonItem, at: number): void {
   [node, place].forEach(e => e.querySelectorAll<SVGElement>(':scope > .ms-moves').forEach(part => { part.style.transform = css; }));
 }
 
-function monLabelHtml(item: MonItem): string {
-  return `<g class="ms-item ms-label ms-act${item.type === 'pump' || item.type === 'mixer' ? ' ms-motor' : ''}" data-label="${esc2(item.id)}" transform="${monLabelPlace(item)}">${GrafcetStudioMonitorSymbols.deviceLabel(item, monLabelText(item))}</g>`;
+function monLabelHtml(view: MonView, item: MonItem): string {
+  return `<g class="ms-item ms-label ms-act${item.type === 'pump' || item.type === 'mixer' ? ' ms-motor' : ''}" data-label="${esc2(item.id)}" transform="${monLabelPlace(item)}">${GrafcetStudioMonitorSymbols.deviceLabel(item, monLabelText(item, view.catalog))}</g>`;
 }
 
-function monPipeHtml(pipe: MonItem): string {
-  const route = MON.routeOf(pipe, monItem);
-  return route ? `<g class="ms-item ms-pipe" data-id="${esc2(pipe.id)}"${mon.design ? ` tabindex="0" role="button" aria-label="${esc2(monItemName(pipe))}"` : ''}>${GrafcetStudioMonitorSymbols.pipe(route)}</g>` : '';
+function monPipeHtml(view: MonView, pipe: MonItem): string {
+  const route = MON.routeOf(pipe, view.find);
+  return route ? `<g class="ms-item ms-pipe" data-id="${esc2(pipe.id)}"${view.acts(pipe) ? ` tabindex="0" role="button" aria-label="${esc2(monItemName(pipe, view.find))}"` : ''}>${GrafcetStudioMonitorSymbols.pipe(route)}</g>` : '';
 }
 
 /** Draws the way of the pipes at these items again, after the items were moved. */
@@ -285,22 +310,21 @@ function monMovePipes(items: MonItem[]): void {
   });
 }
 
+/** Everything on a screen, lowest first. Labels lie above it all: nothing hides the name of a device. */
+function monScreenHtml(view: MonView): string {
+  const { under, pipes, above } = MON.layersOf(view.items), draw = (item: MonItem): string => monNodeHtml(view, item);
+  return under.map(draw).join('') + pipes.map(p => monPipeHtml(view, p)).join('') + above.map(draw).join('')
+    + view.items.filter(MON.hasLabel).map(i => monLabelHtml(view, i)).join('');
+}
+
 function monRenderScreen(): void {
   const svg = monEl<SVGSVGElement>('ms-svg');
   if (!svg) return;
   const screen = monScreen();
-  // Frames lie under everything, labels above: neither hides a device.
-  // Pictures below every device lie under the frames as well, or they would hide them.
-  const roots = screen.items.filter(i => !i.parentId && !MON.isPipe(i)), firstUp = roots.findIndex(i => i.type !== 'picture' && !MON.isFrame(i));
-  const isUnder = (item: MonItem, at: number): boolean => item.type === 'picture' && (firstUp < 0 || at < firstUp);
-  const below = monBelow(), draw = (item: MonItem): string => monNodeHtml(item, below);
   // Everything is drawn at its start again.
   mon.motion.clear(); mon.tries.clear(); mon.stops.clear(); mon.nodes.clear(); mon.places.clear();
-  // ms-lines: the darker a spot, the less of it is seen through, all in one light colour. White and empty paper vanish.
-  svg.innerHTML = '<defs><filter id="ms-lines" x="0" y="0" width="1" height="1" color-interpolation-filters="sRGB"><feColorMatrix values="0 0 0 0 .87 0 0 0 0 .9 0 0 0 0 .93 -.2126 -.7152 -.0722 1 0"/></filter>'
-    + (mon.design ? '<pattern id="ms-dots" width="20" height="20" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r="1"/></pattern>' : '') + '</defs>' + ['ms-frame', mon.design ? 'ms-dots' : ''].filter(Boolean).map(cls => `<rect class="${cls}" width="${MON.FRAME.w}" height="${MON.FRAME.h}"/>`).join('')
-    + roots.filter(isUnder).map(draw).join('') + roots.filter(MON.isFrame).map(draw).join('') + screen.items.filter(MON.isPipe).map(monPipeHtml).join('') + roots.filter((i, at) => !MON.isFrame(i) && !isUnder(i, at)).map(draw).join('')
-    + screen.items.filter(MON.hasLabel).map(monLabelHtml).join('') + '<g id="ms-badges"></g><g id="ms-over"></g>';
+  svg.innerHTML = (mon.design ? '<defs><pattern id="ms-dots" width="20" height="20" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r="1"/></pattern></defs>' : '') + ['ms-frame', mon.design ? 'ms-dots' : ''].filter(Boolean).map(cls => `<rect class="${cls}" width="${MON.FRAME.w}" height="${MON.FRAME.h}"/>`).join('')
+    + monScreenHtml(monTabView()) + '<g id="ms-badges"></g><g id="ms-over"></g>';
   monIndexNodes(svg);
   mon.images.forEach((image, id) => { if (!image.isConnected) mon.images.delete(id); });
   mon.labels = new Map(Array.from(svg.querySelectorAll<SVGGElement>('[data-label]')).map(e => [e.dataset.label || '', e] as [string, SVGGElement]));

@@ -1,7 +1,7 @@
 ﻿namespace GrafcetStudioAIContracts {
   export const schemaVersion = '1.0.0';
 
-  export type AiIntent = 'create-variable' | 'clone-variable' | 'map-io' | 'create-flow' | 'create-structure' | 'create-diagram' | 'edit-flow-relations';
+  export type AiIntent = 'create-variable' | 'clone-variable' | 'map-io' | 'create-flow' | 'create-structure' | 'create-diagram' | 'edit-flow-relations' | 'edit-monitor-screen';
   export type AiProposalStatus = 'draft' | 'validated' | 'applied' | 'discarded' | 'invalid';
 
   export interface AiContextSelection {
@@ -111,8 +111,17 @@
     operations: FlowRelationOperation[];
   }
 
+  /** Changes to one monitoring screen, or a new one (docs/DESIGN_MCP.md 8.3). The operations are checked in monitor-screen-ops.ts. */
+  export interface EditMonitorScreenProposalData {
+    screenId?: string;
+    /** Of the screen as get_monitor_screens gave it; needed with screenId. */
+    revision?: string;
+    newScreen?: { name: string };
+    operations: Record<string, unknown>[];
+  }
+
   export type AiProposalData = CreateVariableProposalData | CloneVariableProposalData | MapIOProposalData | CreateFlowProposalData | CreateStructureProposalData
-    | CreateDiagramProposalData | EditFlowRelationsProposalData;
+    | CreateDiagramProposalData | EditFlowRelationsProposalData | EditMonitorScreenProposalData;
 
   export interface AiProposal {
     schemaVersion: string;
@@ -152,7 +161,7 @@
     validateAiProposal(value: unknown): ValidationResult<AiProposal>;
   }
 
-  const intents: readonly AiIntent[] = ['create-variable', 'clone-variable', 'map-io', 'create-flow', 'create-structure', 'create-diagram', 'edit-flow-relations'];
+  const intents: readonly AiIntent[] = ['create-variable', 'clone-variable', 'map-io', 'create-flow', 'create-structure', 'create-diagram', 'edit-flow-relations', 'edit-monitor-screen'];
   const proposalStatuses: readonly AiProposalStatus[] = ['draft', 'validated', 'applied', 'discarded', 'invalid'];
 
   function isRecord(value: unknown): value is Record<string, unknown> {
@@ -349,6 +358,20 @@
     if (value.op === 'add' && value.var === 'Wait' && value.step == null) errors.push(path + '.step is required for Var Wait (the step of the flow that waits).');
   }
 
+  function validateEditMonitorScreen(value: Record<string, unknown>, errors: string[], path: string): void {
+    const text = function(key: string): boolean { return isString(value[key]) && !!String(value[key]).trim(); };
+    const extra = Object.keys(value).filter(function(key) { return ['screenId', 'revision', 'newScreen', 'operations'].indexOf(key) < 0; });
+    if (extra.length) errors.push(path + ' has unknown fields: ' + extra.join(', ') + '.');
+    if (value.newScreen != null) {
+      if (value.screenId != null || value.revision != null) errors.push(path + ' takes either newScreen, or screenId with revision, not both.');
+      if (!isRecord(value.newScreen) || !isString(value.newScreen.name) || !value.newScreen.name.trim()) errors.push(path + '.newScreen must be { name }.');
+      else if (Object.keys(value.newScreen).length > 1) errors.push(path + '.newScreen takes only name; what is on the screen goes into operations.');
+    } else if (!text('screenId')) errors.push(path + ' needs screenId with revision (a screen that is there), or newScreen: { name }.');
+    else if (!text('revision')) errors.push(path + '.revision is missing: call get_monitor_screens with this screenId and send the revision it returns.');
+    if (!Array.isArray(value.operations) || value.operations.length === 0) errors.push(path + '.operations must be a non-empty array.');
+    else value.operations.forEach(function(operation, index) { if (!isRecord(operation)) errors.push(path + '.operations[' + index + '] must be an object.'); });
+  }
+
   function validateProposalData(intent: AiIntent, value: unknown, errors: string[]): value is AiProposalData {
     if (!isRecord(value)) {
       errors.push('proposal.data must be an object.');
@@ -381,6 +404,9 @@
       case 'edit-flow-relations':
         if (!Array.isArray(value.operations) || value.operations.length === 0) errors.push('proposal.data.operations must be a non-empty array.');
         else value.operations.forEach(function(operation, index) { validateFlowRelationOperation(operation, errors, 'proposal.data.operations[' + index + ']'); });
+        break;
+      case 'edit-monitor-screen':
+        validateEditMonitorScreen(value, errors, 'proposal.data');
         break;
       default:
         errors.push('proposal.intent is not supported.');

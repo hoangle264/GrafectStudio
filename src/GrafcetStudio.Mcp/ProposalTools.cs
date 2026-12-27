@@ -34,7 +34,14 @@ public sealed class ProposalTools
         "- edit-flow-relations: { operations: [ { op: \"add\" | \"update\" | \"delete\", flow (the target flow code), row? (Relations row number from get_flow_relations; " +
         "update and delete), var? (Start, Interlock or Wait; add only), source? (a flow code or \"External\"), signal? (e.g. \"S3.Done\"), on?, case?, orGroup?, " +
         "step? (Wait only), comment? } ] }. Checked with the Flow Relations checks against the linked workbook. Apply only opens Flow Relations with the change " +
-        "as a draft: the workbook is written when the user presses Save to Excel.";
+        "as a draft: the workbook is written when the user presses Save to Excel.\n" +
+        "- edit-monitor-screen: draws or changes one monitoring screen (the \"Giám sát\" tab). { screenId, revision, operations } for a screen that is there, or " +
+        "{ newScreen: { name }, operations }. Call get_monitor_symbols (kinds, settings, sizes, ports, layout rules) and get_monitor_screens (devices; with screenId the items and the revision) first. " +
+        "operations run one after the other, all or nothing: { op: \"add\", ref (a name of your own), type, x, y, angle?, variable?, carrier?, props? }, " +
+        "{ op: \"update\", id, x?, y?, angle?, variable?, carrier?, props? } (\"\" takes variable or carrier away; what the item carries moves along), { op: \"remove\", id }, " +
+        "{ op: \"connect\", from: { item, port }, to: { item, port } } (a pipe), { op: \"order\", id, to: \"front\" | \"forward\" | \"backward\" | \"back\" }. " +
+        "Where an id is asked for, a ref of an earlier add works too. You cannot see the picture: the answer has the box of every item touched and what overlaps, " +
+        "so when overlaps or warnings come back, tell the user or send a better proposal. After Apply, get_proposal_status gives the real ids and the new revision.";
 
     private readonly AppConnection _app;
 

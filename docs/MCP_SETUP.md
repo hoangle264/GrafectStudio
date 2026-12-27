@@ -12,14 +12,27 @@ Các tool hiện có. Tool đọc không sửa gì; tool đề xuất chỉ đư
 | `list_units`, `list_diagrams`, `get_diagram` | Unit, danh sách sơ đồ, nội dung một sơ đồ |
 | `list_variables`, `get_io_mapping`, `list_device_types` | Biến, gán IO, kiểu thiết bị |
 | `get_flow_relations` | Flow Relations của workbook Excel đã liên kết |
+| `get_monitor_symbols` | Các ký hiệu vẽ được trong tab Giám sát và quy tắc bố cục. Không gửi dữ liệu project, không hỏi quyền. |
+| `get_monitor_screens` | Danh sách màn hình giám sát và thiết bị; hoặc mọi vật của một màn hình. Dùng quyền **Variables** và **Diagram info**. |
 | `review_diagram`, `validate_project` | Rà lỗi một sơ đồ; chạy các bước kiểm tra của Generate cho cả project |
 | `generate_preview` | Sinh code `keyence` hoặc `siemens-lad` của một unit để AI đọc. Không ghi file. Cần quyền riêng **Generated PLC code**: cho phép mọi dữ liệu project khác vẫn không cho đọc code. |
-| `submit_proposal` | Đề xuất một thay đổi: tạo biến, nhân bản biến, gán IO, tạo kiểu thiết bị, tạo sơ đồ rỗng, thêm step/transition vào sơ đồ đã có, sửa Flow Relations. App kiểm tra rồi hiện ở khung AI Preview. |
+| `submit_proposal` | Đề xuất một thay đổi: tạo biến, nhân bản biến, gán IO, tạo kiểu thiết bị, tạo sơ đồ rỗng, thêm step/transition vào sơ đồ đã có, sửa Flow Relations, vẽ hoặc sửa một màn hình Giám sát. App kiểm tra rồi hiện ở khung AI Preview. |
 | `get_proposal_status` | Cho AI biết đề xuất đang chờ, đã Apply hay đã bị bỏ. |
 
 Lần đầu AI đọc một loại dữ liệu, khung AI Preview hiện thẻ xin quyền kèm đúng dữ liệu sẽ gửi. Chọn **Allow once**, **Allow this session**, **Allow for this project** hoặc **Deny**. Nếu không trả lời trong 45 giây, AI nhận lỗi và có thể hỏi lại. Nút **Revoke** thu hồi mọi quyền đã cấp.
 
 Đề xuất của AI hiện thành thẻ trong khung AI Preview, có **Apply**, **Edit**, **Discard** và **Undo** sau khi Apply. Đề xuất sửa Flow Relations hiện bảng các dòng thêm (xanh), sửa (vàng), xoá (đỏ); **Apply** mở trang Flow Relations với thay đổi là bản nháp, bạn xem lại rồi bấm **Save to Excel** mới ghi vào file.
+
+Đề xuất màn hình Giám sát hiện **hình vẽ** của màn hình sau khi sửa: vật mới viền liền, vật đổi viền đứt, kèm danh sách vật bị xoá và cảnh báo chồng lấn. Bấm **Enlarge** để xem lớn. **Apply** mở tab Giám sát ở đúng màn hình đó.
+
+- Màn hình đã đổi sau khi AI gửi: nếu không đụng tới vật trong đề xuất, lần bấm Apply đầu chỉ vẽ lại hình, bấm lần nữa mới ghi. Nếu bạn đã sửa đúng những vật đó thì đề xuất bị từ chối và phần bạn sửa được giữ.
+- **Undo** trên thẻ chỉ trả lại màn hình đó. Trong tab, ở chế độ Thiết kế, Ctrl+Z cũng được.
+- AI không thêm ảnh máy được: bạn tự thêm, AI dời và đổi cỡ được.
+
+Câu mẫu:
+- "Vẽ màn hình giám sát cho trạm cấp phôi, gồm CY01, CY02, SV01 và đèn đủ phôi."
+- "Các thiết bị chưa nằm trên màn hình nào thì vẽ vào một màn hình mới, gom theo trạm."
+- "Trên màn hình Trạm cấp phôi, dời các vật đang chồng lên nhau ra."
 
 ### Quy ước của app
 

@@ -374,6 +374,7 @@ function aiChatRenderPreview(proposal: AiChatProposal): string {
   if (proposal.intent === 'create-flow') return aiChatRenderFlowPreview(data as unknown as GrafcetStudioAIContracts.CreateFlowProposalData);
   if (proposal.intent === 'create-diagram') return aiChatRenderDiagramPreview(data as unknown as GrafcetStudioAIContracts.CreateDiagramProposalData);
   if (proposal.intent === 'edit-flow-relations') return aiFlowRelationsPreviewHtml(proposal);
+  if (proposal.intent === 'edit-monitor-screen') return aiMonitorPreviewHtml(proposal);
   return '<pre class="ai-preview-json">' + aiChatEscape(JSON.stringify(data, null, 2)) + '</pre>';
 }
 
@@ -525,7 +526,10 @@ function aiChatRenderList(items: unknown[] | undefined, className: string): stri
 }
 
 function aiChatCanApply(record: AiChatProposalRecord | null): boolean {
-  if (!record || !record.preview || !record.preview.ok || record.proposal.status !== 'validated') return false;
+  if (!record || !record.preview || record.proposal.status !== 'validated') return false;
+  // Refused because the user changed the same item: Apply can work again once that is taken back.
+  if (record.proposal.intent === 'edit-monitor-screen') return aiMonitorReady(record.proposal.id);
+  if (!record.preview.ok) return false;
   return record.proposal.intent !== 'edit-flow-relations' || aiFlowRelationsReady(record.proposal.id);
 }
 
@@ -535,7 +539,8 @@ function aiChatRenderProposal(record: AiChatProposalRecord): string {
   const appliedOrDiscarded = proposal.status === 'applied' || proposal.status === 'discarded';
   const canApply = aiChatCanApply(record) && !appliedOrDiscarded;
   // Flow Relations edits were checked against the workbook as read when they arrived: ask the AI for a new one instead.
-  const canEdit = !appliedOrDiscarded && proposal.intent !== 'edit-flow-relations';
+  // A monitoring screen is easier to correct with the mouse, after Apply.
+  const canEdit = !appliedOrDiscarded && proposal.intent !== 'edit-flow-relations' && proposal.intent !== 'edit-monitor-screen';
   const form = record.editing && !record.editJson ? aiChatRenderEditForm(proposal) : '';
   const editBox = record.editing
     ? (form
@@ -553,12 +558,12 @@ function aiChatRenderProposal(record: AiChatProposalRecord): string {
     aiChatRenderList(preview.errors, 'ai-errors') +
     (record.editError ? aiChatRenderList([record.editError], 'ai-errors') : '') +
     (record.undoError ? aiChatRenderList([record.undoError], 'ai-errors') : '') +
-    (record.undone ? '<div class="ai-proposal-summary">Undone. The project was restored to its state before Apply.</div>' : '') +
+    (record.undone ? '<div class="ai-proposal-summary">Undone. The ' + (aiMonitorCanUndo(proposal.id) ? 'screen' : 'project') + ' was restored to its state before Apply.</div>' : '') +
     '<div class="ai-proposal-actions">' +
       '<button class="btn a" onclick="aiChatApplyProposal(\'' + aiChatEscape(proposal.id) + '\')" ' + (canApply ? '' : 'disabled') + '>Apply</button>' +
       '<button class="btn r" onclick="aiChatDiscardProposal(\'' + aiChatEscape(proposal.id) + '\')" ' + (appliedOrDiscarded ? 'disabled' : '') + '>Discard</button>' +
       '<button class="btn" onclick="aiChatEditProposal(\'' + aiChatEscape(proposal.id) + '\')" ' + (canEdit ? '' : 'disabled') + '>Edit</button>' +
-      (record.undo && !record.undone ? '<button class="btn" onclick="aiChatUndoProposal(\'' + aiChatEscape(proposal.id) + '\')">Undo</button>' : '') +
+      ((record.undo || aiMonitorCanUndo(proposal.id)) && !record.undone ? '<button class="btn" onclick="aiChatUndoProposal(\'' + aiChatEscape(proposal.id) + '\')">Undo</button>' : '') +
     '</div>' + editBox;
 }
 
@@ -613,6 +618,12 @@ function aiChatSnapshotMatches(snapshot: AiProjectSnapshot): boolean {
 
 function aiChatUndoProposal(proposalId: string): void {
   const record = AI_CHAT_STATE.proposals[proposalId];
+  if (record && !record.undone && aiMonitorCanUndo(proposalId)) {
+    record.undoError = aiMonitorUndo(proposalId);
+    record.undone = !record.undoError;
+    aiChatRender();
+    return;
+  }
   if (!record || !record.undo || record.undone) return;
   if (!aiChatSnapshotMatches(record.undo.after)) {
     record.undoError = 'The project changed after this proposal was applied; undoing now would discard those edits. Revert them first, or undo manually.';
@@ -649,6 +660,11 @@ function aiChatApplyProposal(proposalId: string): void {
   }
   if (record.proposal.intent === 'edit-flow-relations') {
     record.preview = aiFlowRelationsApply(record.proposal);
+    aiChatRender();
+    return;
+  }
+  if (record.proposal.intent === 'edit-monitor-screen') {
+    record.preview = aiMonitorApply(record.proposal);
     aiChatRender();
     return;
   }
