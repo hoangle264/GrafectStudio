@@ -22,7 +22,10 @@ interface MonNew { type: string; x: number; y: number; ghost: HTMLElement | null
 const MON_DRAG_START = 4;
 const MON_TOOLS: [action: string, text: string, title: string][] = [
   ['undo', 'Hoàn tác', 'Ctrl+Z'], ['redo', 'Làm lại', 'Ctrl+Y'], ['copy', 'Nhân đôi', 'Ctrl+D'], ['turn', 'Xoay 90°', 'R'],
-  ['front', 'Lên trên', 'Vẽ đè lên các vật khác'], ['back', 'Xuống dưới', 'Nằm dưới các vật khác'], ['delete', 'Xoá', 'Delete'], ['grid', 'Bắt lưới', 'Vị trí chẵn 5 px']];
+  ['forward', 'Ra trước', 'Ra trước vật đang đè lên nó, từng vật một (Ctrl+])'], ['backward', 'Ra sau', 'Ra sau vật nằm ngay dưới nó, từng vật một (Ctrl+[)'],
+  ['front', 'Trước nhất', 'Đè lên mọi vật khác (Ctrl+Shift+])'], ['back', 'Sau cùng', 'Nằm dưới mọi vật khác (Ctrl+Shift+[)'], ['delete', 'Xoá', 'Delete'], ['grid', 'Bắt lưới', 'Vị trí chẵn 5 px']];
+
+const monOrder = (action: string): GrafcetStudioMonitorScreen.Order | null => (action === 'front' || action === 'forward' || action === 'backward' || action === 'back' ? action : null);
 
 let monDrag: MonDrag | null = null;
 let monNew: MonNew | null = null;
@@ -113,7 +116,7 @@ async function monPictureChosen(input: HTMLInputElement): Promise<void> {
       const item = to.itemId ? screen.items.find(i => i.id === to.itemId)! : MON.addItem(screen, 'picture', MON.snap(to.x, mon.grid), MON.snap(to.y, mon.grid))!;
       MON.setPicture(item, picture.id, picture.width, picture.height, dark ? 'lines' : 'gray', MON.clusterOf(screen.items, item));
       // A background: under what is drawn already.
-      if (!to.itemId) MON.orderItem(screen, item.id, false);
+      if (!to.itemId) MON.orderItem(screen, item.id, 'back');
       if (mon.screenId === screen.id) mon.selected = item.id;
     });
     revealPropsForSelection(true);
@@ -128,10 +131,11 @@ function monAction(action: string): void {
   if (action === 'undo' || action === 'redo') { monitorHistoryStep(action); return; }
   if (action === 'grid') { mon.grid = !mon.grid; monRenderBar(); return; }
   if (!item || (action !== 'delete' && MON.isPipe(item))) return;
+  const order = monOrder(action);
   monCommit(() => {
     if (action === 'copy') { const copy = MON.duplicateItem(screen, item.id); if (copy) mon.selected = copy.id; }
     if (action === 'turn') MON.rotateItem(item, 90, MON.clusterOf(screen.items, item));
-    if (action === 'front' || action === 'back') MON.orderItem(screen, item.id, action === 'front');
+    if (order) MON.orderItem(screen, item.id, order);
     if (action === 'delete') { MON.removeItem(screen, item.id); mon.selected = ''; }
   });
 }
@@ -149,6 +153,8 @@ function monitorKey(e: KeyboardEvent): void {
   } else if (mod && key === 'z') run = () => monAction(e.shiftKey ? 'redo' : 'undo');
   else if (mod && key === 'y') run = () => monAction('redo');
   else if (mod && key === 'd') run = () => monAction('copy');
+  // The key by its place: with Shift, or on another layout, it types something else.
+  else if (mod && !e.altKey && item && (e.code === 'BracketRight' || e.code === 'BracketLeft')) run = () => monAction(e.code === 'BracketRight' ? (e.shiftKey ? 'front' : 'forward') : e.shiftKey ? 'back' : 'backward');
   else if (mod || e.altKey) return;
   else if (key === 'escape' && mon.piping) run = () => { if (mon.pipeFrom) { mon.pipeFrom = null; monRenderHint(); monRenderSelection(); } else monPiping(false); };
   else if (port && (key === 'enter' || key === ' ')) run = () => monPortPicked(port);
@@ -173,7 +179,8 @@ function monRenderBar(): void {
   screens.innerHTML = monScreens().map(s => `<button type="button" class="ms-btn" data-screen="${esc2(s.id)}" aria-pressed="${s.id === mon.screenId}">${esc2(s.name)}</button>`).join('')
     + (mon.design ? '<button type="button" class="ms-btn" data-screen="">+ Màn hình</button>' : '');
   const item = monSelected(), full = !MON.room(monScreen()), noCopy = !!item && MON.room(monScreen()) < MON.copiedWith(monScreen(), item).length;
-  const off = (action: string): boolean => (action === 'undo' || action === 'redo' ? !monitorHistoryCan(action) : action !== 'grid' && (!item || (action === 'copy' && noCopy) || (action !== 'delete' && MON.isPipe(item))));
+  const stuck = (action: string): boolean => { const order = monOrder(action); return !!order && !!item && !MON.canOrder(monScreen(), item, order); };
+  const off = (action: string): boolean => (action === 'undo' || action === 'redo' ? !monitorHistoryCan(action) : action !== 'grid' && (!item || stuck(action) || (action === 'copy' && noCopy) || (action !== 'delete' && MON.isPipe(item))));
   tools.innerHTML = mon.design ? MON_TOOLS.map(([action, text, title]) => `<button type="button" class="ms-btn" data-tool="${action}" title="${title}"${off(action) ? ' disabled' : ''}`
     + `${action === 'grid' ? ` aria-pressed="${mon.grid}"` : ''}>${text}</button>`).join('') : '';
   mode.textContent = mon.design ? 'Xong' : 'Thiết kế';

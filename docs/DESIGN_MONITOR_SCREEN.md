@@ -110,7 +110,7 @@ Dùng lại PLC Monitor ([DESIGN_PLC_MONITOR.md](DESIGN_PLC_MONITOR.md)); **C# k
 - Biến chất lượng xấu hoặc mất kết nối → vật chuyển xám, hiện giờ của giá trị cuối.
 - Tín hiệu nào là Work / Home / lệnh / điểm / lỗi: suy từ tên (LSH, LSL, INP, PointNo) và `Devices.json`. Chỉ đọc tín hiệu struct thật sự có.
 - Tab Giám sát mở nhưng đang xem tab khác: vẫn đọc màn hình đó để thời gian không bị ngắt, chỉ không vẽ. Đóng tab: chỉ còn đọc các biến cảnh báo.
-- Bấm một thiết bị thì đọc thêm mọi tín hiệu của nó để hiện ở khung chi tiết.
+- Khung chi tiết không liệt kê tín hiệu của thiết bị (nhiều quá, khó đọc), nên bấm vào thiết bị cũng không đọc thêm tín hiệu nào của nó.
 
 | Vật | Trạng thái lấy từ |
 |---|---|
@@ -132,7 +132,8 @@ Dùng lại PLC Monitor ([DESIGN_PLC_MONITOR.md](DESIGN_PLC_MONITOR.md)); **C# k
 
 ## 5. Thiết kế màn hình
 - Kéo ký hiệu vào, chọn thiết bị ở khung bên phải. "Thêm thiết bị còn thiếu" đặt sẵn mọi thiết bị chưa có trên màn hình.
-- Hoàn tác, làm lại, nhân đôi, xoay, thứ tự trên dưới, bắt lưới 5 px, zoom, nhiều màn hình.
+- Hoàn tác, làm lại, nhân đôi, xoay, bắt lưới 5 px, zoom, nhiều màn hình.
+- Thứ tự lớp: "Ra trước" / "Ra sau" đi qua từng vật đang chồng lên nhau (`Ctrl+]` / `Ctrl+[`), "Trước nhất" / "Sau cùng" đi hết (thêm `Shift`). Nút mờ khi không còn vật nào để vượt qua. Vật nằm trong cụm chỉ đổi thứ tự với vật cùng cha. Ba thứ có lớp cố định: khung rỗng và ống luôn dưới thiết bị, nhãn luôn trên cùng.
 - Thanh dưới luôn hiện số vật, ví dụ "24/300 vật". Đủ 300 thì khoá thư viện, Nhân đôi và "Thêm thiết bị còn thiếu", kèm câu nhắc thêm màn hình mới. Màn hình Import đã quá 300 vẫn mở đủ, chỉ không thêm được nữa.
 - Khi thiết kế, các trục đứng ở vị trí đầu; thanh "Thử chuyển động" cho xem cụm chạy mà không cần PLC.
 - Bấm step trong khung chi tiết thì mở đúng sơ đồ và step đó.
@@ -246,7 +247,8 @@ Chưa đo: tải OPC UA thật. Giới hạn PLC khoảng 2.000 mục theo dõi.
 ## 7. Hình thức (theo mẫu WWTP-01 DCS)
 | Phần | Quy định |
 |---|---|
-| Nền | canvas `#2b2f36`, khung `#30353d`, thanh `#23272d`, viền `#3d434d` |
+| Trong khung 1280 × 720 | nền `#2b2f36`, viền `#59616d`; mọi màu ở các dòng dưới là của phần này |
+| Quanh khung (thanh nút, thư viện, vùng trống, danh sách cảnh báo, dòng trạng thái) | dùng biến màu của app (`--bg`, `--s1`, `--s2`, `--border`, `--text`, `--blue`), không ghi màu riêng; nút đang bật nền `--blue2`. Riêng đỏ / vàng của cảnh báo giống trong khung |
 | Chữ | mono cho tag, giá trị, nhãn; Segoe UI cho câu giải thích. Tiêu đề mục: chữ hoa nhỏ, xám `#8d95a1` |
 | Nhãn thiết bị | không khung, 4 dòng: tag đậm, tên chữ hoa nhỏ, trạng thái, thông tin. Chỉ có khung khi lỗi hoặc đang chọn |
 | Ký hiệu | nét `#c7ced8` 1.6 px, thân `#3a3f47`; bơm, van, cánh khuấy, tay kẹp đang chạy thì thân sáng `#9aa3ae` |
@@ -257,7 +259,7 @@ Chưa đo: tải OPC UA thật. Giới hạn PLC khoảng 2.000 mục theo dõi.
 | Bồn | mức `#5b6b7d`, chọn được màu chất lỏng (nước, hoá chất, bùn); vạch ngưỡng H / L vàng |
 | Màu unit | vạch 3 px: U01 `#2dd4bf`, U02 `#818cf8`, U03 `#c084fc`, U04 `#fb923c`, sau đó lặp lại |
 | Cảnh báo | đỏ `#f87171` + ô vuông 1; vàng `#facc15` + tam giác 2; chỉ ký hiệu chưa xem mới nhấp nháy |
-| Khung phải | mặc định: danh sách thiết bị + nhãn trạng thái; chọn vật: faceplate (cột mức, PV, ngưỡng), tín hiệu, step điều khiển |
+| Khung phải | mặc định: danh sách thiết bị + nhãn trạng thái; chọn vật: faceplate (cột mức, PV, ngưỡng), thời gian, step điều khiển; không liệt kê tín hiệu của thiết bị |
 
 Khác ISA-101 một chỗ, theo mẫu: chữ RUN của động cơ màu **xanh lá**. Màu đỏ và vàng vẫn chỉ dành cho cảnh báo.
 

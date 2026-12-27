@@ -444,12 +444,49 @@ namespace GrafcetStudioMonitorScreen {
 
   // ---- Changing an item ------------------------------------------------------------------------------------
 
-  /** Drawing order is the order in the list. */
-  export function orderItem(screen: Screen, id: string, front: boolean): void {
-    const at = screen.items.findIndex(i => i.id === id);
-    if (at < 0) return;
-    const [item] = screen.items.splice(at, 1);
-    if (front) screen.items.push(item); else screen.items.unshift(item);
+  /** An empty frame: always drawn under the devices, whatever its place in the list. */
+  export function isFrame(item: Item): boolean { return item.type === 'rect' && !item.parentId && numberOf(item, 'shade') === 0; }
+
+  export type Order = 'front' | 'forward' | 'backward' | 'back';
+
+  /**
+   * Where an item goes in the list without it, null = it is there already. Drawing order is the order in the list, among
+   * the items with the same carrier. One step passes the next item that overlaps: passing any other would show nothing.
+   */
+  function orderTarget(items: Item[], item: Item, order: Order): number | null {
+    const at = items.indexOf(item), rest = items.filter(i => i !== item);
+    const inLayer = (i: Item): boolean => !isPipe(i) && i.parentId === item.parentId && isFrame(i) === isFrame(item);
+    if (at < 0 || isPipe(item)) return null;
+    if (order === 'front') return rest.some((i, n) => n >= at && inLayer(i)) ? rest.length : null;
+    if (order === 'back') return rest.some((i, n) => n < at && inLayer(i)) ? 0 : null;
+    // What overlaps counts for the item in the same layer that carries it.
+    const byId = new Map(items.map(i => [i.id, i] as [string, Item])), group = clusterOf(items, item), boxes = group.map(bareExtentOf), covers = new Set<Item>();
+    rest.forEach(i => {
+      if (isPipe(i) || group.indexOf(i) >= 0) return;
+      const b = bareExtentOf(i);
+      if (!boxes.some(a => overlap(a, b))) return;
+      let top: Item | undefined = i;
+      while (top && top.parentId !== item.parentId) top = byId.get(top.parentId || '');
+      if (top && inLayer(top)) covers.add(top);
+    });
+    if (order === 'forward') {
+      const next = rest.findIndex((i, n) => n >= at && covers.has(i));
+      return next < 0 ? null : next + 1;
+    }
+    const under = rest.map((i, n) => (n < at && covers.has(i) ? n : -1)).filter(n => n >= 0), passed = under.pop();
+    if (item.type !== 'picture' || item.parentId) return passed === undefined ? null : passed;
+    // A picture below every device also lies under pipes and frames, so it goes as far down as it can.
+    const to = passed === undefined ? 0 : under.length ? under[under.length - 1] + 1 : 0;
+    return passed !== undefined || rest.some((i, n) => n < at && inLayer(i) && i.type !== 'picture') ? to : null;
+  }
+
+  export function canOrder(screen: Screen, item: Item, order: Order): boolean { return orderTarget(screen.items, item, order) !== null; }
+
+  export function orderItem(screen: Screen, id: string, order: Order): void {
+    const item = screen.items.find(i => i.id === id), to = item ? orderTarget(screen.items, item, order) : null;
+    if (!item || to === null) return;
+    screen.items.splice(screen.items.indexOf(item), 1);
+    screen.items.splice(to, 0, item);
   }
 
   const hundredth = (value: number): number => Math.round(value * 100) / 100;
@@ -652,12 +689,14 @@ namespace GrafcetStudioMonitorScreen {
     item.props.labelY = clamp(item.y + numberOf(item, 'labelY'), 0, FRAME.h - LABEL_H) - item.y;
   }
 
+  function overlap(a: Box, b: Box): boolean { return a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h; }
+
   const isGround = (item: Item): boolean => item.type === 'rect' || item.type === 'picture';
   /** Places taken by items. Blocks and pictures do not count: they are backgrounds, things stand on them. */
   function takenBy(items: Item[]): Box[] { return items.filter(i => !isGround(i) && !isPipe(i)).map(extentOf); }
   function isFree(box: Box, taken: Box[]): boolean {
     return box.x >= 0 && box.y >= 0 && box.x + box.w <= FRAME.w && box.y + box.h <= FRAME.h
-      && !taken.some(b => box.x < b.x + b.w && b.x < box.x + box.w && box.y < b.y + b.h && b.y < box.y + box.h);
+      && !taken.some(b => overlap(box, b));
   }
 
   /** Moves an item just added by a click to the free spot nearest to where it is. No free spot = it stays. */

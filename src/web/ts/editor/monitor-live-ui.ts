@@ -91,7 +91,7 @@ function mlBindFlows(): void {
 
 function mlTags(): string[] {
   mlBindFlows();
-  const tags = new Set(LIVE.tagsToRead(ml.bounds, mlShownScreen(), mon.selected));
+  const tags = new Set(LIVE.tagsToRead(ml.bounds, mlShownScreen()));
   ml.flows.forEach(({ watch, waits }) => {
     if (watch.reason) return;
     watch.steps.forEach(s => tags.add(s.tag));
@@ -404,7 +404,9 @@ function mlBuildPane(box: HTMLElement): void {
   const back = '<button type="button" class="btn" data-back>Danh sách thiết bị</button>';
   const chip = (id: string): MlCell => () => {
     const b = ml.byId.get(id), t = b && b.roles && ml.tracks.get(mlTrackKey(b));
-    if (!b || !t || !mlShows()) return [b ? '–' : MON_UNASSIGNED];
+    // Before a connection nothing is bound: the project says whether the device is there.
+    const shown = monItem(id);
+    if (!b || !t || !mlShows()) return [shown && MON.deviceOf(shown, mon.catalog) ? '–' : MON_UNASSIGNED];
     const { text, tone } = LIVE.shownState(b.item, t.state, monStops(b.item));
     return mlAlarmOf(b) ? ['LỖI', 'ms-err'] : [text, t.lost || tone === 'off' ? 'ms-off' : tone ? 'ms-' + tone : ''];
   };
@@ -413,7 +415,7 @@ function mlBuildPane(box: HTMLElement): void {
     const devices = monScreen().items.filter(i => MON.specOf(i.type)?.source === 'device');
     html = monGroup('ms-devices', 'Thiết bị', devices.map(i => `<button type="button" class="ms-dev" data-pick="${esc2(i.id)}"><span><b>${esc2(i.variable || '?')}</b>`
       + `<small>${esc2(MON.deviceOf(i, mon.catalog)?.comment || '')}</small></span>${cell('ms-chip' + (i.type === 'pump' || i.type === 'mixer' ? ' ms-motor' : ''), chip(i.id))}</button>`).join('')
-      + '<div class="pg-hint">' + (devices.length ? 'Bấm một thiết bị để xem tín hiệu.' : 'Màn hình này chưa có thiết bị.') + '</div>');
+      + '<div class="pg-hint">' + (devices.length ? 'Bấm một thiết bị để xem chi tiết.' : 'Màn hình này chưa có thiết bị.') + '</div>');
   } else if (item.type === 'step') {
     const id = MON.textOf(item, 'flowId'), known = (project.diagrams || []).some(d => d.id === id);
     html = monGroup('ms-face', 'Step của flow', `<div class="ms-face"><b>${esc2(monFlowText(item).title)}</b></div>`
@@ -436,14 +438,13 @@ function mlBuildPane(box: HTMLElement): void {
           const t = state(), here = !!t && !t.lost && t.state.point === p.point;
           return [(p.position === null ? '–' : LIVE.numberText(p.position) + (p.unit ? ' ' + p.unit : '')) + (here ? (t!.state.key === 'go' ? ' ← đang tới' : ' ←') : ''), here ? 'ms-here' : ''];
         })).join('')) : '')
-        + monGroup('ms-signals', 'Tín hiệu', device.signals.map(s => mlSignalRow(s.name, s.comment, b.tags[s.name], device.label + '.' + s.name, cell)).join(''))
         + monGroup('ms-uses', 'Step điều khiển', uses.map(u => `<button type="button" class="ms-use" data-flow="${esc2(u.flowId)}" data-step="${esc2(u.stepId)}">`
           + `<span>${esc2((flows.size > 1 ? (project.diagrams || []).find(d => d.id === u.flowId)?.name + ' · ' : '') + 'S' + u.stepNumber + (u.stepLabel ? ' ' + u.stepLabel : '') + ': ' + u.signal + (u.value ? ' = ' + u.value : ''))}</span>`
           + cell('ms-chip ms-run', running(u)) + '</button>').join('') || '<div class="pg-hint">Chưa có step nào điều khiển thiết bị này.</div>');
     } else {
       const tag = b ? b.tags[''] : '';
       html = `<div class="ms-face"><b>${esc2(MON.textOf(item, 'label') || item.variable || MON_UNASSIGNED)}</b></div>`
-        + (b ? monGroup('ms-signals', 'Tín hiệu', mlSignalRow(item.variable || '', '', tag, item.variable || '', cell)) : '<div class="pg-hint">Vật này chưa được gán biến, hoặc biến không còn trong project.</div>')
+        + (b ? monGroup('ms-signals', 'Tín hiệu', mlSignalRow(item.variable || '', tag, cell)) : '<div class="pg-hint">Vật này chưa được gán biến, hoặc biến không còn trong project.</div>')
         + (b && LIVE.isMeter(item.type) && LIVE.hasLimit(item) ? monGroup('ms-live', 'Ngưỡng', row('Trạng thái', () => {
           const limit = ml.limits.get(item.id) || '';
           return [mlShows() && mlRead(tag) !== null ? LIVE.limitText(item, limit) || 'Trong ngưỡng' : '–', limit ? 'ms-warn' : ''];
@@ -459,8 +460,9 @@ function mlBuildPane(box: HTMLElement): void {
 /** Before a connection nothing is bound, but the names and tags of an item can be shown already. */
 function mlBindOne(item: MonItem): MlBound | undefined { return LIVE.bind([{ ...monScreen(), items: [item] }], mon.catalog, fs.library, mlResolver())[0]; }
 
-function mlSignalRow(name: string, comment: string, tag: string, full: string, cell: (cls: string, get: MlCell) => string): string {
-  return `<div class="ms-sig" title="${esc2([comment, tag].filter(Boolean).join('\n'))}"><span>${esc2(name)}</span><span class="ms-tagname">${tag && tag.toLowerCase() !== full.toLowerCase() ? esc2(tag) : ''}</span>`
+/** The one variable of a lamp, number or tank. The signals of a device are not listed: too many to be read at a glance. */
+function mlSignalRow(name: string, tag: string, cell: (cls: string, get: MlCell) => string): string {
+  return `<div class="ms-sig" title="${esc2(tag)}"><span>${esc2(name)}</span><span class="ms-tagname">${tag && tag.toLowerCase() !== name.toLowerCase() ? esc2(tag) : ''}</span>`
     + cell('ms-sigval', () => {
       if (!mlShows() || !tag) return ['–'];
       const value = mlRead(tag), reading = pm.readings[GrafcetStudioPlcMonitor.api.parseStepAddress(tag).tag];
