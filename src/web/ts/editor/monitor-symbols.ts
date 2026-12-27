@@ -45,8 +45,10 @@ namespace GrafcetStudioMonitorSymbols {
       case 'gripper':
         return rect('ms-body', 0, -15, 15, 30, 2) + rect('ms-rod ms-jaw', 15, -18, 25, 5, 1) + rect('ms-rod ms-jaw', 15, 13, 25, 5, 1);
       case 'servo':
-        return rect('ms-body', -w / 2 - 18, -12, 18, 24, 2) + rect('ms-rail', -w / 2, -2, w, 4, 1) + rect('ms-rail', w / 2 - 2, -11, 4, 22, 1)
-          + stops.map(at => rect('ms-stop', -w / 2 + 15 + at * M.travelOf(item), -7, 2, 14)).join('')
+        return rect('ms-body', -w / 2 - 18, -12, 18, 24, 2)
+          // A rail that ends at the slide: monMove stretches it from the motor on. No stops, they would hang in the air.
+          + (M.textOf(item, 'rail') === 'reach' ? `<g transform="translate(${-w / 2} 0)">${rect('ms-rail ms-reach', 0, -2, M.SLIDE_AT, 4)}</g>`
+            : rect('ms-rail', -w / 2, -2, w, 4, 1) + rect('ms-rail', w / 2 - 2, -11, 4, 22, 1) + stops.map(at => rect('ms-stop', -w / 2 + 15 + at * M.travelOf(item), -7, 2, 14)).join(''))
           + rect('ms-slide ms-moves', -w / 2 + 3, -14, 26, 28, 2);
       case 'table': {
         const r = w / 2, back = M.textOf(item, 'way') === 'ccw' ? 360 : -360;

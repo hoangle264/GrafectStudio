@@ -60,7 +60,8 @@ namespace GrafcetStudioMonitorScreen {
     rotary: { name: 'Xi lanh xoay', source: 'device', like: 'cylinder', carries: true, fields: [num('sweep', 'Góc xoay', 90, -360, 360), ...labelFields(34, -32)] },
     gripper: { name: 'Tay kẹp', source: 'device', like: 'cylinder', carries: true, fields: [
       { key: 'closed', label: 'Kẹp khi', kind: 'choice', def: 'work', choices: [['work', 'Ở Work (LSH)'], ['home', 'Ở Home (LSL)']] }, ...labelFields(46, -32)] },
-    servo: { name: 'Trục servo', source: 'device', carries: true, fields: [num('width', 'Dài', 150, 70, 1200), ...labelFields(-71, 26)] },
+    servo: { name: 'Trục servo', source: 'device', carries: true, fields: [num('width', 'Dài', 150, 70, 1200),
+      { key: 'rail', label: 'Thanh trục', kind: 'choice', def: 'full', choices: [['full', 'Hiện cả trục'], ['reach', 'Chỉ tới ô vuông']] }, ...labelFields(-71, 26)] },
     table: { name: 'Bàn xoay servo', source: 'device', like: 'servo', carries: true, fields: [num('width', 'Đường kính', 140, 60, 600),
       { ...num('stations', 'Số trạm', 4, 2, 24), whole: true },
       { key: 'way', label: 'Chiều quay', kind: 'choice', def: 'cw', choices: [['cw', 'Thuận kim đồng hồ'], ['ccw', 'Ngược kim đồng hồ']] }, ...labelFields(-71, 84)] },
@@ -622,8 +623,13 @@ namespace GrafcetStudioMonitorScreen {
   /** How far the moving part of a symbol goes. */
   export function travelOf(item: Item): number { return item.type === 'cylinder' ? numberOf(item, 'stroke') : item.type === 'servo' ? Math.max(0, numberOf(item, 'width') - 32) : 0; }
 
+  /** From the start of a servo axis to the middle of its slide, when that stands at the start. */
+  export const SLIDE_AT = 16;
+  /** How many times longer a rail that ends at the slide gets when the slide has gone `dx`. */
+  export function railReach(dx: number): number { return 1 + dx / SLIDE_AT; }
+
   /** Where things are fixed to an item, along its own axis: the end of a rod, the slide of a servo. */
-  function carrySpot(item: Item): number { return item.type === 'cylinder' ? cylinderHalf(item) + 18 : item.type === 'servo' ? 16 - numberOf(item, 'width') / 2 : 0; }
+  function carrySpot(item: Item): number { return item.type === 'cylinder' ? cylinderHalf(item) + 18 : item.type === 'servo' ? SLIDE_AT - numberOf(item, 'width') / 2 : 0; }
 
   /** Where on the screen to put what the item is to carry: the end of a rod or arm, the slide of a servo, between the jaws. Null = no spot of its own. */
   export function mountOf(item: Item): Point | null {

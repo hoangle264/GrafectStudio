@@ -253,7 +253,7 @@ Chưa đo: tải OPC UA thật. Giới hạn PLC khoảng 2.000 mục theo dõi.
 | Nhãn thiết bị | không khung, 4 dòng: tag đậm, tên chữ hoa nhỏ, trạng thái, thông tin. Chỉ có khung khi lỗi hoặc đang chọn |
 | Ký hiệu | nét `#c7ced8` 1.6 px, thân `#3a3f47`; bơm, van, cánh khuấy, tay kẹp đang chạy thì thân sáng `#9aa3ae` |
 | Xi lanh | thân khối trơn bo 2 px, ty đặc 6 px sáng lên khi đi hoặc ở Work, đèn LSL / LSH nằm dưới thân. Không mũi tên |
-| Servo | motor và bàn trượt là khối trơn bo 2 px, ray `#6b7480`, vạch điểm dừng `#8d95a1`; bàn trượt sáng khi đang đi |
+| Servo | motor và bàn trượt là khối trơn bo 2 px, ray `#6b7480`, vạch điểm dừng `#8d95a1`; bàn trượt sáng khi đang đi. "Thanh trục" chọn được: hiện cả trục (mặc định), hoặc chỉ từ motor tới bàn trượt (dài ra / ngắn lại theo bàn trượt, không vẽ vạch điểm dừng) |
 | Băng tải | thân trơn hai đầu tròn, dây băng nét đứt chạy khi RUN |
 | Ống | 2 px `#8d95a1`, mũi tên ở cuối; có dòng chảy thì vạch trắng chạy |
 | Bồn | mức `#5b6b7d`, chọn được màu chất lỏng (nước, hoá chất, bùn); vạch ngưỡng H / L vàng |

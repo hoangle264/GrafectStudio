@@ -287,6 +287,8 @@ function monMove(item: MonItem, at: number): void {
   mon.motion.set(item.id, motion);
   const css = motion.deg || item.type === 'rotary' || item.type === 'table' ? `rotate(${motion.deg}deg)` : `translate(${motion.dx}px,0)`;
   [node, place].forEach(e => e.querySelectorAll<SVGElement>(':scope > .ms-moves').forEach(part => { part.style.transform = css; }));
+  const rail = item.type === 'servo' ? node.querySelector<SVGElement>('.ms-reach') : null;
+  if (rail) rail.style.transform = `scaleX(${MON.railReach(motion.dx)})`;
 }
 
 function monLabelHtml(view: MonView, item: MonItem): string {
