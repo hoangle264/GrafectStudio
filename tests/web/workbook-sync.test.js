@@ -419,3 +419,20 @@ run('flow links: Sync shows the Flows sheet links as one row and Apply stores th
   run('points: the rest applied, then nothing differs; export writes them', () => { S.apply(ctx(p), w, rows().map(r => r.id)); return rows().length + ' ' + S.buildWorkbook(ctx(p), 'Keyence').points.length; }, 'OK 0 3');
   run('points: a workbook without the sheet and a project without points agree', () => S.computeDiff(ctx(project()), workbook()).filter(r => r.section === 'point').length, 'OK 0');
 }
+
+// Constants sheet: names used in the flows instead of numbers, one row each.
+{
+  const constant = (name, value, comment = '') => ({ name, value, comment, row: 2 });
+  const flow = { state: { steps: [{ id: 's1', number: 3, actions: [{ variable: 'SV1.Cmd.PointNo', value: 'P_OLD' }] }], transitions: [{ id: 't1', condition: 'CMP(Count, C_MAX, >=)' }], connections: [] } };
+  const p = Object.assign(project(), { diagrams: [{ id: 'd1', name: 'Auto' }], constants: [{ name: 'P_GAP', value: '2', comment: '' }, { name: 'P_OLD', value: '9', comment: '' }] });
+  const ctx = q => ({ project: q, loadDiagram: () => flow, unitSignals: UNIT_SIGNALS });
+  const w = Object.assign(workbook(), { constants: [constant('P_GAP', '3', 'Gắp'), constant('C_MAX', '50')], points: [{ variable: 'SV1', pointNo: 3, constant: 'P_GAP', name: '', position: null, unit: '', row: 2 }] });
+  const rows = () => S.computeDiff(ctx(p), w).filter(r => r.section === 'constant');
+  run('constants: changed, added, and gone with where it is used', () => rows().map(r => r.kind + ' ' + r.id + ' [' + r.details + '] ' + r.usages).join(' | '),
+    'OK change constant:p_gap [2  ⇒  3 — Gắp]  | add constant:c_max [50]  | remove constant:p_old [9] Auto › step 3');
+  run('constants: only the ticked ones are taken', () => { S.apply(ctx(p), w, ['constant:p_gap']); return p.constants.map(c => c.name + '=' + c.value).join() + ' left ' + rows().map(r => r.id).join(); },
+    'OK P_OLD=9,P_GAP=3 left constant:c_max,constant:p_old');
+  run('constants: all applied, then nothing differs; export writes them', () => { S.apply(ctx(p), w, S.computeDiff(ctx(p), w).map(r => r.id)); return S.computeDiff(ctx(p), w).length + ' ' + S.buildWorkbook(ctx(p), 'Keyence').constants.map(c => c.name).join(); }, 'OK 0 P_GAP,C_MAX');
+  run('constants: a point given by a constant keeps its name', () => JSON.stringify(p.servoPoints) + ' ' + S.buildWorkbook(ctx(p), 'Keyence').points[0].constant, 'OK [{"variable":"SV1","pointNo":3,"constant":"P_GAP","name":"","position":null,"unit":""}] P_GAP');
+  run('constants: a workbook without the sheet and a project without constants agree', () => S.computeDiff(ctx(project()), workbook()).filter(r => r.section === 'constant').length, 'OK 0');
+}

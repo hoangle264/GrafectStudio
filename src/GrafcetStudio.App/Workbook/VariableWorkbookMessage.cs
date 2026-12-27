@@ -63,7 +63,9 @@ public static class VariableWorkbookMessage
                 S(p.DeviceTag), S(p.PlcAddress), S(p.Direction), S(p.Description), p.Row)).ToList())
         {
             Points = (raw.Points ?? new List<WorkbookPoint>()).Where(p => p is not null)
-                .Select(p => p with { Variable = S(p.Variable), Name = S(p.Name), Unit = S(p.Unit) }).ToList()
+                .Select(p => p with { Variable = S(p.Variable), Name = S(p.Name), Unit = S(p.Unit) }).ToList(),
+            Constants = (raw.Constants ?? new List<WorkbookConstant>()).Where(c => c is not null)
+                .Select(c => new WorkbookConstant(S(c.Name), S(c.Value), S(c.Comment), c.Row)).ToList()
         };
     }
 

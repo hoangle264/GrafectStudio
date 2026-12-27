@@ -204,6 +204,18 @@ public class KeyenceMnemonicExpressionEmitterTests
         Assert.Equal(new[] { "LD   MR100", "ANB  MR101", "MOV  T#2S DM100", "LD   MR102", "MOV  DM5 DM6" }, SplitLines(output));
     }
 
+    /// <summary>A constant is not in the variable table (sheet Constants stays on the web side): the code keeps its name.</summary>
+    [Fact]
+    public void ConvertPseudoExpressions_ConstantName_IsKeptInMoveAndCompare()
+    {
+        var vars = new List<DeviceVariable> { new() { Label = "Count", Address = "DM10" } };
+
+        var output = string.Join("\n", SplitLines(MnemonicEmitter.ConvertPseudoExpressions("CMP(Count, C_MAX, >=) -> MOV P_GAP DM5", vars)));
+
+        Assert.Contains("DM10 C_MAX", output);
+        Assert.Contains("MOV  P_GAP DM5", output);
+    }
+
     [Theory]
     [InlineData("MR100 -> MOV DM10")]
     [InlineData("MR100 -> MOV DM10 DM11 DM12")]

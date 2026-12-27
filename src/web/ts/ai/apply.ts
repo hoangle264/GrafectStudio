@@ -269,11 +269,12 @@
     if (!Array.isArray(state.vars)) state.vars = [];
     return state as DiagramState & { parallels: Array<{ id: string }>; vars: Array<{ label?: string }> };
   }
-  /** Every label an action or condition may reference in a diagram: project variables, unit configs, the diagram's own vars. */
+  /** Every label an action or condition may reference in a diagram: project variables, constants, unit configs, the diagram's own vars. */
   export function knownVariableLabels(projectState: Project, diagramState: { vars?: Array<{ label?: string }> } | null): string[] {
     const labels: string[] = [];
     const add = function(label: unknown) { const text = trimString(label); if (text) labels.push(text); };
     forEachVariable(projectState, function(v) { add(v.label); });
+    (projectState.constants || []).forEach(function(c) { add(c.name); });
     const unitConfig = (projectState.unitConfig || {}) as Record<string, { label?: string }>;
     Object.keys(unitConfig).forEach(function(key) { add((unitConfig[key] && unitConfig[key].label) || key); });
     ((diagramState && diagramState.vars) || []).forEach(function(v) { add(v && v.label); });

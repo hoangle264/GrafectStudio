@@ -48,8 +48,19 @@ Một file .xlsx là bản gốc cho Struct Data, bảng biến và IO Mapping. 
 | Flows *(2026-12-05)* | FlowCode, Name, Task, Comment, Diagram, Group | 1 flow = 1 diagram Macro. FlowCode + Diagram được Sync (`project.flowLinks`): diagram Word / Numeric lấy địa chỉ bước từ biến flow (DESIGN_FLOW_STRUCT.md) |
 | Relations *(2026-12-05, chưa code)* | Case, Source, Signal, OnOff, Targets, Var, Comment | Targets cho nhiều đích (`T1,T2,T3,T4`). Var chỉ Start/Interlock/Skip. Case = nhóm OR, Case trống = Bình thường |
 | Cases *(2026-12-05, chưa code)* | Case, When, Required | Các trường hợp cần xử lý (edge case) |
-| Points *(2026-12-27, tuỳ chọn)* | Variable, PointNo, Name, Position, Unit | Bảng điểm servo, chỉ cho màn hình Giám sát ([DESIGN_MONITOR_SCREEN.md](DESIGN_MONITOR_SCREEN.md)). Dòng sai chỉ cảnh báo. Xuất đè thì chép nguyên từ file cũ |
+| Points *(2026-12-27, tuỳ chọn)* | Variable, PointNo, Name, Position, Unit | Bảng điểm servo, chỉ cho màn hình Giám sát. App không tạo sheet trống, cần thì tự thêm ([DESIGN_MONITOR_SCREEN.md](DESIGN_MONITOR_SCREEN.md)). Dòng sai chỉ cảnh báo. Xuất đè thì chép nguyên từ file cũ |
+| Constants *(2026-12-27, tuỳ chọn)* | Name, Value, Comment | Hằng số dùng trong flow thay cho số (`P_GAP`, `C_MAX`), xem mục "Hằng số" bên dưới. Dòng sai chỉ cảnh báo. Xuất đè thì chép nguyên từ file cũ |
 | _Lists | (ẩn) | Danh sách thả xuống |
+
+### Hằng số (sheet `Constants`)
+Trong flow viết tên thay cho số: `SV01.Cmd.PointNo := P_GAP`, `CMP(Count, C_MAX, >=)`. Sheet cho app biết tên nào có và giá trị bao nhiêu. Lưu ở `project.constants`, chỉ sửa trong Excel. Code: `flow-constants.ts`.
+- **Code sinh ra giữ nguyên tên**, không thay bằng số. Hằng số vẫn phải khai báo trong KV STUDIO; app không đọc được bên đó, đổi giá trị thì sửa cả hai nơi.
+- **Gợi ý:** gõ tới `:=` trong ô action thì danh sách gợi ý đổi từ biến sang hằng số, kèm giá trị và ghi chú.
+- **Cảnh báo:** Generate Code (bước Scope và Result) liệt kê tên không phải biến, cũng không phải hằng số. Không chặn. Chỉ xét chỗ đặt được hằng số: giá trị gán và hai vế của `CMP`; `Bien.TinHieu` thì chỉ xét `Bien`. Xét mọi flow của project trừ flow bị loại khỏi codegen.
+- **Dùng giá trị:** vạch điểm servo ở màn hình Giám sát, và "Đang chờ" (so sánh với số, không hỏi PLC tên hằng số).
+- `Points.PointNo` nhận tên hằng số. Cột Name trống thì điểm lấy tên hằng số.
+- Tên trùng biến thì biến được dùng, dòng hằng số bị bỏ qua kèm cảnh báo. Value không phải số (`T#2s`) vẫn được nhận tên, nhưng màn hình không dùng giá trị.
+- Export / Import project giữ lại; Merge chỉ thêm tên chưa có.
 
 ## Quy tắc kiểm tra khi đọc
 1. Không trùng khoá; Label không trùng tên struct.

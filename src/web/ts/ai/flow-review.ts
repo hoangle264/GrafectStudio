@@ -29,7 +29,7 @@ namespace GrafcetStudioFlowReview {
     knownVariables?: string[];
   }
 
-  const conditionWords = new Set(['and', 'or', 'not', 'xor', 'true', 'false', 'always']);
+  const conditionWords = new Set(['and', 'or', 'not', 'xor', 'true', 'false', 'always', 'cmp']);
 
   function endpoint(connection: Connection, key: 'from' | 'to'): string {
     return String((key === 'from' ? (connection.from || connection.fromId) : (connection.to || connection.toId)) || '');

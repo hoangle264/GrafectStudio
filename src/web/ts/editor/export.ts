@@ -89,6 +89,7 @@ interface ImportRawProjectPayload {
   /** Pictures of the monitoring screens (monitor-picture.ts). */
   monitorPictures?: unknown;
   servoPoints?: GrafcetStudioProject.ServoPoint[];
+  constants?: GrafcetStudioProject.Constant[];
   diagrams?: ImportRawDiagramEntry[];
 }
 
@@ -210,6 +211,7 @@ function replaceProjectWithImport(raw: ImportProjectFile): void {
     codegenExport: raw.codegenExport ? JSON.parse(JSON.stringify(raw.codegenExport)) : undefined,
     monitorScreens: GrafcetStudioMonitorScreen.normalizeScreens(raw.monitorScreens),
     servoPoints: JSON.parse(JSON.stringify(raw.servoPoints || [])),
+    constants: JSON.parse(JSON.stringify(raw.constants || [])),
     diagrams: []
   };
   if (raw.devCategories) (project as unknown as { devCategories?: unknown[] }).devCategories = raw.devCategories.map(c => ({ ...c }));
@@ -251,6 +253,8 @@ function mergeImportIntoProject(raw: ImportProjectFile): void {
   // Points of servos that have none here yet.
   const pointed = new Set((project.servoPoints || []).map(p => p.variable.toLowerCase()));
   project.servoPoints = (project.servoPoints || []).concat((raw.servoPoints || []).filter(p => p && !pointed.has(String(p.variable).toLowerCase())));
+  const named = new Set((project.constants || []).map(c => c.name.toLowerCase()));
+  project.constants = (project.constants || []).concat((raw.constants || []).filter(c => c && !named.has(String(c.name).toLowerCase())));
   if (raw.ioMapping) {
     if (typeof ensureProjectIOMapping === 'function') ensureProjectIOMapping();
     project.ioMapping = JSON.parse(JSON.stringify(raw.ioMapping || { physicalIOs: [], entries: [] }));
@@ -343,6 +347,7 @@ async function exportProject(): Promise<void> {
     codegenExport: project.codegenExport ? JSON.parse(JSON.stringify(project.codegenExport)) : undefined,
     monitorScreens: JSON.parse(JSON.stringify(project.monitorScreens || [])),
     servoPoints: JSON.parse(JSON.stringify(project.servoPoints || [])),
+    constants: JSON.parse(JSON.stringify(project.constants || [])),
     diagrams,
     version: '3.0',
     exported: new Date().toISOString()

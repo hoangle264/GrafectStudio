@@ -75,6 +75,13 @@ namespace GrafcetStudioFlowStatus {
     return Array.from(new Set(names));
   }
 
+  /** Both sides of every compare, as written. */
+  export function comparedIn(expr: Expr): string[] {
+    if (expr.kind === 'tag') return [];
+    if (expr.kind === 'cmp') return [expr.a, expr.b];
+    return (expr.kind === 'not' ? [expr.node] : expr.nodes).reduce<string[]>((all, node) => all.concat(comparedIn(node)), []);
+  }
+
   function constantOf(text: string): number | null {
     const match = /^[#K]?([+-]?\d+(?:\.\d+)?)$/i.exec(text);
     return match ? Number(match[1]) : null;
@@ -157,6 +164,8 @@ namespace GrafcetStudioFlowStatus {
   export interface Variable { label: string; format?: string; address?: string | null; signalAddresses?: Record<string, string>; }
 
   const DEVICE_ADDRESS = /^@?(?:CTH|CTC|MR|LR|CR|VB|DM|EM|FM|ZF|TM|CM|VM|R|B|W|Z|T|C)\d+(?:\.[0-9A-F]{1,2})?$/i;
+
+  export const isDeviceAddress = (name: string): boolean => DEVICE_ADDRESS.test(name);
 
   const sameName = (a: string | undefined, b: string): boolean => String(a || '').toLowerCase() === b.toLowerCase();
 

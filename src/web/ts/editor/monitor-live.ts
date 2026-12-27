@@ -313,13 +313,32 @@ namespace GrafcetStudioMonitorLive {
     name: string; position: number | null; unit: string;
   }
 
+  /** Points the flows send a servo to, each with the constant it is named by ('' = a plain number). */
+  function pointsUsed(uses: GrafcetStudioMonitorScreen.Use[], constants: Map<string, number>): Map<number, string> {
+    const used = new Map<number, string>();
+    uses.map(u => u.value.trim()).forEach(value => {
+      const constant = constants.get(value.toLowerCase()), point = /^\d+$/.test(value) ? Number(value) : constant;
+      if (point !== undefined && Number.isInteger(point) && point >= 0 && !used.get(point)) used.set(point, constant === undefined ? '' : value);
+    });
+    return used;
+  }
+
+  /** Rows the Points sheet lacks for a servo: the points of the flows, or those drawn when neither names any. */
+  export function pointsToAdd(item: Item, uses: GrafcetStudioMonitorScreen.Use[], sheet: GrafcetStudioProject.ServoPoint[] = [], constants = new Map<string, number>()): GrafcetStudioProject.ServoPoint[] {
+    const used = pointsUsed(uses, constants), unit = item.type === 'table' ? 'deg' : 'mm';
+    if (!used.size && !sheet.length) stopsOf(item, uses).forEach(s => used.set(s.point, ''));
+    return Array.from(used.entries()).filter(([point]) => !sheet.some(p => p.pointNo === point)).sort((a, b) => a[0] - b[0])
+      .map(([pointNo, constant]) => ({ variable: item.variable || '', pointNo, ...(constant ? { constant } : {}), name: '', position: null, unit }));
+  }
+
   /**
    * Points of a servo axis or table, by number. With a position for each in the Points sheet they stand where they
    * are; else evenly: an axis shows the points the flows use (1 to 3 when these are too few), a table its stations.
+   * A flow can name a constant instead of the number: the point is then called by it, unless the sheet has a name.
    */
-  export function stopsOf(item: Item, uses: GrafcetStudioMonitorScreen.Use[], sheet: GrafcetStudioProject.ServoPoint[] = []): Stop[] {
+  export function stopsOf(item: Item, uses: GrafcetStudioMonitorScreen.Use[], sheet: GrafcetStudioProject.ServoPoint[] = [], constants = new Map<string, number>()): Stop[] {
     const table = item.type === 'table', rows = new Map(sheet.map(p => [p.pointNo, p] as [number, GrafcetStudioProject.ServoPoint]));
-    const used = rows.size ? Array.from(rows.keys()) : uses.map(u => u.value.trim()).filter(v => /^\d+$/.test(v)).map(Number);
+    const named = pointsUsed(uses, constants), used = Array.from((rows.size ? rows : named).keys());
     let points = Array.from(new Set(used)).sort((a, b) => a - b), places: number[] | null = null;
     const positions = points.map(p => rows.get(p)?.position ?? null).filter((p): p is number => p !== null);
     // Millimetres say nothing about where a table stands.
@@ -334,7 +353,7 @@ namespace GrafcetStudioMonitorLive {
       places = points.map((_, i) => i / Math.max(stations, points.length));
     } else if (points.length < 2 && !rows.size) points = [1, 2, 3];
     return points.map((point, i) => ({ point, at: places ? places[i] : i / Math.max(1, points.length - 1),
-      name: rows.get(point)?.name || '', position: rows.get(point)?.position ?? null, unit: rows.get(point)?.unit || '' }));
+      name: rows.get(point)?.name || rows.get(point)?.constant || named.get(point) || '', position: rows.get(point)?.position ?? null, unit: rows.get(point)?.unit || '' }));
   }
 
   /** A point that is not among the stops stands between its neighbours. */

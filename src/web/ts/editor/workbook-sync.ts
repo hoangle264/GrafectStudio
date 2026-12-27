@@ -24,6 +24,7 @@ namespace GrafcetStudioWorkbookSync {
   /** A Flows row: flow variable `code` drives diagram `diagram` (the code itself when the Diagram cell is blank). */
   export interface WorkbookFlowLink { code: string; diagram: string; row: number; }
   /** A Points row: a point of a servo axis, for the monitoring screens. */
+  export interface WorkbookConstant extends GrafcetStudioProject.Constant { row: number; }
   export interface WorkbookPoint extends GrafcetStudioProject.ServoPoint { row: number; }
   export interface Workbook {
     meta: WorkbookMeta; structs: WorkbookStruct[]; variables: WorkbookVariable[]; physicalIOs: WorkbookPhysicalIO[];
@@ -37,6 +38,8 @@ namespace GrafcetStudioWorkbookSync {
     structsWithoutSheet?: string[];
     /** Rows of the optional Points sheet. */
     points?: WorkbookPoint[];
+    /** Rows of the optional Constants sheet. */
+    constants?: WorkbookConstant[];
   }
   /** A struct sheet as read: `struct` is the StructData struct (the sheet name for a type StructData lacks). */
   export interface WorkbookStructSheet { struct: string; sheet: string; missingColumns: string[]; }
@@ -51,7 +54,7 @@ namespace GrafcetStudioWorkbookSync {
 
   // ---- Diff -------------------------------------------------------------------------------------------
 
-  export type Section = 'struct' | 'variable' | 'io' | 'flow' | 'point';
+  export type Section = 'struct' | 'variable' | 'io' | 'flow' | 'point' | 'constant';
   export type ChangeKind = 'add' | 'change' | 'remove';
 
   export interface DiffRow {
@@ -383,18 +386,18 @@ namespace GrafcetStudioWorkbookSync {
     // Flow → diagram links (Flows sheet): one row for the whole list.
     const flowRow = diffFlowLinks(project.flowLinks || [], flowLinksOf(workbook));
     if (flowRow) rows.push(flowRow);
-    return rows.concat(diffPoints(project.servoPoints || [], pointsOf(workbook)));
+    return rows.concat(diffConstants(project.constants || [], constantsOf(workbook), usage), diffPoints(project.servoPoints || [], pointsOf(workbook)));
   }
 
   function pointsOf(workbook: Workbook): GrafcetStudioProject.ServoPoint[] {
     return (workbook.points || []).map(p => ({
-      variable: text(p.variable), pointNo: Number(p.pointNo), name: text(p.name), position: typeof p.position === 'number' ? p.position : null, unit: text(p.unit)
+      variable: text(p.variable), pointNo: Number(p.pointNo), ...(p.constant ? { constant: text(p.constant) } : {}), name: text(p.name), position: typeof p.position === 'number' ? p.position : null, unit: text(p.unit)
     }));
   }
 
   /** One row per servo variable. */
   function diffPoints(current: GrafcetStudioProject.ServoPoint[], next: GrafcetStudioProject.ServoPoint[]): DiffRow[] {
-    const line = (p: GrafcetStudioProject.ServoPoint): string => [p.pointNo, p.name, p.position === null ? '' : p.position + (p.unit ? ' ' + p.unit : '')].filter(part => part !== '').join(' ');
+    const line = (p: GrafcetStudioProject.ServoPoint): string => [p.pointNo, p.constant ? '(' + p.constant + ')' : '', p.name, p.position === null ? '' : p.position + (p.unit ? ' ' + p.unit : '')].filter(part => part !== '').join(' ');
     const rows: DiffRow[] = [];
     const names = new Map(current.concat(next).map(p => [lower(p.variable), p.variable] as [string, string]));
     names.forEach(function(name, key) {
@@ -414,6 +417,33 @@ namespace GrafcetStudioWorkbookSync {
     const picked = (p: GrafcetStudioProject.ServoPoint): boolean => selected.has('point:' + lower(p.variable));
     const before = project.servoPoints || [];
     if (before.some(picked) || pointsOf(workbook).some(picked)) project.servoPoints = before.filter(p => !picked(p)).concat(pointsOf(workbook).filter(picked));
+  }
+
+  function constantsOf(workbook: Workbook): GrafcetStudioProject.Constant[] {
+    return (workbook.constants || []).map(c => ({ name: text(c.name), value: text(c.value), comment: text(c.comment) }));
+  }
+
+  function diffConstants(current: GrafcetStudioProject.Constant[], next: GrafcetStudioProject.Constant[], usage: UsageIndex): DiffRow[] {
+    const line = (c: GrafcetStudioProject.Constant): string => c.value + (c.comment ? ' — ' + c.comment : '');
+    const was = new Map(current.map(c => [lower(c.name), c] as [string, GrafcetStudioProject.Constant]));
+    const will = new Set(next.map(c => lower(c.name)));
+    const rows: DiffRow[] = [];
+    const add = (kind: ChangeKind, name: string, details: string[], usages: string[] = []): void => {
+      rows.push({ id: 'constant:' + lower(name), section: 'constant', kind, name, details, usages });
+    };
+    next.forEach(function(c) {
+      const old = was.get(lower(c.name));
+      if (!old) add('add', c.name, [line(c)]);
+      else if (old.name !== c.name || line(old) !== line(c)) add('change', c.name, [(old.name !== c.name ? old.name + ' = ' : '') + line(old) + '  ⇒  ' + line(c)]);
+    });
+    current.forEach(c => { if (!will.has(lower(c.name))) add('remove', c.name, [line(c)], findUsages(usage, c.name)); });
+    return rows;
+  }
+
+  function applyConstants(project: Project, workbook: Workbook, selected: Set<string>): void {
+    const picked = (c: GrafcetStudioProject.Constant): boolean => selected.has('constant:' + lower(c.name));
+    const before = project.constants || [], next = constantsOf(workbook);
+    if (before.some(picked) || next.some(picked)) project.constants = before.filter(c => !picked(c)).concat(next.filter(picked));
   }
 
   function flowLinksOf(workbook: Workbook): GrafcetStudioProject.FlowLink[] {
@@ -619,6 +649,7 @@ namespace GrafcetStudioWorkbookSync {
       applyStructs(project, workbook, selected);
       if (selected.has('flow:links')) project.flowLinks = flowLinksOf(workbook);
       applyPoints(project, workbook, selected);
+      applyConstants(project, workbook, selected);
       const gone = applyVariables(ctx, project, workbook, selected);
       const added = applyPhysicalIOs(project, workbook, selected);
       unmapGone(project, gone);
@@ -703,7 +734,8 @@ namespace GrafcetStudioWorkbookSync {
     return {
       meta: { formatVersion: '2.0', projectName: text(project.name), platform, updatedBy: '', updatedAt: '' },
       structs, variables, physicalIOs,
-      points: (project.servoPoints || []).map(p => ({ ...p, row: 0 }))
+      points: (project.servoPoints || []).map(p => ({ ...p, row: 0 })),
+      constants: (project.constants || []).map(c => ({ ...c, row: 0 }))
     };
   }
 

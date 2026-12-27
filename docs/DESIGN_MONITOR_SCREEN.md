@@ -96,9 +96,10 @@ Chưa có struct thật. Tên dưới đây lấy từ demo và app nhận ra ng
 ### Bảng điểm servo
 Tên điểm và vị trí lấy từ **Excel**, app chỉ xem. Sheet `Points` (tuỳ chọn): `Variable | PointNo | Name | Position | Unit` (`mm` cho trục thẳng, `deg` cho bàn xoay).
 - Sync from Excel hiện mỗi servo một dòng thay đổi; chọn thì lưu vào `project.servoPoints`. Export / Import project giữ lại bảng này.
-- File cũ chưa có sheet: Export to Excel tạo sheet trống kèm tiêu đề, hoặc tự thêm tay. Khi xuất đè, sheet được chép nguyên từ file cũ.
+- App không tạo sheet trống (người dùng chốt 2026-12-27): cần thì chọn servo khi thiết kế rồi bấm **"Thêm điểm vào Excel"** ở mục "Bảng điểm" của Properties. App tạo sheet nếu chưa có, ghi các điểm flow đang dùng mà sheet còn thiếu (tên hằng số nếu có), để trống Position. Cần project đã liên kết file Excel, file đang đóng và chưa đổi từ lần Sync trước; có sao lưu. Cũng tự thêm tay được: sheet tên `Points`, dòng 1 đúng 5 tiêu đề trên. Khi xuất đè, sheet được chép nguyên từ file cũ; file mới chỉ có sheet này khi project đã có điểm.
 - Dòng sai chỉ cảnh báo, không chặn Sync. Position trống thì điểm chỉ có tên.
 - Mọi điểm của một servo đều có Position thì vẽ đúng tỉ lệ (mốc 0 luôn nằm trên trục). Thiếu một điểm thì chia đều. Bàn xoay chỉ nhận đơn vị `deg` hoặc để trống.
+- PointNo ghi được tên hằng số của sheet `Constants` ([DESIGN_EXCEL_SOURCE_OF_TRUTH.md](DESIGN_EXCEL_SOURCE_OF_TRUTH.md)). Flow gán bằng tên hằng số thì vạch lấy giá trị của nó, và lấy luôn tên đó làm tên điểm nếu sheet không có.
 - Chưa có sheet: hiện "ĐIỂM 2", các điểm chia đều. Bàn xoay lấy theo số trạm: điểm 1 là trạm 1, hoặc điểm 0 là trạm đầu nếu flow có dùng điểm 0.
 
 ## 4. Đọc PLC
@@ -298,6 +299,7 @@ Sau GĐ 2 nên dừng để dùng thử trên máy thật rồi mới làm tiế
 - [ ] Robot: app nhận đúng tín hiệu; ĐANG CHẠY / XONG / HOME, số chương trình và thời gian khớp với máy.
 - [ ] Cụm: các trục đi cùng nhau, tay kẹp hiện KẸP / MỞ đúng.
 - [ ] Bảng điểm: Sync sheet `Points`, vạch và tên điểm đúng.
+- [ ] Hằng số: step chờ `CMP` có tên hằng số thì "Đang chờ" đúng, không còn "không đọc được".
 - [ ] Bơm: START rồi RUN, van: ĐÓNG / ĐANG ĐI / MỞ khớp với máy. Ống sáng đúng lúc có dòng chảy.
 - [ ] Bồn: mức và cảnh báo ngưỡng đúng.
 - [ ] Số tag của một màn hình thật và tốc độ cập nhật.

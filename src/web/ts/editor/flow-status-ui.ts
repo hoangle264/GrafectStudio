@@ -8,7 +8,8 @@ type FsStep = GrafcetStudioProject.Step;
 type FsConnection = GrafcetStudioProject.Connection;
 type FsDiagramData = { steps?: FsStep[]; transitions?: GrafcetStudioProject.Transition[]; connections?: FsConnection[]; parallels?: GraphUtilsParallelBar[] };
 interface FsRow { status: GrafcetStudioFlowStatus.FlowStatus; text: string; missing: GrafcetStudioFlowStatus.Missing | null; }
-interface FsWaits { builtAt: number; variables: GrafcetStudioFlowStatus.Variable[]; byStep: Record<string, GrafcetStudioFlowStatus.StepWait>; }
+/** `constants`: values of the project's constants, less the names that are variables of the flow. */
+interface FsWaits { builtAt: number; constants: Map<string, number>; variables: GrafcetStudioFlowStatus.Variable[]; byStep: Record<string, GrafcetStudioFlowStatus.StepWait>; }
 
 declare let dragging: boolean;
 declare let panning: boolean;
@@ -215,14 +216,14 @@ function fsRow(watch: PmDiagramWatch, now: number): FsRow {
 function fsMissing(id: string, slow: string[], active: string[]): { text: string; missing: GrafcetStudioFlowStatus.Missing | null } {
   const waits = fsWaitsOf(id);
   if (!waits) return { text: '', missing: null };
-  const read = (name: string) => FS.readTag(FS.resolveTag(name, waits.variables), pm.readings);
+  const read = (name: string) => waits.constants.get(name.toLowerCase()) ?? FS.readTag(FS.resolveTag(name, waits.variables), pm.readings);
   const texts: string[] = [];
   const missing: GrafcetStudioFlowStatus.Missing = { waiting: [], signals: [], unread: [] };
   let pending = false;
   slow.forEach(stepId => {
     const wait = waits.byStep[stepId];
     if (!wait) return;
-    FS.waitOperands(wait).forEach(name => {
+    fsOperandsOf(waits, stepId).forEach(name => {
       const tag = GrafcetStudioPlcMonitor.api.parseStepAddress(FS.resolveTag(name, waits.variables)).tag;
       if (!pm.watched.has(tag)) { fs.tags.add(tag); pmScheduleWatch(); }
       if (!pm.readings[tag]) pending = true;
@@ -237,6 +238,11 @@ function fsMissing(id: string, slow: string[], active: string[]): { text: string
   return pending ? { text: FS_READING, missing: null } : { text: texts.join(' · '), missing };
 }
 
+/** Names a step waits for that are read from the PLC: constants are known here. */
+function fsOperandsOf(waits: FsWaits, stepId: string): string[] {
+  return FS.waitOperands(waits.byStep[stepId]).filter(name => !waits.constants.has(name.toLowerCase()));
+}
+
 /** Conditions and variables exactly as code generation sends them, for one diagram. */
 function fsWaitsOf(id: string): FsWaits | null {
   const cached = fs.waits[id];
@@ -244,7 +250,7 @@ function fsWaitsOf(id: string): FsWaits | null {
   const data = (id === activeDiagramId ? state : (loadDiagramData(id) || {}).state) as unknown as FsDiagramData | undefined;
   const api = cgGetPayloadApi();
   if (!data || !api) return null;
-  const waits: FsWaits = { builtAt: Date.now(), variables: [], byStep: {} };
+  const waits: FsWaits = { builtAt: Date.now(), constants: new Map(), variables: [], byStep: {} };
   try {
     const context = Object.assign(cgBuildPayloadContext(), {
       ensureFlowAddressConfig: undefined,   // reading must not assign addresses
@@ -254,6 +260,7 @@ function fsWaitsOf(id: string): FsWaits | null {
   } catch (err) {
     console.warn('[flow-status] variables of ' + id + ': ' + (err instanceof Error ? err.message : String(err)));
   }
+  waits.constants = GrafcetStudioConstants.numbers(project.constants, waits.variables.map(v => v.label));
   const steps = data.steps || [], connections = data.connections || [], bars = data.parallels || [];
   steps.forEach(step => {
     waits.byStep[step.id] = {

@@ -30,6 +30,7 @@ const WS_SECTIONS: Array<[GrafcetStudioWorkbookSync.Section, string]> = [
   ['variable', 'VARIABLES'],
   ['io', 'PHYSICAL IO'],
   ['flow', 'FLOWS (Flows sheet: which diagram each flow variable drives)'],
+  ['constant', 'CONSTANTS (Constants sheet: names used in the flows instead of numbers)'],
   ['point', 'SERVO POINTS (Points sheet: names and positions shown on the Giám sát tab)']
 ];
 
@@ -428,6 +429,7 @@ async function wsApply(): Promise<void> {
     return true;
   });
   if (!applied) return;
+  if (typeof cgShowUndeclaredNames === 'function') cgShowUndeclaredNames();
   if (linkedHere) {
     wbPost('backup', path);
     wbRefreshUi();
