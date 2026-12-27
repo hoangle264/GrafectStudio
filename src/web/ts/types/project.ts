@@ -49,7 +49,7 @@ namespace GrafcetStudioProject {
     loadedBaseline?: LoadedBaseline;
     /** Which generated files the Result step exports (codegen/export-select.ts). */
     codegenExport?: CodegenExportSettings;
-    /** Screens drawn in the "Giám sát" tab (docs/DESIGN_MONITOR_SCREEN.md). */
+    /** Screens drawn in the "Monitoring" tab (docs/DESIGN_MONITOR_SCREEN.md). */
     monitorScreens?: MonitorScreen[];
     /** Points sheet of the workbook, taken over on Sync: names and positions for the monitoring screens only. */
     servoPoints?: ServoPoint[];

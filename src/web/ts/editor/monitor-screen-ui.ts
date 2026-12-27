@@ -1,6 +1,6 @@
 "use strict";
 
-// "Giám sát" tab (docs/DESIGN_MONITOR_SCREEN.md): shows the monitoring screens of the project. This file has the panel,
+// "Monitoring" tab (docs/DESIGN_MONITOR_SCREEN.md): shows the monitoring screens of the project. This file has the panel,
 // the drawing and the zoom; monitor-designer-ui.ts edits a screen, monitor-live-ui.ts shows the PLC's values on it,
 // monitor-screen.ts is the model. Symbols are drawn at their start position.
 

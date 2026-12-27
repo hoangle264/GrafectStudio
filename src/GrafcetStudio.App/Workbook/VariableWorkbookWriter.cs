@@ -73,7 +73,7 @@ public static partial class VariableWorkbookWriter
         "   Xuất lại từ app thì 3 sheet này được chép nguyên từ file cũ.",
         "Points - Bảng điểm của trục servo (tuỳ chọn), chỉ để màn hình Giám sát vẽ đúng vị trí và hiện tên điểm; không sinh code.",
         "   Variable = biến servo, PointNo = số điểm (hoặc tên hằng số ở sheet Constants), Name = tên điểm, Position = vị trí, Unit = mm (trục thẳng) hoặc deg (bàn xoay).",
-        "   Chưa có sheet này: trong app, tab Giám sát, chọn servo khi thiết kế rồi bấm nút Thêm điểm vào Excel. Hoặc tự thêm sheet tên Points, dòng 1 ghi đúng thứ tự Variable | PointNo | Name | Position | Unit.",
+        "   Chưa có sheet này: trong app, tab Monitoring, chọn servo khi thiết kế rồi bấm nút Thêm điểm vào Excel. Hoặc tự thêm sheet tên Points, dòng 1 ghi đúng thứ tự Variable | PointNo | Name | Position | Unit.",
         "   Xuất lại từ app thì sheet này được chép nguyên từ file cũ.",
         "Constants - Hằng số dùng trong flow thay cho số (tuỳ chọn): Name = tên, Value = giá trị, Comment = ghi chú (vd P_GAP | 2 | Điểm gắp).",
         "   App gợi ý tên khi gõ, báo tên chưa khai báo, và dùng Value cho màn hình Giám sát. Code sinh ra vẫn giữ nguyên tên.",

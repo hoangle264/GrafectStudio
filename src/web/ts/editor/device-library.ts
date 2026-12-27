@@ -37,7 +37,7 @@ namespace GrafcetStudioDeviceLibrary {
   /** Field of a signal of the monitor section: 'monitor.' + its key. */
   export const MONITOR_FIELD = 'monitor.';
 
-  // ---- Monitoring screens ("Giám sát" tab) -----------------------------------------------------------------
+  // ---- Monitoring screens ("Monitoring" tab) -----------------------------------------------------------------
 
   /** `role`: what the signal means to the monitoring screen (Roles in monitor-live.ts). */
   export interface MonitorSignal { key: string; role: string; label: string; }

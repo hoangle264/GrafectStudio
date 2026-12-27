@@ -60,7 +60,7 @@ type AiPermissionChoice = 'once' | 'session' | 'project' | 'deny';
 interface AiPermissionRequest {
   id: string;
   title: string;
-  /** Exactly what will be sent if allowed (shown under "View data"). */
+  /** Exactly what will be sent if allowed (shown under "Xem dữ liệu"). */
   preview: unknown;
   scopes: string[];
   missing: string[];
@@ -83,14 +83,14 @@ const AI_PERMISSION_STATE: {
 };
 
 const AI_SCOPE_LABELS: Record<string, string> = {
-  project: 'Project summary and PLC settings',
-  variable: 'Variables',
-  unit: 'Units',
-  diagram: 'Diagram info',
-  step: 'Steps, transitions and connections',
-  io: 'IO mapping',
-  structure: 'Device structures',
-  code: 'Generated PLC code'
+  project: 'Tóm tắt project và cấu hình PLC',
+  variable: 'Biến',
+  unit: 'Unit',
+  diagram: 'Thông tin sơ đồ',
+  step: 'Step, transition và đường nối',
+  io: 'IO Mapping',
+  structure: 'Struct thiết bị',
+  code: 'Code PLC sinh ra'
 };
 
 function aiChatBridge(): GrafcetStudioAIBridge.AiBridgeApi | null {
@@ -799,7 +799,7 @@ function aiPermissionMissingScopes(scopes: string[]): string[] {
 function aiPermissionAsk(title: string, preview: unknown, scopes: string[], missing: string[], onAllow: () => void, onDeny: () => void): string {
   const id = 'ai-perm-' + Date.now() + '-' + Math.random().toString(36).slice(2, 7);
   AI_PERMISSION_STATE.requests[id] = { id, title, preview, scopes, missing, status: 'pending', onAllow, onDeny };
-  aiChatAddMessage('assistant', 'Permission required.', { permissionId: id });
+  aiChatAddMessage('assistant', 'Cần bạn cho phép.', { permissionId: id });
   return id;
 }
 
@@ -813,31 +813,31 @@ function aiPermissionExpire(id: string): void {
 
 function aiPermissionRenderCard(item: AiPermissionRequest): string {
   const json = JSON.stringify(item.preview, null, 2);
-  const size = json.length >= 1024 ? (json.length / 1024).toFixed(1) + ' KB' : json.length + ' chars';
+  const size = json.length >= 1024 ? (json.length / 1024).toFixed(1) + ' KB' : json.length + ' ký tự';
   const scopeList = item.scopes.map(function(scope) {
     const label = AI_SCOPE_LABELS[scope] || scope;
-    return '<li>' + aiChatEscape(label) + (item.missing.indexOf(scope) >= 0 ? '' : ' <span class="ai-perm-granted">(already allowed)</span>') + '</li>';
+    return '<li>' + aiChatEscape(label) + (item.missing.indexOf(scope) >= 0 ? '' : ' <span class="ai-perm-granted">(đã cho phép)</span>') + '</li>';
   }).join('');
   const pending = item.status === 'pending';
   const disabled = pending ? '' : ' disabled';
   const canProject = !!aiPermissionCurrentProjectId();
   const statusText: Record<string, string> = {
-    once: 'Allowed once. Sent to AI.',
-    session: 'Allowed for this session. Sent to AI.',
-    project: 'Allowed for this project. Sent to AI.',
-    deny: 'Denied. Nothing was sent.',
-    expired: 'The AI stopped waiting. Nothing was sent; it can ask again.'
+    once: 'Đã cho phép một lần. Đã gửi cho AI.',
+    session: 'Đã cho phép đến khi tắt app. Đã gửi cho AI.',
+    project: 'Đã cho phép với project này. Đã gửi cho AI.',
+    deny: 'Đã từ chối. Không gửi gì cho AI.',
+    expired: 'AI đã ngừng chờ. Chưa gửi gì; AI có thể hỏi lại.'
   };
   return '<div class="ai-proposal-head"><span class="ai-proposal-title">' + aiChatEscape(item.title) + '</span></div>' +
-    '<div class="ai-proposal-summary">This request will send the following to the AI client (' + aiChatEscape(size) + '):</div>' +
+    '<div class="ai-proposal-summary">Nếu cho phép, app sẽ gửi các dữ liệu sau cho AI (' + aiChatEscape(size) + '):</div>' +
     '<ul class="ai-message-list">' + scopeList + '</ul>' +
-    '<details class="ai-perm-details"><summary>View data</summary><pre class="ai-preview-json">' + aiChatEscape(json) + '</pre></details>' +
+    '<details class="ai-perm-details"><summary>Xem dữ liệu</summary><pre class="ai-preview-json">' + aiChatEscape(json) + '</pre></details>' +
     (pending
       ? '<div class="ai-proposal-actions">' +
-          '<button class="btn a" onclick="aiPermissionDecide(\'' + item.id + '\', \'once\')"' + disabled + '>Allow once</button>' +
-          '<button class="btn" onclick="aiPermissionDecide(\'' + item.id + '\', \'session\')"' + disabled + '>Allow this session</button>' +
-          (canProject ? '<button class="btn" onclick="aiPermissionDecide(\'' + item.id + '\', \'project\')"' + disabled + '>Allow for this project</button>' : '') +
-          '<button class="btn r" onclick="aiPermissionDecide(\'' + item.id + '\', \'deny\')"' + disabled + '>Deny</button>' +
+          '<button class="btn a" onclick="aiPermissionDecide(\'' + item.id + '\', \'once\')"' + disabled + '>Cho phép một lần</button>' +
+          '<button class="btn" onclick="aiPermissionDecide(\'' + item.id + '\', \'session\')"' + disabled + '>Cho phép đến khi tắt app</button>' +
+          (canProject ? '<button class="btn" onclick="aiPermissionDecide(\'' + item.id + '\', \'project\')"' + disabled + '>Luôn cho phép với project này</button>' : '') +
+          '<button class="btn r" onclick="aiPermissionDecide(\'' + item.id + '\', \'deny\')"' + disabled + '>Từ chối</button>' +
         '</div>'
       : '<div class="ai-proposal-summary">' + aiChatEscape(statusText[item.status] || '') + '</div>');
 }
@@ -894,7 +894,7 @@ function aiPermissionRenderGrants(error?: string): void {
   if (!line) return;
   const all = AI_PERMISSION_STATE.projectScopes.concat(AI_PERMISSION_STATE.sessionScopes.filter(function(s) { return AI_PERMISSION_STATE.projectScopes.indexOf(s) < 0; }));
   const labels = all.map(function(scope) { return AI_SCOPE_LABELS[scope] || scope; });
-  line.textContent = (error ? error + ' | ' : '') + (labels.length ? 'Shared with AI: ' + labels.join(', ') : 'No data shared with AI yet. You will be asked first.');
+  line.textContent = (error ? error + ' | ' : '') + (labels.length ? 'AI được xem: ' + labels.join(', ') : 'Chưa cho AI xem dữ liệu nào. App sẽ hỏi bạn trước.');
 }
 
 function aiPermissionsPost(action: 'get' | 'grant' | 'revoke', extra?: Record<string, string>): boolean {

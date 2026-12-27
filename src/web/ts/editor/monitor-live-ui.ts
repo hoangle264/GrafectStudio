@@ -1,6 +1,6 @@
 "use strict";
 
-// The "Giám sát" tab while the PLC monitor runs (docs/DESIGN_MONITOR_SCREEN.md, section 4): takes the readings of
+// The "Monitoring" tab while the PLC monitor runs (docs/DESIGN_MONITOR_SCREEN.md, section 4): takes the readings of
 // plc-monitor-ui.ts (`pm`), draws them on the screen shown, lists alarms, and fills the detail panel on the right.
 // monitor-live.ts has the logic. Rules against lag (section 6): the DOM is written only where a value changed, and
 // nothing is drawn while the tab is hidden.

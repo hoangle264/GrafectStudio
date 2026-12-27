@@ -22,24 +22,24 @@ namespace GrafcetStudioMcpRead {
   }
 
   export const TOOLS: Record<string, ToolSpec> = {
-    get_project_summary: { scopes: ['project'], title: 'AI wants the project summary' },
-    list_units: { scopes: ['unit'], title: 'AI wants the list of units' },
-    list_diagrams: { scopes: ['diagram'], title: 'AI wants the list of diagrams' },
-    get_diagram: { scopes: ['step'], title: 'AI wants to read a diagram' },
-    list_variables: { scopes: ['variable'], title: 'AI wants the variables' },
-    get_io_mapping: { scopes: ['io'], title: 'AI wants the IO mapping' },
-    list_device_types: { scopes: ['structure'], title: 'AI wants the device types' },
-    get_plc_config: { scopes: ['project'], title: 'AI wants the PLC settings' },
-    get_flow_relations: { scopes: ['diagram'], title: 'AI wants the Flow Relations' },
-    review_diagram: { scopes: ['step'], title: 'AI wants the review of a diagram' },
-    validate_project: { scopes: ALL_DATA_SCOPES, title: 'AI wants to check the whole project' },
-    generate_preview: { scopes: ALL_DATA_SCOPES.concat([CODE_SCOPE]), title: 'AI wants to read the generated code' },
+    get_project_summary: { scopes: ['project'], title: 'AI muốn xem tóm tắt project' },
+    list_units: { scopes: ['unit'], title: 'AI muốn xem danh sách unit' },
+    list_diagrams: { scopes: ['diagram'], title: 'AI muốn xem danh sách sơ đồ' },
+    get_diagram: { scopes: ['step'], title: 'AI muốn đọc một sơ đồ' },
+    list_variables: { scopes: ['variable'], title: 'AI muốn xem danh sách biến' },
+    get_io_mapping: { scopes: ['io'], title: 'AI muốn xem IO Mapping' },
+    list_device_types: { scopes: ['structure'], title: 'AI muốn xem các kiểu thiết bị' },
+    get_plc_config: { scopes: ['project'], title: 'AI muốn xem cấu hình PLC' },
+    get_flow_relations: { scopes: ['diagram'], title: 'AI muốn xem Flow Relations' },
+    review_diagram: { scopes: ['step'], title: 'AI muốn xem kết quả kiểm tra một sơ đồ' },
+    validate_project: { scopes: ALL_DATA_SCOPES, title: 'AI muốn kiểm tra toàn bộ project' },
+    generate_preview: { scopes: ALL_DATA_SCOPES.concat([CODE_SCOPE]), title: 'AI muốn đọc code PLC sinh ra' },
     // What the app can draw, nothing of the project.
-    get_monitor_symbols: { scopes: [], title: 'AI reads the monitoring symbols' },
-    get_monitor_screens: { scopes: ['variable', 'diagram'], title: 'AI wants the monitoring screens' },
+    get_monitor_symbols: { scopes: [], title: 'AI đọc các ký hiệu giám sát' },
+    get_monitor_screens: { scopes: ['variable', 'diagram'], title: 'AI muốn xem các màn hình giám sát' },
     // No permission card: the proposal itself is shown in the AI Preview panel, and nothing changes until Apply.
-    submit_proposal: { scopes: [], title: 'AI proposes a change' },
-    get_proposal_status: { scopes: [], title: 'AI asks what happened to its proposal' }
+    submit_proposal: { scopes: [], title: 'AI đề xuất một thay đổi' },
+    get_proposal_status: { scopes: [], title: 'AI hỏi kết quả của đề xuất' }
   };
 
   const MAX_ITEMS = 5000;

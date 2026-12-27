@@ -86,7 +86,7 @@ function renderTabs(): void {
       const tab = document.createElement('div');
       tab.className = 'tab' + (activeDiagramId===MONITOR_TAB_ID?' active':'');
       tab.dataset.id = MONITOR_TAB_ID;
-      tab.innerHTML = `<span class="tab-name">Giám sát</span><button class="tab-close" onclick="closeTab('${MONITOR_TAB_ID}',event)" title="Close">✕</button>`;
+      tab.innerHTML = `<span class="tab-name">Monitoring</span><button class="tab-close" onclick="closeTab('${MONITOR_TAB_ID}',event)" title="Close">✕</button>`;
       tab.addEventListener('click', e=>{ if(!(e.target as HTMLElement).classList.contains('tab-close')) openMonitorTab(); });
       bar.appendChild(tab);
       return;
@@ -204,7 +204,7 @@ function renderTree(): void {
 
   const monitorItem = document.createElement('div');
   monitorItem.className = 'tree-leaf';
-  monitorItem.innerHTML = `${treeIcon('monitor','io')}<span class="tree-leaf-name">Giám sát</span>`;
+  monitorItem.innerHTML = `${treeIcon('monitor','io')}<span class="tree-leaf-name">Monitoring</span>`;
   monitorItem.addEventListener('click', ()=>openMonitorTab());
   machineBody.appendChild(monitorItem);
 
