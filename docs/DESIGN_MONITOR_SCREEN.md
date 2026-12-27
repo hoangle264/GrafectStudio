@@ -252,8 +252,9 @@ Chưa đo: tải OPC UA thật. Giới hạn PLC khoảng 2.000 mục theo dõi.
 | Chữ | mono cho tag, giá trị, nhãn; Segoe UI cho câu giải thích. Tiêu đề mục: chữ hoa nhỏ, xám `#8d95a1` |
 | Nhãn thiết bị | không khung, 4 dòng: tag đậm, tên chữ hoa nhỏ, trạng thái, thông tin. Chỉ có khung khi lỗi hoặc đang chọn |
 | Ký hiệu | nét `#c7ced8` 1.6 px, thân `#3a3f47`; bơm, van, cánh khuấy, tay kẹp đang chạy thì thân sáng `#9aa3ae` |
-| Xi lanh | thân khối trơn bo 2 px, ty đặc 6 px sáng lên khi đi hoặc ở Work, đèn LSL / LSH nằm dưới thân. Không mũi tên |
+| Xi lanh | thân khối trơn bo 2 px, ty đặc 6 px sáng lên khi đi hoặc ở Work, đèn LSL / LSH nằm dưới thân. Bỏ tick "Hiện cảm biến" thì ẩn hai đèn này (xi lanh xoay cũng vậy); trạng thái, thời gian và cảnh báo vẫn đọc cảm biến như cũ. Không mũi tên |
 | Servo | motor và bàn trượt là khối trơn bo 2 px, ray `#6b7480`, vạch điểm dừng `#8d95a1`; bàn trượt sáng khi đang đi. "Thanh trục" chọn được: hiện cả trục (mặc định), hoặc chỉ từ motor tới bàn trượt (dài ra / ngắn lại theo bàn trượt, không vẽ vạch điểm dừng) |
+| Cỡ (%) | 50 đến 300, mặc định 100; có ở mọi ký hiệu trừ các loại đã có kích thước riêng (bàn xoay, bồn, chữ, khối, ảnh). Chiều dài đã đặt (Hành trình, Dài, Dài trục) giữ nguyên, chỉ phần còn lại to ra. Vật gắn trên trục, đầu nối ống và nhãn dời theo; vật được mang không đổi cỡ. Trục quá ngắn so với cỡ thì tự dài ra |
 | Băng tải | thân trơn hai đầu tròn, dây băng nét đứt chạy khi RUN |
 | Ống | 2 px `#8d95a1`, mũi tên ở cuối; có dòng chảy thì vạch trắng chạy |
 | Bồn | mức `#5b6b7d`, chọn được màu chất lỏng (nước, hoá chất, bùn); vạch ngưỡng H / L vàng |

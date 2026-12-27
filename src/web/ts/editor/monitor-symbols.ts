@@ -23,6 +23,7 @@ namespace GrafcetStudioMonitorSymbols {
   const sensor = (cls: string, x: number, y: number): string => `<circle class="ms-sensor ${cls}" cx="${x}" cy="${y}" r="4"/>`;
 
   /**
+   * Drawn at 100 %: for an item of another size give it the unscaled one and draw what comes back larger (monNodeHtml).
    * `stops`: points of a servo axis or table, as parts of its way. Parts with ms-moves go with the axis; what the item
    * carries goes with them (monitor-screen-ui.ts). Classes ms-lsl, ms-now... mark what monitor-live-ui.ts changes.
    */
@@ -32,7 +33,7 @@ namespace GrafcetStudioMonitorSymbols {
       case 'cylinder': {
         const half = M.cylinderHalf(item);
         return rect('ms-rod ms-moves', -half + 4, -3, 2 * half + 14, 6, 1) + rect('ms-body', -half, -12, 2 * half, 24, 2)
-          + sensor('ms-lsl', -half + 8, 19) + sensor('ms-lsh', half - 8, 19);
+          + (M.hasSensors(item) ? sensor('ms-lsl', -half + 8, 19) + sensor('ms-lsh', half - 8, 19) : '');
       }
       case 'rotary': {
         const sweep = n(item, 'sweep'), a = sweep * Math.PI / 180;
@@ -40,7 +41,7 @@ namespace GrafcetStudioMonitorSymbols {
           : `<path class="ms-way" d="M26 0A26 26 0 ${Math.abs(sweep) > 180 ? 1 : 0} ${sweep > 0 ? 1 : 0} ${(26 * Math.cos(a)).toFixed(2)} ${(26 * Math.sin(a)).toFixed(2)}"/>`;
         // The lamps stand on the side the arm does not sweep.
         const side = sweep > 0 ? -21 : 21;
-        return way + '<circle class="ms-body" r="14"/>' + rect('ms-rod ms-moves', -4, -3.5, 32, 7, 2) + '<circle class="ms-rod" r="5"/>' + sensor('ms-lsl', -14, side) + sensor('ms-lsh', 0, side);
+        return way + '<circle class="ms-body" r="14"/>' + rect('ms-rod ms-moves', -4, -3.5, 32, 7, 2) + '<circle class="ms-rod" r="5"/>' + (M.hasSensors(item) ? sensor('ms-lsl', -14, side) + sensor('ms-lsh', 0, side) : '');
       }
       case 'gripper':
         return rect('ms-body', 0, -15, 15, 30, 2) + rect('ms-rod ms-jaw', 15, -18, 25, 5, 1) + rect('ms-rod ms-jaw', 15, 13, 25, 5, 1);
