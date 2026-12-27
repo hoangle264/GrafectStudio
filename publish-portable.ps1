@@ -1,4 +1,5 @@
-# Builds a self-contained portable folder + versioned zip under artifacts/portable.
+# Builds a self-contained portable folder + versioned zip under artifacts/portable,
+# plus a separate zip of just the templates next to them.
 #   .\publish-portable.ps1                 -> version = yyyy.MM.dd-<git short hash>
 #   .\publish-portable.ps1 -Version 1.2.0  -> explicit version
 #   .\publish-portable.ps1 -SkipBridge     -> don't build/ship the TIA bridge
@@ -18,7 +19,8 @@ if (-not $Version) {
 $outRoot = Join-Path $root 'artifacts\portable'
 $out     = Join-Path $outRoot "GrafcetStudio-$Version"
 $zip     = "$out.zip"
-foreach ($p in $out, $zip) { if (Test-Path $p) { Remove-Item $p -Recurse -Force } }
+$tplZip  = "$out-templates.zip"
+foreach ($p in $out, $zip, $tplZip) { if (Test-Path $p) { Remove-Item $p -Recurse -Force } }
 
 dotnet publish "$root\src\GrafcetStudio.App\GrafcetStudio.App.csproj" -c Release -r win-x64 --self-contained true -o $out
 if ($LASTEXITCODE) { throw 'App publish failed' }
@@ -47,4 +49,7 @@ Set-Content (Join-Path $out 'version.txt') $Version
 New-Item (Join-Path $out 'portable.flag') -ItemType File -Force | Out-Null
 
 Compress-Archive -Path $out -DestinationPath $zip
+# From the published copy, so it holds exactly the templates the app ships with
+Compress-Archive -Path (Join-Path $out 'templates') -DestinationPath $tplZip
 Write-Host "Done: $zip ($([math]::Round((Get-Item $zip).Length / 1MB, 1)) MB)"
+Write-Host "Templates: $tplZip ($([math]::Round((Get-Item $tplZip).Length / 1KB, 1)) KB)"
