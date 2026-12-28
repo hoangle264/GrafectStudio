@@ -1,11 +1,11 @@
 "use strict";
 
 // Flow timeline (docs/DESIGN_PLC_MONITOR.md): chart under the canvas while the PLC monitor is on, one row per chosen
-// flow, one bar per step over time. All flows are recorded, so a flow chosen later shows its past too; turned off (only
-// its header left) nothing is recorded. It stays after a disconnect until closed; nothing is saved to a file. The logic
-// is flow-timeline.ts.
+// flow, one bar per step over time: running or done steps, as "Hiện step" says. All flows are recorded, so a flow chosen
+// later shows its past too; turned off (only its header left) nothing is recorded. It stays after a disconnect until
+// closed; nothing is saved to a file. The logic is flow-timeline.ts.
 
-interface TlRow { id: string; name: string; y: number; h: number; }
+interface TlRow { id: string; name: string; show: PmShow; y: number; h: number; }
 interface TlBox { id: string; segment: GrafcetStudioFlowTimeline.Segment; x: number; y: number; w: number; h: number; }
 
 const FT = GrafcetStudioFlowTimeline;
@@ -23,7 +23,7 @@ const TL_MIN_HEIGHT = 150, TL_MIN_CANVAS = 160;
 const TL_FRAME_MS = 33;
 const TL_FONT = '"JetBrains Mono",Consolas,monospace';
 const TL_COLOR = {
-  run: '#2b6e3a', late: '#f5a623', thin: '#66666e', text: '#eaf8ed', axis: '#a8a8a8', head: '#252526', off: '#191919',
+  run: '#2b6e3a', done: '#1f6394', late: '#f5a623', thin: '#66666e', text: '#eaf8ed', axis: '#a8a8a8', head: '#252526', off: '#191919',
   gap: '#232323', grid: '#2f2f33', line: '#2c2c2c', current: 'rgba(79,163,227,.13)', picked: '#8cc8f5', live: '#39d353'
 };
 
@@ -31,6 +31,8 @@ const tl = {
   data: FT.create(),
   /** Project the recording belongs to. */
   projectId: '',
+  /** Step state recorded. */
+  show: 'active' as PmShow,
   /** Right end of the view while not live. */
   end: 0,
   span: 60000,
@@ -62,7 +64,7 @@ function tlStore(key: string, value: string): void {
 
 /** Connected, or no longer. */
 function flowTimelineConnection(): void {
-  tlCheckProject();
+  tlCheckRecording();
   tlSyncRecording();
 }
 
@@ -83,7 +85,7 @@ function tlRecord(watch: PmDiagramWatch, at: number): void {
 
 /** For one batch of values: call the result after each value is put into the readings, in order. */
 function flowTimelineRecorder(): (tag: string, time?: number) => void {
-  tlCheckProject();
+  tlCheckRecording();
   const byTag = new Map<string, PmDiagramWatch[]>();
   if (FT.isRecording(tl.data)) {
     fsPlan().forEach(watch => {
@@ -94,10 +96,12 @@ function flowTimelineRecorder(): (tag: string, time?: number) => void {
   return (tag, time) => (byTag.get(tag) || []).forEach(watch => tlRecord(watch, time || Date.now()));
 }
 
-/** Another project was opened: its flows have nothing to do with what was recorded. */
-function tlCheckProject(): void {
-  if (tl.projectId === project.id) return;
+/** Another project was opened, or the other step state is shown: neither can go on in what was recorded. */
+function tlCheckRecording(): void {
+  const show = pmSettings().show;
+  if (tl.projectId === project.id && tl.show === show) return;
   tl.projectId = project.id;
+  tl.show = show;
   tl.data = FT.create();
   tlSyncRecording();
 }
@@ -117,7 +121,7 @@ function tlKeepWaits(): void {
 function flowTimelineUpdate(): void {
   const panel = document.getElementById('flow-timeline');
   if (!panel) return;
-  tlCheckProject();
+  tlCheckRecording();
   tlKeepWaits();
   const now = Date.now();
   if (now - tl.trimmedAt > 10000) { tl.trimmedAt = now; FT.forget(tl.data, now - TL_KEEP_MS); }
@@ -312,7 +316,7 @@ function tlLayout(): void {
   const weight = flows.map(d => { const l = tlLanes(d.diagramId); return Math.min(3, 1 + (1 / Math.min(1, ...Object.keys(l).map(k => l[k].height)) - 1) * .5); });
   const unit = Math.max(TL_ROW_MIN, Math.min(TL_ROW_MAX, Math.floor((tlEl('tl-body').clientHeight - TL_AXIS - 2) / (weight.reduce((a, b) => a + b, 0) || 1))));
   let y = TL_AXIS;
-  tl.rows = flows.map((d, i) => { const h = Math.round(unit * weight[i]), row = { id: d.diagramId, name: d.name, y, h }; y += h; return row; });
+  tl.rows = flows.map((d, i) => { const h = Math.round(unit * weight[i]), row = { id: d.diagramId, name: d.name, show: d.show, y, h }; y += h; return row; });
   const key = JSON.stringify(tl.rows);
   if (key === tl.rowsKey) return;
   tl.rowsKey = key;
@@ -415,7 +419,7 @@ function tlDrawRow(g: CanvasRenderingContext2D, row: TlRow, y: number, w: number
     if (thin) { g.fillStyle = TL_COLOR.thin; g.fillRect(x, middle - 2, width, 3); }
     else {
       const late = FT.lateFrom(segment, limit, now);
-      g.fillStyle = TL_COLOR.run; g.fillRect(x, top, width, height);
+      g.fillStyle = row.show === 'done' ? TL_COLOR.done : TL_COLOR.run; g.fillRect(x, top, width, height);
       const lateX = late === null ? x + width : Math.max(x, Math.min(x + width, tlXAt(late)));
       if (late !== null) { g.fillStyle = TL_COLOR.late; g.fillRect(lateX, top, x + width - lateX, height); }
       const left = Math.max(0, x), room = lateX - left - 6;
@@ -441,6 +445,8 @@ function tlPaintHead(): void {
   set('tl-live', tl.live ? 'Theo hiện tại: bật' : 'Về hiện tại');
   set('tl-pick', 'Chọn flow (' + tl.rows.length + ')');
   tlEl('tl-span').querySelectorAll<HTMLElement>('button').forEach(b => b.setAttribute('aria-pressed', String(Number(b.dataset.ms) === tl.span)));
+  tlEl('tl-key-run').classList.toggle('is-hidden', tl.rows.length > 0 && tl.rows.every(r => r.show === 'done'));
+  tlEl('tl-key-done').classList.toggle('is-hidden', !tl.rows.some(r => r.show === 'done'));
   tlEl('tl-close').classList.toggle('is-hidden', pm.active);
   const step = tlPickedStep();
   tlEl('tl-step').classList.toggle('is-hidden', !step);
@@ -484,7 +490,7 @@ function tlTip(e?: PointerEvent): void {
   const step = fsStepsOf(id).find(s => s.id === segment.stepId), row = tl.rows.find(r => r.id === id);
   const late = !!step && !fsIsWaiting(id, step) && FT.lateFrom(segment, fsLimitMs(id), now) !== null;
   tip.innerHTML = '<b>' + esc((row ? row.name : '') + ' · S' + (step ? step.number + (step.label ? ' ' + step.label : '') : '?')) + '</b><div>'
-    + (segment.cut ? '≥ ' : '') + esc(FS.durationText(FT.endOf(segment, now) - segment.from)) + (segment.to === null ? ' · đang chạy' : '') + '</div>'
+    + (segment.cut ? '≥ ' : '') + esc(FS.durationText(FT.endOf(segment, now) - segment.from)) + (segment.to === null ? (row && row.show === 'done' ? ' · đến hiện tại' : ' · đang chạy') : '') + '</div>'
     + (late && segment.wait ? '<div class="tl-wait">' + esc(segment.wait) + '</div>' : '');
   if (!e) return;
   tip.style.left = Math.max(6, Math.min(window.innerWidth - tip.offsetWidth - 6, e.clientX + 14)) + 'px';

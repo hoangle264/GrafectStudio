@@ -74,7 +74,7 @@ function page(settings) {
   ui.window.GrafcetStudio = { codegenPayload: { isExcludedFromCodegen: () => false } };
   ui.watches = ['d1', 'd2'].map(id => ({ diagramId: id, name: id, mode: 'word', show: 'active', signature: '', reason: '',
     steps: [1, 2, 3].map(n => ({ stepId: id + 's' + n, number: n, kind: 'bit', tag: id + '.ActiveWord', bit: n - 1 })) }));
-  vm.runInContext("pm.active = true; pm.flowPlan = pm.plan = { diagrams: watches, tags: [] }; pmRefresh = () => {};", ui);
+  vm.runInContext("pm.active = true; pm.plan = { diagrams: watches, tags: [] }; pmRefresh = () => {};", ui);
   return { ui, get: text => vm.runInContext(text, ui), data: () => vm.runInContext('tl.data', ui) };
 }
 const status = state => ({ kind: 'status', state, message: '', securityMode: 'None', certificate: null });
@@ -114,6 +114,21 @@ run('off when connecting: nothing is recorded until it is turned on',
     p.ui.receivePlcMonitor(status('connected'));
     p.ui.receivePlcMonitor(values([['d1.ActiveWord', 1, 1100]]));
     return p.data().start + ' ' + Object.keys(p.data().tracks).length; }, 'OK 0 0');
+run('Done chosen: the recording starts again with the done bits; the active ones no longer count',
+  () => { const p = page();
+    p.ui.toast = () => {};
+    p.ui.project.diagrams.forEach(d => { d.addressMode = 'word'; });
+    Object.assign(p.ui.window.GrafcetStudio.codegenPayload, { flowVariable: (_, d) => d.id,
+      resolveStepAddress: (step, d) => ({ execAddress: d.id + '.ActiveWord.' + (step.number - 1), doneAddress: d.id + '.CompleteWord.' + (step.number - 1) }) });
+    p.ui.receivePlcMonitor(status('connected'));
+    p.ui.receivePlcMonitor(values([['d1.ActiveWord', 2, 1100]]));
+    const before = text(p.data(), 'd1');
+    // The open diagram still has its watch of the active bits.
+    p.get("pm.openWatch = watches[0]");
+    p.ui.clock = 2000; p.ui.pmSetShow('done');
+    p.ui.receivePlcMonitor(values([['d1.CompleteWord', 1, 2100], ['d1.ActiveWord', 4, 2150], ['d1.CompleteWord', 2, 2200], ['d1.CompleteWord', 4, 2300]]));
+    return before + ' | ' + text(p.data(), 'd1') + ' | ' + p.get('tlFlows().map(d => d.show).join()'); },
+  'OK d1s2:1100-* | d1s1:2100-2200* d1s2:2200-2300 d1s3:2300- | done,done');
 run('flows shown: the chosen ones in project order; never chosen: those of the open unit',
   () => { const ids = p => p.get('tlFlows().map(d => d.diagramId).join()');
     const open = page(); open.ui.activeDiagramId = 'd1'; open.ui.state = open.ui.loadDiagramData('d1').state;
