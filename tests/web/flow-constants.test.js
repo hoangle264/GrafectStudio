@@ -32,3 +32,4 @@ run('undeclared: not variables, members, constants of any case', () => names(['P
 run('undeclared: not numbers, addresses, times, texts, functions', () => names(['5', '-3', '1.5E-3', '#10', 'K5', '$FF', '16#FF', 'T#2s', 'DM100', 'DM100.D', 'DM100:Z1', '@MR000', 'TRUE', "'abc def'", 'ABS(Count)', '(Count-1)*2']), 'OK ');
 run('undeclared: inside a sum', () => names(['Count + STEP_X']), 'OK STEP_X');
 run('undeclared: in conditions only the compares are looked at', () => names([], ['LS_X & !(CMP(Count, C_MAX, >=) | CMP(X9_, 5, =))', 'CMP(', '']), 'OK C_MAX,X9_');
+run('names the Constants sheet can hold: not members, not numbers', () => ['P_GAP', 'Điểm_1', '@A#1', 'X9_.No', 'A B', '12', ''].filter(C.canDeclare).join(), 'OK P_GAP,Điểm_1,@A#1');

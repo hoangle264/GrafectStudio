@@ -57,6 +57,7 @@ Trong flow viết tên thay cho số: `SV01.Cmd.PointNo := P_GAP`, `CMP(Count, C
 - **Code sinh ra giữ nguyên tên**, không thay bằng số. Hằng số vẫn phải khai báo trong KV STUDIO; app không đọc được bên đó, đổi giá trị thì sửa cả hai nơi.
 - **Gợi ý:** gõ tới `:=` trong ô action thì danh sách gợi ý đổi từ biến sang hằng số, kèm giá trị và ghi chú.
 - **Cảnh báo:** Generate Code (bước Scope và Result) liệt kê tên không phải biến, cũng không phải hằng số. Không chặn. Chỉ xét chỗ đặt được hằng số: giá trị gán và hai vế của `CMP`; `Bien.TinHieu` thì chỉ xét `Bien`. Xét mọi flow của project trừ flow bị loại khỏi codegen.
+- **Thêm vào Excel từ app** *(2026-12-28)*: project đã liên kết file thì cảnh báo trên có nút "Thêm vào sheet Constants", mỗi tên một ô tick (bỏ tick tên gõ sai). App tạo sheet nếu chưa có, ghi tên vào các dòng cuối, để trống Value và Comment, không đụng dòng cũ. Kiểm tra như nút "Thêm điểm vào Excel": file chưa đổi từ lần Sync trước, không bị Excel khoá, sao lưu trước khi ghi. Project nhận luôn các tên đó nên không phải Sync lại; điền Value rồi lưu file thì app mở bảng khác biệt. Tên có dấu chấm (`Bien.TinHieu`) là biến chưa khai nên không có ô tick. Code: `VariableWorkbookWriter.Constants.cs`, `cgAddConstants` trong `modal.ts`.
 - **Dùng giá trị:** vạch điểm servo ở màn hình Giám sát, và "Đang chờ" (so sánh với số, không hỏi PLC tên hằng số).
 - `Points.PointNo` nhận tên hằng số. Cột Name trống thì điểm lấy tên hằng số.
 - Tên trùng biến thì biến được dùng, dòng hằng số bị bỏ qua kèm cảnh báo. Value không phải số (`T#2s`) vẫn được nhận tên, nhưng màn hình không dùng giá trị.
@@ -172,7 +173,7 @@ Các điểm tự quyết khi code (cần duyệt):
   - Chỉ project đổi: hỏi "Write to workbook" (Export đè) hay "Take the workbook" (mở bảng khác biệt để đưa project về theo file).
   - Cả hai đổi: hỏi "Review workbook changes" (Excel thắng) hay "Overwrite the workbook".
   - Mất file: "Export again" (ghi lại đúng đường dẫn) / "Use another file" (chọn file khác, Sync, rồi hỏi liên kết sang file đó) / "Unlink".
-- Host: message `VARIABLE_WORKBOOK_FILE {action: check|open|watch|backup, requestId, path}` → `receiveVariableWorkbookFile({action: status|changed|backup|error, ...})`. `READ_VARIABLE_WORKBOOK` trả thêm `hash`; `EXPORT_VARIABLE_WORKBOOK` nhận thêm `path` (ghi thẳng, không hỏi) và trả `hash`, `backupPath`.
+- Host: message `VARIABLE_WORKBOOK_FILE {action: check|open|watch|backup|add…, requestId, path}` → `receiveVariableWorkbookFile({action: status|changed|backup|error, ...})`. `READ_VARIABLE_WORKBOOK` trả thêm `hash`; `EXPORT_VARIABLE_WORKBOOK` nhận thêm `path` (ghi thẳng, không hỏi) và trả `hash`, `backupPath`.
 - Test: C# `VariableWorkbookFileTests` (hash, trạng thái, sao lưu giữ 10 bản, watcher bắt lưu kiểu Excel và bỏ qua file khác / lúc tạm dừng); web: fingerprint, drift, link helpers.
 
 Các điểm tự quyết khi code (cần duyệt):

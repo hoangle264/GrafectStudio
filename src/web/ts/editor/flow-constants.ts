@@ -40,6 +40,11 @@ namespace GrafcetStudioConstants {
     return names;
   }
 
+  /** Whether the Constants sheet can hold this name (VariableWorkbookReader.IsConstantName): "Label.Member" is a variable's. */
+  export function canDeclare(name: string): boolean {
+    return /^[\p{L}\p{N}_@#]+$/u.test(name) && !Number.isFinite(Number(name));
+  }
+
   export interface FlowNames { flow: string; steps: GrafcetStudioProject.Step[]; transitions: GrafcetStudioProject.Transition[]; known: string[]; }
   export interface Undeclared { name: string; where: string[]; }
 

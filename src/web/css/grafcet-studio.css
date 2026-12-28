@@ -1051,6 +1051,10 @@ textarea.prop-input{resize:vertical;min-height:70px;height:auto;padding:6px 8px;
 .cg-step-result{padding:12px 14px;display:flex;flex-direction:column;}
 .cg-step-result.active{display:flex;}
 .cg-names{flex:none;max-height:132px;overflow:auto;padding:8px 24px;border-top:1px solid var(--amber2);background:var(--amber3);font-size:var(--fs-sm);line-height:1.5;}
+.cg-names-add{display:flex;align-items:center;gap:10px;margin-top:6px;color:var(--text2);}
+.cg-names-add .btn{flex:none;}
+.cg-names label{display:inline-flex;align-items:center;gap:6px;margin:0;font-size:inherit;color:inherit;cursor:pointer;}
+.cg-names input{width:auto;margin:0;}
 .cg-names ul{margin:4px 0 0;padding-left:18px;color:var(--text2);}
 .cg-names code{font-family:var(--font-mono);color:var(--amber);}
 .cg-step-intro{color:var(--text2);font-size:var(--fs-md);margin-bottom:14px;}

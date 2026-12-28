@@ -226,6 +226,14 @@ public class FileIOOrchestrator
                         await _bridge.SendVariableWorkbookFileAsync(VariableWorkbookMessage.File("pointsAdded", payload.RequestId, path, status, backupPath));
                         break;
                     }
+                case "addConstants":
+                    {
+                        var names = VariableWorkbookWriter.ParseConstantNames(payload.ConstantsJson);
+                        var (backupPath, added) = await System.Threading.Tasks.Task.Run(() => VariableWorkbookWriter.AddConstants(path, names, payload.Hash ?? string.Empty, DateTime.Now));
+                        var status = await System.Threading.Tasks.Task.Run(() => VariableWorkbookFile.Status(path));
+                        await _bridge.SendVariableWorkbookFileAsync(VariableWorkbookMessage.File("constantsAdded", payload.RequestId, path, status, backupPath, names: added));
+                        break;
+                    }
                 default:
                     throw new InvalidOperationException($"Unknown workbook file action \"{payload.Action}\".");
             }
