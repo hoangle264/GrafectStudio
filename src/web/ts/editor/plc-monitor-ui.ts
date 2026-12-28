@@ -106,7 +106,7 @@ function showPlcMonitor(): void {
 }
 
 /**
- * Steps shown by Active or by Done: highlights, flow status table and timeline alike. Applies at once, also while
+ * Steps shown by Active or by Done: highlights, flow status table, timeline and Monitoring tab alike. Applies at once, also while
  * connected: the other tags are then watched, and the standing times start again.
  */
 function pmSetShow(value: string): void {

@@ -115,6 +115,7 @@ Dùng lại PLC Monitor ([DESIGN_PLC_MONITOR.md](DESIGN_PLC_MONITOR.md)); **C# k
 
 - `pmWatch` đang gộp tag của step và của bảng flow. Thêm nguồn thứ ba: `monitorScreenTags()`, chỉ gồm vật của **màn hình đang mở** và bit lỗi của các thiết bị trên mọi màn hình (để cảnh báo không sót).
 - Tên biến → tag: `resolveTag` trong `flow-status.ts`. "Đang chờ gì": `missingFor`. Step đang chạy: `readDiagram`. Không viết lại.
+- Ô step và mục "Step điều khiển" theo **"Hiện step"** *(2026-12-28)*, giống sơ đồ và bảng flow: chọn Done thì đọc bit Done, thời gian đứng và "Đang chờ" tính theo bit đó, mục "Step điều khiển" ghi "đã xong". Flow Numeric không có Done nên luôn là step đang chạy. Đổi lựa chọn thì thời gian đứng tính lại từ đầu ("≥").
 - Biến chất lượng xấu hoặc mất kết nối → vật chuyển xám, hiện giờ của giá trị cuối.
 - Tín hiệu nào là Work / Home / lệnh / điểm / lỗi: suy từ tên (LSH, LSL, INP, PointNo) và `Devices.json`. Chỉ đọc tín hiệu struct thật sự có.
 - Tab Giám sát mở nhưng đang xem tab khác: vẫn đọc màn hình đó để thời gian không bị ngắt, chỉ không vẽ. Đóng tab: chỉ còn đọc các biến cảnh báo.
@@ -305,7 +306,7 @@ Sau GĐ 2 nên dừng để dùng thử trên máy thật rồi mới làm tiế
 - [ ] LSH, LSL, `INP`, `PointNo` có đọc được qua OPC UA (quyền OUT) không.
 - [ ] Xi lanh: HOME / ĐANG ĐI / WORK, "Đi hết … s" có gần đúng thực tế không. Servo: đúng số điểm, đổi khi `INP` tắt / bật.
 - [ ] Tạo một lỗi: dòng cảnh báo và số trên tab hiện ra, hết lỗi thì ghi "Hết lúc".
-- [ ] Step và "Đang chờ" khớp với máy.
+- [ ] Step và "Đang chờ" khớp với máy, cả khi "Hiện step" là Active và Done.
 - [ ] Rút cáp mạng: màn hình chuyển xám; cắm lại thì tự chạy tiếp.
 - [ ] Bàn xoay: đúng trạm, quay đúng chiều, từ trạm 4 về trạm 1 quay tiếp chứ không quay ngược.
 - [ ] Robot: app nhận đúng tín hiệu; ĐANG CHẠY / XONG / HOME, số chương trình và thời gian khớp với máy.
