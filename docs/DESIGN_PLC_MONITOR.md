@@ -206,7 +206,8 @@ Panel dưới canvas, hiện khi kết nối. Mỗi flow một hàng, mỗi step
 - **Màu:** xanh = đang chạy; vàng = phần vượt giới hạn (cùng giới hạn với bảng); gạch chéo = mất kết nối.
   Nhánh AND chia đôi hàng theo cấu trúc sơ đồ (`stepLanes`).
 - **Thao tác:** rê chuột xem tên step, thời gian, tín hiệu đang chờ, và cột tên hiện step của mọi flow tại thời điểm đó; bấm đoạn mở sơ đồ và
-  chọn step (tắt tự chạy theo step); cuộn = cuộn hàng, Ctrl + cuộn = zoom, Shift + cuộn hoặc kéo = dịch thời gian.
+  chọn step (tắt tự chạy theo step). Panel Properties đang ẩn thì vẫn ẩn, muốn xem thì bấm Ctrl+Alt+B. Cuộn = cuộn hàng,
+  Ctrl + cuộn = zoom, Shift + cuộn hoặc kéo = dịch thời gian.
 - **Dữ liệu:** trong RAM, 10 phút gần nhất. Ngắt kết nối vẫn xem lại được, nút *Đóng* xoá đi. Đổi project thì xoá.
 - **Tắt / Bật** (app nhớ lựa chọn): tắt thì chỉ còn thanh tiêu đề và **ngừng ghi**; bật lại thì ghi tiếp, khoảng đã tắt là vùng
   gạch chéo. Bảng trạng thái flow và tô sáng step không bị ảnh hưởng.

@@ -257,13 +257,14 @@ function getElType(id){
 // ═══════════════════════════════════════════════════════════
 //  SELECTION
 // ═══════════════════════════════════════════════════════════
-function selectEl(id, type, e) {
+// keepPanel: a hidden Properties panel stays hidden (an open one shows the element as usual).
+function selectEl(id, type, e, keepPanel) {
   if(e?.shiftKey) { selIds.has(id)?selIds.delete(id):selIds.add(id); }
   else { selIds.clear(); if(id) selIds.add(id); }
   // Close diagram props panel if open
   if(diagPropsId) closeDiagPropsPanel();
   render(); updateProps();
-  revealPropsForSelection(selIds.size>0);
+  if(!keepPanel) revealPropsForSelection(selIds.size>0);
 }
 function updateProps() {
   const ids=[...selIds];
