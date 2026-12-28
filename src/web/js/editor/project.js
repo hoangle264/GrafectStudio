@@ -360,6 +360,7 @@ function applyView() {
   document.getElementById('vp').setAttribute('transform',`translate(${viewX},${viewY}) scale(${viewScale})`);
   document.getElementById('s-zoom').textContent = Math.round(viewScale*100)+'%';
   drawGrid();
+  miniMapVisibility();
 }
 function w2s(wx,wy) {
   const r=document.getElementById('canvas-wrap').getBoundingClientRect();
@@ -385,12 +386,10 @@ function drawGrid(drawGuide = true) {
 function zoomIn(){viewScale=Math.min(4,viewScale*1.2);applyView();}
 function zoomOut(){viewScale=Math.max(.15,viewScale/1.2);applyView();}
 function fitView() {
-  const all=[...state.steps.map(s=>({x:s.x,y:s.y,w:SW,h:SH})),
-             ...state.transitions.map(t=>({x:t.x,y:t.y,w:TW,h:TH+20})),
-             ...state.parallels.map(p=>({x:p.x,y:p.y,w:p.width,h:PH*2+4}))];
-  if(!all.length){viewX=80;viewY=60;viewScale=1;applyView();return;}
-  const minX=Math.min(...all.map(a=>a.x))-40, minY=Math.min(...all.map(a=>a.y))-40;
-  const maxX=Math.max(...all.map(a=>a.x+a.w))+80, maxY=Math.max(...all.map(a=>a.y+a.h))+60;
+  const box=flowBox();
+  if(!box){viewX=80;viewY=60;viewScale=1;applyView();return;}
+  const minX=box.left-40, minY=box.top-40;
+  const maxX=box.right+80, maxY=box.bottom+60;
   const wrap=document.getElementById('canvas-wrap');
   // Keep the diagram below the floating toolbars at the top of the canvas
   let top=0;

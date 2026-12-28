@@ -579,7 +579,7 @@ function dlAddFormHtml(state: DlState): string {
         <p class="dl-muted">${esc(note)}</p>
         <div class="dl-form-actions">
           <button class="btn" data-action="add-cancel">Cancel</button>
-          <button class="btn g" data-action="add-confirm">Add</button>
+          <button class="btn a" data-action="add-confirm">Add</button>
         </div>
       </div>
     </div>`;
@@ -599,7 +599,7 @@ function dlFooterHtml(state: DlState, issues: DlIssue[]): string {
       <div class="dl-issues">${list || '<span class="dl-ok">No problems. Ready to save.</span>'}</div>
       ${state.dirty ? '<span class="dl-dirty">● Unsaved changes</span>' : `<span class="dl-muted">${esc(state.savedNote)}</span>`}
       <button class="btn" data-action="reload" title="Read the file again">⟳ Reload</button>
-      <button class="btn g" data-action="save" ${blocked || state.saving ? 'disabled' : ''}
+      <button class="btn a" data-action="save" ${blocked || state.saving ? 'disabled' : ''}
         title="${blocked ? 'Fix the errors (red) first' : 'Write the device library (the old file is kept as .bak)'}">${state.saving ? 'Saving…' : '💾 Save'}</button>
     </div>`;
 }

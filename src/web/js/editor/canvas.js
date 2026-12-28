@@ -10,6 +10,20 @@ function render() {
   updateAlignBtns();
 }
 
+// What the flow covers, in diagram units and with the action boxes; ids = only these elements. null = nothing.
+function flowBox(ids) {
+  const all=[
+    ...state.steps.map(s=>({id:s.id, x:s.x, y:s.y, w:SW+(_stepActsW.get(s.id)||0), h:SH})),
+    ...state.transitions.map(t=>({id:t.id, x:t.x, y:t.y, w:TW, h:TH})),
+    ...state.parallels.map(p=>({id:p.id, x:p.x, y:p.y, w:p.width, h:PH*2+4})),
+  ].filter(a=>!ids || ids.has(a.id));
+  if(!all.length) return null;
+  return {
+    left:Math.min(...all.map(a=>a.x)), top:Math.min(...all.map(a=>a.y)),
+    right:Math.max(...all.map(a=>a.x+a.w)), bottom:Math.max(...all.map(a=>a.y+a.h)),
+  };
+}
+
 // ── Connections ──
 function renderConn() {
   const layer=document.getElementById('conn-layer');
@@ -168,16 +182,16 @@ function getStepValue(s) {
   return Number.isInteger(s.stepValue) && s.stepValue>0 ? s.stepValue : Math.max(1, s.number||1)*10;
 }
 
-// Step address text: 8px mono (.gf-step .s-addr), measured so a long address can be cut to the box.
+// Step address text: 10px mono (.gf-step .s-addr), measured so a long address can be cut to the box.
 const STEP_ADDR_PAD_R = 4;
 let _stepAddrCtx = null;
 function stepAddrTextWidth(text) {
   if(_stepAddrCtx===null){
     try { _stepAddrCtx = document.createElement('canvas').getContext('2d') || false; }
     catch(e){ _stepAddrCtx = false; }
-    if(_stepAddrCtx) _stepAddrCtx.font = '8px "JetBrains Mono", Consolas, monospace';
+    if(_stepAddrCtx) _stepAddrCtx.font = '10px "JetBrains Mono", Consolas, monospace';
   }
-  return _stepAddrCtx ? _stepAddrCtx.measureText(text).width : text.length*4.9;
+  return _stepAddrCtx ? _stepAddrCtx.measureText(text).width : text.length*6;
 }
 
 function buildStepEl(s) {
@@ -223,8 +237,8 @@ function buildStepEl(s) {
   const addr=curDiagram && curDiagram.hideStepAddress ? null : getStepAddresses(s);
   if(s.label){
     const lbl=svgE('text'); lbl.setAttribute('class','s-lbl');
-    lbl.setAttribute('x',s.x+numW+6); lbl.setAttribute('y',addr?s.y+20:s.y+SH/2+4);
-    lbl.textContent=s.label.length>13?s.label.slice(0,12)+'…':s.label;
+    lbl.setAttribute('x',s.x+numW+6); lbl.setAttribute('y',addr?s.y+21:s.y+SH/2+4);
+    lbl.textContent=s.label.length>15?s.label.slice(0,14)+'…':s.label;
     g.appendChild(lbl);
   }
 
@@ -276,7 +290,7 @@ const ACT_CHAIN_MIN_W = 70;
 const ACT_TXT_X = 22;           // text start, right of the qualifier column
 const ACT_CHIP_GAP = 8;
 const ACT_CHIP_PAD = 3;
-const ACT_FONT = '9px "JetBrains Mono", Consolas, monospace';
+const ACT_FONT = '10px "JetBrains Mono", Consolas, monospace';
 
 let _actMeasureCtx = null;
 function actTextWidth(text) {
@@ -285,7 +299,7 @@ function actTextWidth(text) {
     catch(e){ _actMeasureCtx = false; }
     if(_actMeasureCtx) _actMeasureCtx.font = ACT_FONT;
   }
-  return _actMeasureCtx ? _actMeasureCtx.measureText(text).width : text.length*5.4;
+  return _actMeasureCtx ? _actMeasureCtx.measureText(text).width : text.length*6;
 }
 
 function actionDisplayText(act) {
@@ -353,8 +367,12 @@ function stepActionsTooltip(acts) {
   }).join('\n');
 }
 
+// Width of the action box drawn right of each step (0 = none), for flowBox().
+const _stepActsW = new Map();
+
 function buildStepActionBox(g, s) {
   const acts = getStepActions(s); // [{qualifier,variable,time}]
+  _stepActsW.set(s.id, acts.length ? ACT_BOX_W : 0);
   if(!acts.length) return;
 
   const ag=svgE('g'); ag.setAttribute('class','s-acts');
@@ -401,7 +419,7 @@ function buildStepActionBox(g, s) {
 
     const qt=svgE('text');
     qt.setAttribute('x',bx+9);qt.setAttribute('y',ty);
-    qt.setAttribute('text-anchor','middle');qt.setAttribute('font-size','9');
+    qt.setAttribute('text-anchor','middle');qt.setAttribute('font-size','10');
     qt.setAttribute('font-family','JetBrains Mono,Consolas,monospace');qt.setAttribute('font-weight','bold');
     qt.setAttribute('fill',qColor);
     qt.textContent=row.label||row.qualifier;
@@ -426,7 +444,7 @@ function buildStepActionBox(g, s) {
     if(row.time){
       const tt=svgE('text');
       tt.setAttribute('x',bx+ACT_BOX_W-3);tt.setAttribute('y',ty);
-      tt.setAttribute('text-anchor','end');tt.setAttribute('font-size','8');
+      tt.setAttribute('text-anchor','end');tt.setAttribute('font-size','10');
       tt.setAttribute('fill','#22d3ee');tt.setAttribute('font-family','JetBrains Mono,Consolas,monospace');
       tt.textContent=row.time;
       ag.appendChild(tt);
@@ -474,7 +492,7 @@ function buildStepActionChain(ag, s, acts) {
 
     const qt=svgE('text');
     qt.setAttribute('x',bx+9);qt.setAttribute('y',s.y+SH/2+3);
-    qt.setAttribute('text-anchor','middle');qt.setAttribute('font-size','9');
+    qt.setAttribute('text-anchor','middle');qt.setAttribute('font-size','10');
     qt.setAttribute('font-family','JetBrains Mono,Consolas,monospace');qt.setAttribute('font-weight','bold');
     qt.setAttribute('fill',qColor);
     qt.textContent=actQualifierLabel(act);
@@ -488,13 +506,14 @@ function buildStepActionChain(ag, s, acts) {
     if(time){
       const tt=svgE('text');
       tt.setAttribute('x',bx+ACT_TXT_X);tt.setAttribute('y',s.y+SH/2+11);
-      tt.setAttribute('font-size','8');
+      tt.setAttribute('font-size','10');
       tt.setAttribute('fill','#22d3ee');tt.setAttribute('font-family','JetBrains Mono,Consolas,monospace');
       tt.textContent=time;
       ag.appendChild(tt);
     }
     bx+=w;
   });
+  _stepActsW.set(s.id, bx-s.x-SW);
 }
 
 // Count mode (per diagram): a small count badge next to the step instead of the list.
@@ -505,6 +524,7 @@ function buildStepActionBadge(ag, s, acts) {
   const bb=svgE('rect'); bb.setAttribute('class','s-act-box');
   bb.setAttribute('x',x); bb.setAttribute('y',y);
   bb.setAttribute('width',w); bb.setAttribute('height',h); bb.setAttribute('rx','2');
+  _stepActsW.set(s.id, w);
   ag.appendChild(bb);
   const bt=svgE('text'); bt.setAttribute('class','s-act-txt');
   bt.setAttribute('x',x+w/2); bt.setAttribute('y',y+h/2+3.5);
@@ -659,7 +679,7 @@ function addParPort(g, x, y, id, port, isSingleSide) {
   // Direction arrow indicator (shows on hover)
   const dirT = svgE('text');
   dirT.setAttribute('x', x); dirT.setAttribute('y', y + (isSplit?(port==='top'?-14:14):(port.startsWith('top-')?-14:14)));
-  dirT.setAttribute('text-anchor','middle'); dirT.setAttribute('font-size','7');
+  dirT.setAttribute('text-anchor','middle'); dirT.setAttribute('font-size','10');
   dirT.setAttribute('fill', portColor); dirT.setAttribute('opacity','0');
   dirT.setAttribute('pointer-events','none'); dirT.setAttribute('class','par-port-ring');
   dirT.setAttribute('font-family','monospace');

@@ -14,6 +14,7 @@ declare function onKey(e: KeyboardEvent): void;
 declare function hideCtx(): void;
 declare function onWheel(e: WheelEvent): void;
 declare function miniMap(): void;
+declare function flowBox(ids?: Set<string>): { left: number; right: number } | null;
 declare function setRightPanelTab(tab: string): void;
 
 interface PanelState {
@@ -106,6 +107,73 @@ function revealPropsForSelection(hasSelection: boolean): void {
   setRightPanelTab('props');
 }
 
+// ── Keep the flow in view when the canvas gets narrower ──
+// Opening a side panel cut off the right part of the flow. The view then moves left, just enough, and back when the
+// panel closes. Never zooms; does nothing once the user moved the view.
+const KEEP_MARGIN = 20;
+const KEEP_SETTLE_MS = 80;
+/** A click on a step may open the panel: the step stays under the mouse until a double click can no longer come. */
+const KEEP_AFTER_CLICK_MS = 500;
+const KEEP_MOVE_MS = 150;
+const keep = { width: 0, baseWidth: 0, baseX: 0, setX: NaN, scale: 0, diagram: '' as string | null, timer: 0, frame: 0, pressedAt: -KEEP_AFTER_CLICK_MS };
+
+/** How far to move the view (0 or negative) so that `right` is inside `width`, without pushing `left` out. */
+function keepInViewShift(left: number, right: number, width: number): number {
+  return Math.min(0, Math.max(width - KEEP_MARGIN - right, Math.min(0, KEEP_MARGIN - left)));
+}
+
+function keepFlowInView(): void {
+  keep.timer = 0;
+  const width = document.getElementById('canvas-wrap')?.clientWidth || 0;
+  if (!width) return; // another tab is shown
+  const wait = keep.pressedAt + KEEP_AFTER_CLICK_MS - performance.now();
+  if (wait > 0 || dragging || panning || connecting || resizingBar) { keepSoon(Math.max(wait, KEEP_SETTLE_MS)); return; }
+  if (viewX !== keep.setX || viewScale !== keep.scale || activeDiagramId !== keep.diagram) {
+    keep.baseX = viewX;
+    keep.baseWidth = keep.width;
+    keep.scale = viewScale;
+    keep.diagram = activeDiagramId;
+  }
+  keep.width = width;
+  let shift = 0;
+  const at = (x: number): number => x * viewScale + keep.baseX;
+  const flow = flowBox(), picked = selIds.size ? flowBox(selIds) : null;
+  // A flow that was already cut off is left alone, the picked step is not.
+  if (flow && at(flow.right) <= keep.baseWidth) shift = keepInViewShift(at(flow.left), at(flow.right), width);
+  if (picked && at(picked.right) <= keep.baseWidth) shift += keepInViewShift(at(picked.left) + shift, at(picked.right) + shift, width);
+  // "Follow the running step" (PLC) moves the view by itself.
+  if (pm.active && fs.follow) shift = viewX - keep.baseX;
+  keepMoveTo(keep.baseX + shift);
+}
+
+function keepMoveTo(x: number): void {
+  cancelAnimationFrame(keep.frame);
+  const from = viewX, started = performance.now();
+  const instant = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  keep.setX = from;
+  const frame = (): void => {
+    if (viewX !== keep.setX) return; // moved by something else
+    const t = instant ? 1 : Math.min(1, (performance.now() - started) / KEEP_MOVE_MS);
+    viewX = keep.setX = t === 1 ? x : from + (x - from) * t;
+    applyView();
+    if (t < 1) keep.frame = requestAnimationFrame(frame);
+  };
+  if (x !== from) frame();
+}
+
+function keepSoon(ms = KEEP_SETTLE_MS): void {
+  clearTimeout(keep.timer);
+  keep.timer = window.setTimeout(keepFlowInView, ms);
+}
+
+function initKeepFlowInView(): void {
+  const wrap = document.getElementById('canvas-wrap');
+  if (!wrap || typeof ResizeObserver !== 'function') return;
+  keep.width = wrap.clientWidth;
+  wrap.addEventListener('pointerdown', () => { keep.pressedAt = performance.now(); }, true);
+  new ResizeObserver(() => { if (wrap.clientWidth && wrap.clientWidth !== keep.width) keepSoon(); }).observe(wrap);
+}
+
 function onPanelResize(): void {
   const narrow = window.innerWidth < PANEL_NARROW_BP;
   if (narrow === panelNarrow) return;
@@ -161,6 +229,7 @@ function init(): void {
   renderTree();
   applyPanelState();
   initPanelResizers();
+  initKeepFlowInView();
   window.addEventListener('resize', () => { onPanelResize(); drawGrid(); miniMap(); });
   document.addEventListener('keydown', onPanelKey);
   document.addEventListener('keydown', onKey);

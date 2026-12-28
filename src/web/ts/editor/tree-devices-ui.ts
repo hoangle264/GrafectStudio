@@ -538,7 +538,7 @@ function openDeviceTypeModal(devId: string | null, folderId?: string): void {
       </div>
       <div class="dlg-section-bar">
         <span class="dlg-section-title">Signals</span>
-        <button class="btn btn-cyan btn-sm" onclick="devModalAddRow()">+ Add Signal</button>
+        <button class="btn btn-sm" onclick="devModalAddRow()">+ Add Signal</button>
       </div>
       <div class="dlg-scroll">
         <table class="dev-sig-table">

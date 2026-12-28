@@ -213,7 +213,9 @@ function renderGlobalVarTable(): void {
   if(filtered.length===0){
     gvtVirt.active = false;
     tbody.innerHTML = `<tr><td colspan="4" class="vt-empty">${entries.length===0
-      ?'Change the filter or import a CSV/Excel file'
+      ?(document.body.classList.contains('wb-linked')
+        ?'No variables yet. Add them in the linked workbook, then Tools › Sync from Excel.'
+        :'No variables yet. Add one with + User Var, or bring them in with Tools › Sync from Excel.')
       :'No match for filter'}</td></tr>`;
     return;
   }
