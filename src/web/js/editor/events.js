@@ -752,6 +752,16 @@ const updateStats = () => {
   getById('s-conns').textContent = state.connections.length;
 };
 
+// The minimap lies over the canvas: shown only when part of the flow is out of view.
+const miniMapVisibility = () => {
+  const wrap = getById('canvas-wrap');
+  const box = flowBox();
+  const allInView = !box || (
+    box.left * viewScale + viewX >= 0 && box.right * viewScale + viewX <= wrap.clientWidth &&
+    box.top * viewScale + viewY >= 0 && box.bottom * viewScale + viewY <= wrap.clientHeight);
+  getById('mini-svg').parentElement?.classList.toggle('is-hidden', allInView);
+};
+
 const miniMap = () => {
   const ms = getById('mini-svg');
   ms.innerHTML = '';
@@ -762,8 +772,7 @@ const miniMap = () => {
     ...state.transitions.map(({ x, y }) => ({ x, y, w: TW, h: TH })),
     ...state.parallels.map(({ x, y, width }) => ({ x, y, w: width, h: PH * 2 + 4 })),
   ];
-  // Nothing to show on an empty diagram: hide the box instead of an empty dark frame
-  ms.parentElement?.classList.toggle('is-hidden', !all.length);
+  miniMapVisibility();
   if (!all.length) return;
 
   const minX = Math.min(...all.map(({ x }) => x));
@@ -832,4 +841,5 @@ Object.assign(window, {
   ctxDel,
   updateStats,
   miniMap,
+  miniMapVisibility,
 });

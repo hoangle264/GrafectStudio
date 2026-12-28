@@ -181,7 +181,7 @@
 .ms-alarm.ms-unseen.ms-level2:not(.ms-over){background:rgba(250,204,21,.1);}
 .ms-alarm.ms-over{color:var(--text3);}
 .ms-alarm.ms-over path{fill:#6b6b6b;}
-.ms-tab-badge{margin-left:6px;padding:0 6px;border-radius:9px;background:#c93c3c;color:#fff;font:700 var(--fs-xs)/16px var(--font-ui);}
+.ms-tab-badge{margin-left:6px;padding:0 6px;border-radius:var(--radius-pill);background:#c93c3c;color:#fff;font:700 var(--fs-xs)/16px var(--font-ui);}
 .ms-tab-badge.ms-tab-warn{background:#facc15;color:#111;}
 
 /* Detail panel */
