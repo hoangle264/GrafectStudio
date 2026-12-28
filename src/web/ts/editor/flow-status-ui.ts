@@ -232,7 +232,7 @@ function fsRow(watch: PmDiagramWatch, now: number): FsRow {
 function fsMissing(id: string, slow: string[], active: string[]): { text: string; missing: GrafcetStudioFlowStatus.Missing | null } {
   const waits = fsWaitsOf(id);
   if (!waits) return { text: '', missing: null };
-  const read = (name: string) => waits.constants.get(name.toLowerCase()) ?? FS.readTag(FS.resolveTag(name, waits.variables), pm.readings);
+  const read = fsReader(waits);
   const texts: string[] = [];
   const missing: GrafcetStudioFlowStatus.Missing = { waiting: [], signals: [], unread: [] };
   let pending = false;
@@ -257,6 +257,11 @@ function fsMissing(id: string, slow: string[], active: string[]): { text: string
 /** Names a step waits for that are read from the PLC: constants are known here. */
 function fsOperandsOf(waits: FsWaits, stepId: string): string[] {
   return FS.waitOperands(waits.byStep[stepId]).filter(name => !waits.constants.has(name.toLowerCase()));
+}
+
+/** Value of a name in a condition: a constant of the project, else what the PLC says. */
+function fsReader(waits: FsWaits): (name: string) => number | null {
+  return name => waits.constants.get(name.toLowerCase()) ?? FS.readTag(FS.resolveTag(name, waits.variables), pm.readings);
 }
 
 /** Conditions and variables exactly as code generation sends them, for one diagram. */

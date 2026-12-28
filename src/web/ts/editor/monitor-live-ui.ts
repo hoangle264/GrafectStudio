@@ -18,7 +18,7 @@ const ML_TONES = ['ms-on', 'ms-go', 'ms-off', 'ms-err', 'ms-warn', 'ms-hide'];
 const ml = {
   bounds: [] as MlBound[],
   byId: new Map<string, MlBound>(),
-  /** Flows of the step items shown, and those that drive the picked device; steps read by Active whatever "Hiện step" says. */
+  /** Flows of the step items shown, and those that drive the picked device; running or done steps, as "Hiện step" says. */
   flows: new Map<string, MlFlow>(),
   clocks: {} as Record<string, GrafcetStudioFlowStatus.FlowClock>,
   tracks: new Map<string, MlTrack>(),
@@ -76,6 +76,7 @@ function mlBind(): void {
 }
 
 function mlBindFlows(): void {
+  const before = new Map(Array.from(ml.flows, ([id, f]) => [id, f.watch.show] as [string, PmShow]));
   ml.flows.clear();
   const api = pmApi(), shown = mlShownScreen();
   if (!api || shown === null) return;
@@ -84,9 +85,10 @@ function mlBindFlows(): void {
   const driving = new Set(picked && picked.device ? mlUses(picked).map(u => u.flowId) : []);
   const diagrams = (project.diagrams || []).filter(d => items.has(d.id) || driving.has(d.id));
   if (!diagrams.length) return;
-  GrafcetStudioPlcMonitor.api.buildWatchPlan({ ...(project as GrafcetStudioProject.Project), diagrams }, api, pmStepsOf, 'active').diagrams
+  GrafcetStudioPlcMonitor.api.buildWatchPlan({ ...(project as GrafcetStudioProject.Project), diagrams }, api, pmStepsOf, pmSettings().show).diagrams
     .forEach(watch => ml.flows.set(watch.diagramId, { watch, steps: fsStepsOf(watch.diagramId), waits: items.has(watch.diagramId) ? fsWaitsOf(watch.diagramId) : null }));
-  Object.keys(ml.clocks).forEach(id => { if (!ml.flows.has(id)) delete ml.clocks[id]; });
+  // Running steps and done steps are different clocks: after a change of "Hiện step" the times start again.
+  Object.keys(ml.clocks).forEach(id => { const flow = ml.flows.get(id); if (!flow || flow.watch.show !== before.get(id)) delete ml.clocks[id]; });
 }
 
 function mlTags(): string[] {
@@ -316,13 +318,13 @@ function mlFlowText(flowId: string, now: number): { step: string; waiting: strin
   if (flow.watch.reason) return { step: 'không đọc được', waiting: flow.watch.reason };
   if (!clock) return { step: 'S–', waiting: '–' };
   const running = flow.steps.filter(s => clock[s.id]);
-  if (!running.length) return { step: 'không có step nào chạy', waiting: '–' };
+  if (!running.length) return { step: flow.watch.show === 'done' ? 'chưa có step nào xong' : 'không có step nào chạy', waiting: '–' };
   const at = ml.lostAt || now;
   const longest = running.map(s => clock[s.id]).reduce((a, c) => (c.since < a.since ? c : a));
   const step = running.map(s => 'S' + s.number + (s.label ? ' ' + s.label : '')).join(', ') + ' · ' + (longest.partial ? '≥ ' : '') + FS.durationText(at - longest.since);
   const waits = flow.waits;
   if (!waits) return { step, waiting: '–' };
-  const read = (name: string): number | null => mlRead(FS.resolveTag(name, waits.variables)), ids = running.map(s => s.id);
+  const read = fsReader(waits), ids = running.map(s => s.id);
   const name = (id: string): string => 'S' + (flow.steps.find(s => s.id === id)?.number ?? '?');
   const missing = running.filter(s => waits.byStep[s.id]).map(s => FS.missingFor(waits.byStep[s.id], ids, read, name));
   const list = Array.from(new Set(missing.reduce<string[]>((all, m) => all.concat(m.waiting, m.unread.map(u => u + ' (chưa đọc được)')), [])));
@@ -428,7 +430,7 @@ function mlBuildPane(box: HTMLElement): void {
       const took = (key: 'work' | 'home' | 'at'): MlCell => () => { const ms = state()?.took[key]; return [ms === undefined ? '–' : FS.durationText(ms)]; };
       const kind = MON.kindOf(item.type), points = kind === 'servo' && mon.points.has(device.label.toLowerCase()) ? monStops(item) : [];
       const uses = mlUses(b), flows = new Set(uses.map(u => u.flowId));
-      const running = (u: GrafcetStudioMonitorScreen.Use): MlCell => () => [mlShows() && ml.clocks[u.flowId]?.[u.stepId] ? 'đang chạy' : ''];
+      const running = (u: GrafcetStudioMonitorScreen.Use): MlCell => () => [mlShows() && ml.clocks[u.flowId]?.[u.stepId] ? (ml.flows.get(u.flowId)?.watch.show === 'done' ? 'đã xong' : 'đang chạy') : ''];
       html = `<div class="ms-face"><b>${esc2(device.label)}</b><small>${esc2(device.comment)}</small>${cell('ms-big' + (roles.process === 'motor' ? ' ms-motor' : ''), () => { const [text, cls] = chip(item.id)(); return [text, cls]; })}`
         + cell('ms-why', () => { const t = state(), alarm = mlAlarmOf(b); return [alarm ? alarm.text : t ? LIVE.infoText(t, roles, Date.now()) : '']; }) + '</div>'
         + monGroup('ms-live', 'Thông tin', row('Ở trạng thái này', () => { const t = state(); return [t && !t.lost && t.state.tone !== 'off' ? LIVE.lastingText(t, Date.now()) : '–']; })
