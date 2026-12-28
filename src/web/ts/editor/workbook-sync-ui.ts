@@ -17,11 +17,16 @@ interface WsState {
   hash: string;
   /** Opened by the app itself (file saved, startup check): no dialog when there is nothing to apply. */
   quiet: boolean;
-  /** Request id of a pending "Add to Excel" (struct Flow step members, flows, struct sheets); one write at a time. */
+  /** Request id of a pending "Add to Excel" (struct Flow step members, flows, struct sheets, constants); one write at a time. */
   adding?: string;
   /** Structs the user unticked in "Struct sheets" (kept across re-renders of the dialog). */
   structSheetsSkipped?: string[];
+  /** Names the flows use that neither the project nor the workbook declares, and that can be constants. */
+  constantNames?: GrafcetStudioConstants.Undeclared[];
 }
+
+/** Names (lower case) the user unticked in "Constants": likely mistyped, so they stay unticked when the file is read again. */
+const wsConstantsSkipped = new Set<string>();
 
 let wsState: WsState | null = null;
 
@@ -81,6 +86,8 @@ function receiveVariableWorkbook(message: WsMessage): void {
   wsState.hash = message.hash || '';
   wsState.warnings = issues.filter(issue => !issue.blocking);
   wsState.rows = GrafcetStudioWorkbookSync.computeDiff(wsSyncContext(), message.workbook);
+  wsState.constantNames = cgUndeclaredNames(message.workbook.variables.map(v => v.label).concat((message.workbook.constants || []).map(c => c.name)))
+    .filter(n => GrafcetStudioConstants.canDeclare(n.name));
   if (!wsState.rows.length) {
     // Nothing to apply: the file as read is what the project already has.
     const { path, hash, quiet, warnings } = wsState;
@@ -160,7 +167,7 @@ function wsAddButtonHtml(onclick: string): string {
   return '<button class="btn a" onclick="' + onclick + '"' + (busy ? ' disabled' : '') + '>' + (busy ? 'Adding…' : 'Add to Excel') + '</button>';
 }
 
-/** Posts one "Add to Excel" write; the host answers with flowStepMembers / flowsAdded / structSheetsAdded (or error). */
+/** Posts one "Add to Excel" write; the host answers with flowStepMembers / flowsAdded / structSheetsAdded / constantsAdded (or error). */
 function wsPostAdd(action: string, extra?: Record<string, unknown>): void {
   const host = wsHost();
   if (!host || !wsState || !wsState.path || wsState.adding) return;
@@ -285,6 +292,48 @@ function wsOnStructSheetsAdded(message: { requestId: string; path: string; backu
   showWorkbookSync(message.path);
 }
 
+/** The Constants sheet: offered when the file has none, and for the names the flows use that nothing declares. */
+function wsConstantsHtml(): string {
+  const names = (wsState && wsState.constantNames) || [];
+  const noSheet = !!(wsState && wsState.workbook && wsState.workbook.noConstantsSheet);
+  if (!names.length && !noSheet) return '';
+  const picked = wsConstantsPicked().length;
+  const busy = !!(wsState && wsState.adding);
+  const items = names.map(n => '<label class="ws-struct-sheet"><input type="checkbox" data-constant="' + esc(n.name) + '"'
+    + (wsConstantsSkipped.has(n.name.toLowerCase()) ? '' : ' checked') + ' onchange="wsToggleConstant(this)"> <b>' + esc(n.name) + '</b> '
+    + esc(n.where.slice(0, 3).join('; ')) + (n.where.length > 3 ? ' and ' + (n.where.length - 3) + ' more' : '') + '</label>').join('');
+  return '<div class="ws-flow-members" id="ws-constants">'
+    + '<div>⚠ Constants: ' + (noSheet ? 'the workbook has no <b>Constants</b> sheet (names used in the flows instead of numbers). ' : '')
+    + (names.length ? names.length + ' name(s) in the flows are neither a variable nor a constant. Untick the mistyped ones.' : '') + '</div>'
+    + items
+    + '<button class="btn a" onclick="wsAddConstants()"' + (busy || (!picked && !noSheet) ? ' disabled' : '') + '>' + (busy ? 'Adding…' : 'Add to Excel') + '</button>'
+    + '<span class="ws-flow-members-note">' + (noSheet ? 'Makes the sheet' + (picked ? ' with ' + picked + ' name(s)' : '') : 'Adds ' + picked + ' name(s) after the last row')
+    + ', Value left empty for you (backup first). Close the file in Excel before. Constants must still be declared in the PLC program.</span>'
+    + '</div>';
+}
+
+function wsConstantsPicked(): string[] {
+  return ((wsState && wsState.constantNames) || []).map(n => n.name).filter(name => !wsConstantsSkipped.has(name.toLowerCase()));
+}
+
+function wsToggleConstant(box: HTMLInputElement): void {
+  const key = (box.dataset.constant || '').toLowerCase();
+  if (box.checked) wsConstantsSkipped.delete(key); else wsConstantsSkipped.add(key);
+  wsRenderDiff();
+}
+
+function wsAddConstants(): void {
+  wsPostAdd('addConstants', { constants: wsConstantsPicked() });
+}
+
+/** Host answer to wsAddConstants: read the file again so the new names show up as changes. */
+function wsOnConstantsAdded(message: { requestId: string; path: string; backupPath: string }): void {
+  if (!wsState || message.requestId !== wsState.adding) return;
+  toast('✓ Constants added to ' + wsFileName(message.path) + (message.backupPath ? ' (backup: ' + wsFileName(message.backupPath) + ')' : '')
+    + '. Open the file in Excel to fill in the values.');
+  showWorkbookSync(message.path);
+}
+
 /** Broken rules the sync works around; listed so they can be fixed in Excel, but they do not stop Apply. */
 function wsWarningsHtml(warnings: GrafcetStudioWorkbookSync.WorkbookIssue[], open: boolean): string {
   return '<details class="ws-warnings"' + (open ? ' open' : '') + '>'
@@ -340,7 +389,7 @@ function wsRowHtml(row: WsDiffRow): string {
 function wsRenderDiff(): void {
   const state = wsState;
   if (!state) return;
-  const warnings = wsStepMembersHtml() + wsFlowsHtml() + wsStructSheetsHtml() + (state.warnings.length ? wsWarningsHtml(state.warnings, state.warnings.length <= 10) : '');
+  const warnings = wsStepMembersHtml() + wsFlowsHtml() + wsStructSheetsHtml() + wsConstantsHtml() + (state.warnings.length ? wsWarningsHtml(state.warnings, state.warnings.length <= 10) : '');
   if (!state.rows.length) {
     wsRenderModal(warnings + '<div class="ws-empty">✓ The project already matches this workbook.</div>', '', false);
     return;

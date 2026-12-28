@@ -13,8 +13,6 @@ interface WbFileMessage {
   hash: string;
   modifiedAt: string;
   backupPath: string;
-  /** constantsAdded: the names written to the Constants sheet. */
-  names: string[];
   error: string;
 }
 
@@ -148,15 +146,14 @@ function receiveVariableWorkbookFile(message: WbFileMessage): void {
     case 'structSheetsAdded':
       wsOnStructSheetsAdded(message);
       return;
+    case 'constantsAdded':
+      wsOnConstantsAdded(message);
+      return;
     case 'pointsAdded':
       monitorPointsAdded(message, true);
       return;
-    case 'constantsAdded':
-      cgConstantsAdded(message, true);
-      return;
     case 'error':
       monitorPointsAdded(message, false);
-      cgConstantsAdded(message, false);
       if (wsState && wsState.adding && message.requestId === wsState.adding) {
         // A Sync "Add to Excel" was refused (file open in Excel, changed since read): let it be tried again.
         wsState.adding = undefined;
