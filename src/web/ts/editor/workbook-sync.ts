@@ -40,6 +40,8 @@ namespace GrafcetStudioWorkbookSync {
     points?: WorkbookPoint[];
     /** Rows of the optional Constants sheet. */
     constants?: WorkbookConstant[];
+    /** The file has no Constants sheet yet; Sync offers to add it. Read only. */
+    noConstantsSheet?: boolean;
   }
   /** A struct sheet as read: `struct` is the StructData struct (the sheet name for a type StructData lacks). */
   export interface WorkbookStructSheet { struct: string; sheet: string; missingColumns: string[]; }

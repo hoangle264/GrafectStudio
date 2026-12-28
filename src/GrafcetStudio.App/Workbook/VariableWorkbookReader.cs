@@ -93,7 +93,8 @@ public static class VariableWorkbookReader
                 StructSheets = builder.StructSheets.ToList(),
                 StructsWithoutSheet = builder.StructsWithoutSheet(structs),
                 Points = points,
-                Constants = constants
+                Constants = constants,
+                NoConstantsSheet = !HasConstantsSheet(workbook)
             };
         // Struct sheets are reported between Variables and IOMapping, in workbook order.
         var order = SheetOrder.Take(4).Concat(structSheets).Concat(SheetOrder.Skip(4)).Append(WorkbookFormat.PointsSheet).Append(WorkbookFormat.ConstantsSheet).ToList();
@@ -137,6 +138,10 @@ public static class VariableWorkbookReader
     /// <summary>The optional sheet (Points, Constants) is there, and is not the sheet of a struct of that name (A1 "Label").</summary>
     internal static bool HasOptionalSheet(XLWorkbook workbook, string name) => workbook.TryGetWorksheet(name, out var sheet)
         && !string.Equals(CellText(sheet.Cell(1, 1)), WorkbookFormat.StructSheetHeaders[0], StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>The Constants sheet is there with something on it; a blank one counts as none.</summary>
+    internal static bool HasConstantsSheet(XLWorkbook workbook) =>
+        workbook.TryGetWorksheet(WorkbookFormat.ConstantsSheet, out var sheet) && sheet.LastCellUsed() is not null;
 
     /// <summary>Whether the Constants sheet can hold this name.</summary>
     internal static bool IsConstantName(string name) => NamePattern.IsMatch(name) && NumberOf(name) is null;

@@ -42,6 +42,9 @@ public sealed record VariableWorkbook(
 
     /// <summary>Rows of the optional Constants sheet.</summary>
     public IReadOnlyList<WorkbookConstant> Constants { get; init; } = new List<WorkbookConstant>();
+
+    /// <summary>The file has no Constants sheet yet; the Sync dialog offers to add it.</summary>
+    public bool NoConstantsSheet { get; init; }
 }
 
 /// <summary>A constant named in the flows instead of its number. The generated code keeps the name; the value is for the app's own screens.</summary>

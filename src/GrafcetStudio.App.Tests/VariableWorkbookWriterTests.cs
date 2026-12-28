@@ -183,15 +183,17 @@ public class VariableWorkbookWriterTests
         var asked = VariableWorkbookWriter.ParseConstantNames("[\"P_GAP\",\" C_MAX \",\"p_gap\",null,\"\",\"CY_Lift\",\"X.Y\",\"12\"]");
 
         // A repeated name, a variable, and names the sheet cannot hold are left out.
-        Assert.Equal(new[] { "P_GAP", "C_MAX" }, VariableWorkbookWriter.AddConstants(workbook, asked));
+        Assert.True(VariableWorkbookReader.Read(workbook).Workbook!.NoConstantsSheet);
+        Assert.Equal(3, VariableWorkbookWriter.AddConstants(workbook, asked)); // the sheet and two names
         var sheet = workbook.Worksheet("Constants");
         Assert.Equal(workbook.Worksheet("_Lists").Position - 1, sheet.Position);
         Assert.Single(sheet.ConditionalFormats);
         sheet.Cell(2, 2).SetValue(5);
         sheet.Cell(2, 3).SetValue("Điểm gắp");
 
-        Assert.Equal(new[] { "R_X" }, VariableWorkbookWriter.AddConstants(workbook, asked.Append("R_X").ToList()));
-        Assert.Empty(VariableWorkbookWriter.AddConstants(workbook, asked));
+        Assert.Equal(1, VariableWorkbookWriter.AddConstants(workbook, asked.Append("R_X").ToList()));
+        Assert.Equal(0, VariableWorkbookWriter.AddConstants(workbook, asked));
+        Assert.False(VariableWorkbookReader.Read(workbook).Workbook!.NoConstantsSheet);
         Assert.Equal(new WorkbookConstant[] { new("P_GAP", "5", "Điểm gắp", 2), new("C_MAX", "", "", 3), new("R_X", "", "", 4) },
             VariableWorkbookReader.Read(workbook).Workbook!.Constants);
 
@@ -200,13 +202,17 @@ public class VariableWorkbookWriterTests
     }
 
     [Fact]
-    public void AddConstants_FillsABlankSheetMadeByHand()
+    public void AddConstants_WithoutNames_MakesTheSheet_AlsoOverABlankOneMadeByHand()
     {
         using var workbook = VariableWorkbookWriter.Build(Template());
         workbook.Worksheet("Constants").Delete();
         workbook.AddWorksheet("Constants");
+        Assert.True(VariableWorkbookReader.Read(workbook).Workbook!.NoConstantsSheet);
 
-        Assert.Single(VariableWorkbookWriter.AddConstants(workbook, new[] { "P_GAP" }));
+        Assert.Equal(1, VariableWorkbookWriter.AddConstants(workbook, Array.Empty<string>()));
+        Assert.Equal(0, VariableWorkbookWriter.AddConstants(workbook, Array.Empty<string>()));
+        Assert.DoesNotContain(VariableWorkbookReader.Read(workbook).Issues, i => i.Sheet == "Constants");
+        Assert.Equal(1, VariableWorkbookWriter.AddConstants(workbook, new[] { "P_GAP" }));
         Assert.Equal(new WorkbookConstant("P_GAP", "", "", 2), Assert.Single(VariableWorkbookReader.Read(workbook).Workbook!.Constants));
     }
 
@@ -228,9 +234,8 @@ public class VariableWorkbookWriterTests
                 Assert.Contains("open in Excel", Assert.Throws<FlowRelationsSaveException>(() => VariableWorkbookWriter.AddConstants(path, names, hash, DateTime.Now)).Message);
             Assert.Equal(before, File.ReadAllBytes(path));
 
-            var (backup, added) = VariableWorkbookWriter.AddConstants(path, names, hash, DateTime.Now);
+            var backup = VariableWorkbookWriter.AddConstants(path, names, hash, DateTime.Now);
             Assert.Equal(before, File.ReadAllBytes(backup));
-            Assert.Equal(names, added);
             var read = VariableWorkbookReader.Read(path);
             Assert.True(read.Ok, string.Join("\n", read.Issues));
             Assert.Equal("P_GAP", Assert.Single(read.Workbook!.Constants).Name);

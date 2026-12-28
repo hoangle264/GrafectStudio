@@ -180,88 +180,31 @@ function cgGoStep(step: number): void {
   cgShowUndeclaredNames();
 }
 
-/** Request id of a pending "Thêm vào sheet Constants". */
-let cgAddingConstants = '';
-/** Names (lower case) the user unticked: likely mistyped, so not to be declared. */
-const cgNamesSkipped = new Set<string>();
+/** Names in the flows (all but those left out of codegen) that are neither a variable nor a constant of the project, nor in `alsoKnown`. */
+function cgUndeclaredNames(alsoKnown: string[] = []): GrafcetStudioConstants.Undeclared[] {
+  if (activeDiagramId && typeof flushState === 'function') flushState();
+  const known = (project.ioMapping?.physicalIOs || []).map(io => io.deviceTag).concat(alsoKnown);
+  return GrafcetStudioConstants.undeclared((project.diagrams || []).filter(d => !d.excludeFromCodegen).map(diagram => {
+    const flow = loadDiagramData(diagram.id)?.state;
+    return { flow: diagram.name || diagram.id, steps: flow?.steps || [], transitions: flow?.transitions || [],
+      known: GrafcetStudioAIApply.knownVariableLabels(project, (flow || null) as { vars?: Array<{ label?: string }> } | null).concat(known) };
+  }));
+}
 
 /**
- * Names in the flows that are neither a variable nor a constant, listed before and after generating. A warning only:
- * the code carries such a name as it is, and the PLC program may declare it on its own.
+ * The undeclared names, listed before and after generating. A warning only: the code carries such a name as it is,
+ * and the PLC program may declare it on its own. They are added to the workbook from Sync (wsConstantsHtml).
  */
 function cgShowUndeclaredNames(): void {
   const box = document.getElementById('cg-names');
   if (!box) return;
   box.hidden = true;
   if (cgStep === 1) return;
-  if (activeDiagramId && typeof flushState === 'function') flushState();
-  const ioTags = (project.ioMapping?.physicalIOs || []).map(io => io.deviceTag);
-  const names = GrafcetStudioConstants.undeclared((project.diagrams || []).filter(d => !d.excludeFromCodegen).map(diagram => {
-    const flow = loadDiagramData(diagram.id)?.state;
-    return { flow: diagram.name || diagram.id, steps: flow?.steps || [], transitions: flow?.transitions || [],
-      known: GrafcetStudioAIApply.knownVariableLabels(project, (flow || null) as { vars?: Array<{ label?: string }> } | null).concat(ioTags) };
-  }));
+  const names = cgUndeclaredNames();
   if (!names.length) return;
   box.hidden = false;
-  box.innerHTML = `<strong>${names.length} tên không phải biến, cũng không phải hằng số</strong> (mọi flow của project). Vẫn sinh code được, tên được giữ nguyên. Khai báo ở sheet Constants rồi Sync, hoặc sửa lại nếu gõ sai.`
-    + cgAddConstantsHtml(names.some(n => GrafcetStudioConstants.canDeclare(n.name))) + '<ul>'
-    + names.map(n => `<li>${cgNameHtml(n.name)} ${esc2(n.where.slice(0, 3).join('; '))}${n.where.length > 3 ? ` và ${n.where.length - 3} chỗ nữa` : ''}</li>`).join('') + '</ul>';
-  cgUpdateAddConstants();
-}
-
-/** The name, with a tick box when a linked workbook can take it as a constant. */
-function cgNameHtml(name: string): string {
-  const code = `<code>${esc2(name)}</code>`;
-  if (!wbLink() || !GrafcetStudioConstants.canDeclare(name)) return code;
-  return `<label><input type="checkbox" data-constant="${esc2(name)}"${cgNamesSkipped.has(name.toLowerCase()) ? '' : ' checked'} onchange="cgToggleConstant(this)"> ${code}</label>`;
-}
-
-function cgAddConstantsHtml(any: boolean): string {
-  if (!any) return '';
-  if (!wbLink()) return '<div class="cg-names-add">Liên kết project với file Excel (Sync from Excel, rồi chọn Link) thì thêm được các tên này bằng một nút ở đây.</div>';
-  return '<div class="cg-names-add"><button type="button" class="btn" id="cg-add-constants" onclick="cgAddConstants()"></button>'
-    + '<span>Bỏ tích tên gõ sai. Cột Value để trống cho bạn điền. Hằng số vẫn phải khai trong KV STUDIO.</span></div>';
-}
-
-function cgTickedConstants(): string[] {
-  return Array.from(document.querySelectorAll<HTMLInputElement>('#cg-names [data-constant]')).filter(box => box.checked).map(box => box.dataset.constant || '');
-}
-
-function cgUpdateAddConstants(): void {
-  const button = document.getElementById('cg-add-constants') as HTMLButtonElement | null;
-  if (!button) return;
-  const count = cgTickedConstants().length;
-  button.disabled = !count || !!cgAddingConstants;
-  button.textContent = cgAddingConstants ? 'Đang ghi…' : `Thêm vào sheet Constants (${count})`;
-}
-
-function cgToggleConstant(box: HTMLInputElement): void {
-  const key = (box.dataset.constant || '').toLowerCase();
-  if (box.checked) cgNamesSkipped.delete(key); else cgNamesSkipped.add(key);
-  cgUpdateAddConstants();
-}
-
-function cgAddConstants(): void {
-  const link = wbLink(), host = wsHost(), constants = cgTickedConstants();
-  if (!link || !constants.length || cgAddingConstants) return;
-  if (!host) { notifyError('Ghi vào Excel chỉ chạy trong app trên máy tính.'); return; }
-  cgAddingConstants = 'wbk-' + Date.now();
-  host.postMessage({ type: 'VARIABLE_WORKBOOK_FILE', payload: { action: 'addConstants', requestId: cgAddingConstants, path: link.path, hash: link.fileHash, constants } });
-  cgUpdateAddConstants();
-}
-
-/** The host wrote the names, or could not. The project takes the same rows, so there is nothing left to Sync. */
-function cgConstantsAdded(message: { requestId: string; path: string; hash: string; names: string[] }, ok: boolean): void {
-  if (!cgAddingConstants || message.requestId !== cgAddingConstants) return;
-  cgAddingConstants = '';
-  const link = wbLink();
-  if (ok && link && wbLinkedTo(message.path)) {
-    project.constants = (project.constants || []).concat(message.names.map(name => ({ name, value: '', comment: '' })));
-    if (message.hash) link.fileHash = message.hash;
-    saveProject();
-    toast(`Đã thêm ${message.names.length} tên vào sheet Constants. Điền cột Value rồi lưu file.`, { action: { label: 'Mở Excel', run: wbOpenExcel } });
-  }
-  cgShowUndeclaredNames();
+  box.innerHTML = `<strong>${names.length} tên không phải biến, cũng không phải hằng số</strong> (mọi flow của project). Vẫn sinh code được, tên được giữ nguyên. Khai báo ở sheet Constants (Tools › Sync from Excel có nút thêm), hoặc sửa lại nếu gõ sai.<ul>`
+    + names.map(n => `<li><code>${esc2(n.name)}</code> ${esc2(n.where.slice(0, 3).join('; '))}${n.where.length > 3 ? ` và ${n.where.length - 3} chỗ nữa` : ''}</li>`).join('') + '</ul>';
 }
 
 function cgAllFiles(): MdCodegenFile[] {
