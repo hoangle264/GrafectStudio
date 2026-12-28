@@ -517,9 +517,7 @@ public static partial class VariableWorkbookWriter
     {
         if (CopyOptionalSheet(workbook, previous, WorkbookFormat.ConstantsSheet)) return;
         var sheet = workbook.AddWorksheet(WorkbookFormat.ConstantsSheet);
-        Header(sheet, WorkbookFormat.ConstantsHeaders, keyColumns: 1);
-        Widths(sheet, 22, 12, 40);
-        Frame(sheet, WorkbookFormat.ConstantsHeaders.Count);
+        ConstantsHeader(sheet);
         for (var i = 0; i < constants.Count; i++)
         {
             sheet.Cell(i + 2, 1).SetValue(constants[i].Name);
@@ -529,6 +527,13 @@ public static partial class VariableWorkbookWriter
         }
         BorderDataRows(sheet);
         MarkDuplicates(sheet, "A", MarkRows(sheet));
+    }
+
+    private static void ConstantsHeader(IXLWorksheet sheet)
+    {
+        Header(sheet, WorkbookFormat.ConstantsHeaders, keyColumns: 1);
+        Widths(sheet, 22, 12, 40);
+        Frame(sheet, WorkbookFormat.ConstantsHeaders.Count);
     }
 
     /// <summary>The Points sheet: copied from the file being replaced, else written from the project. Few need it, so there is none when the project has no points.</summary>

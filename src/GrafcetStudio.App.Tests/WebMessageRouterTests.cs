@@ -107,9 +107,10 @@ public class WebMessageRouterTests
         Assert.Equal(("{\"s\":1}", "W.xlsx"), (export.WorkbookJson, export.Path));
 
         var file = Capture<VariableWorkbookFileRequestedEvent, VariableWorkbookFilePayload>("VARIABLE_WORKBOOK_FILE",
-            new { action = "add", requestId = "r", path = "W.xlsx", hash = "h", flows = new[] { new { id = "f" } }, structs = new object[] { "Cyl", "", 3, "Motor" } });
+            new { action = "add", requestId = "r", path = "W.xlsx", hash = "h", flows = new[] { new { id = "f" } }, constants = new[] { "P_GAP" }, structs = new object[] { "Cyl", "", 3, "Motor" } });
         Assert.Equal(("add", "h", "[{\"id\":\"f\"}]"), (file.Action, file.Hash, file.FlowsJson));
         Assert.Equal(new[] { "Cyl", "Motor" }, file.Structs);
+        Assert.Equal("[\"P_GAP\"]", file.ConstantsJson);
     }
 
     [Fact]

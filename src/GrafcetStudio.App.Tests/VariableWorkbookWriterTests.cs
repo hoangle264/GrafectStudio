@@ -175,6 +175,74 @@ public class VariableWorkbookWriterTests
         Assert.Empty(result.Workbook.Points);
     }
 
+    [Fact]
+    public void AddConstants_MakesTheSheet_ThenOnlyAddsWhatIsMissing()
+    {
+        using var workbook = VariableWorkbookWriter.Build(Template());
+        workbook.Worksheet("Constants").Delete();
+        var asked = VariableWorkbookWriter.ParseConstantNames("[\"P_GAP\",\" C_MAX \",\"p_gap\",null,\"\",\"CY_Lift\",\"X.Y\",\"12\"]");
+
+        // A repeated name, a variable, and names the sheet cannot hold are left out.
+        Assert.Equal(new[] { "P_GAP", "C_MAX" }, VariableWorkbookWriter.AddConstants(workbook, asked));
+        var sheet = workbook.Worksheet("Constants");
+        Assert.Equal(workbook.Worksheet("_Lists").Position - 1, sheet.Position);
+        Assert.Single(sheet.ConditionalFormats);
+        sheet.Cell(2, 2).SetValue(5);
+        sheet.Cell(2, 3).SetValue("Điểm gắp");
+
+        Assert.Equal(new[] { "R_X" }, VariableWorkbookWriter.AddConstants(workbook, asked.Append("R_X").ToList()));
+        Assert.Empty(VariableWorkbookWriter.AddConstants(workbook, asked));
+        Assert.Equal(new WorkbookConstant[] { new("P_GAP", "5", "Điểm gắp", 2), new("C_MAX", "", "", 3), new("R_X", "", "", 4) },
+            VariableWorkbookReader.Read(workbook).Workbook!.Constants);
+
+        sheet.Cell(1, 2).SetValue("No");
+        Assert.Contains("Value", Assert.Throws<FlowRelationsSaveException>(() => VariableWorkbookWriter.AddConstants(workbook, new[] { "NEW" })).Message);
+    }
+
+    [Fact]
+    public void AddConstants_FillsABlankSheetMadeByHand()
+    {
+        using var workbook = VariableWorkbookWriter.Build(Template());
+        workbook.Worksheet("Constants").Delete();
+        workbook.AddWorksheet("Constants");
+
+        Assert.Single(VariableWorkbookWriter.AddConstants(workbook, new[] { "P_GAP" }));
+        Assert.Equal(new WorkbookConstant("P_GAP", "", "", 2), Assert.Single(VariableWorkbookReader.Read(workbook).Workbook!.Constants));
+    }
+
+    [Fact]
+    public void AddConstants_OnFile_RefusesAChangedOrLockedFile_ThenWritesWithABackup()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "gs-constants-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var path = Path.Combine(dir, "Line_Variables.xlsx");
+            VariableWorkbookWriter.Write(Template(), path);
+            var names = new[] { "P_GAP" };
+            var before = File.ReadAllBytes(path);
+            var hash = VariableWorkbookFile.Hash(before);
+
+            Assert.Contains("changed", Assert.Throws<FlowRelationsSaveException>(() => VariableWorkbookWriter.AddConstants(path, names, "deadbeef", DateTime.Now)).Message);
+            using (new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+                Assert.Contains("open in Excel", Assert.Throws<FlowRelationsSaveException>(() => VariableWorkbookWriter.AddConstants(path, names, hash, DateTime.Now)).Message);
+            Assert.Equal(before, File.ReadAllBytes(path));
+
+            var (backup, added) = VariableWorkbookWriter.AddConstants(path, names, hash, DateTime.Now);
+            Assert.Equal(before, File.ReadAllBytes(backup));
+            Assert.Equal(names, added);
+            var read = VariableWorkbookReader.Read(path);
+            Assert.True(read.Ok, string.Join("\n", read.Issues));
+            Assert.Equal("P_GAP", Assert.Single(read.Workbook!.Constants).Name);
+            Assert.Contains("already", Assert.Throws<FlowRelationsSaveException>(() =>
+                VariableWorkbookWriter.AddConstants(path, names, VariableWorkbookFile.Hash(File.ReadAllBytes(path)), DateTime.Now)).Message);
+        }
+        finally
+        {
+            Directory.Delete(dir, true);
+        }
+    }
+
     private static readonly WorkbookConstant[] SomeConstants =
     {
         new("P_GAP", "2", "Điểm gắp", 2), new("C_MAX", "50.5", "", 3), new("T_WAIT", "T#2s", "", 4)

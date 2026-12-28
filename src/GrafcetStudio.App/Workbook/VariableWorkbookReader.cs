@@ -138,6 +138,12 @@ public static class VariableWorkbookReader
     internal static bool HasOptionalSheet(XLWorkbook workbook, string name) => workbook.TryGetWorksheet(name, out var sheet)
         && !string.Equals(CellText(sheet.Cell(1, 1)), WorkbookFormat.StructSheetHeaders[0], StringComparison.OrdinalIgnoreCase);
 
+    /// <summary>Whether the Constants sheet can hold this name.</summary>
+    internal static bool IsConstantName(string name) => NamePattern.IsMatch(name) && NumberOf(name) is null;
+
+    private static double? NumberOf(string text) =>
+        double.TryParse(text.Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out var number) && double.IsFinite(number) ? number : null;
+
     private sealed record SheetRow(int Number, string[] Cells)
     {
         public string this[int column] => Cells[column];
@@ -672,9 +678,6 @@ public static class VariableWorkbookReader
             return rows;
         }
 
-        private static double? NumberOf(string text) =>
-            double.TryParse(text.Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out var number) && double.IsFinite(number) ? number : null;
-
         /// <summary>Constants named in the flows. The generated code keeps their names, so nothing here stops the read.</summary>
         public IReadOnlyList<WorkbookConstant> ReadConstants(XLWorkbook workbook)
         {
@@ -684,7 +687,7 @@ public static class VariableWorkbookReader
             {
                 var name = row[0];
                 if (name.Length == 0) { Warn(sheet, row.Number, "Name is empty; row skipped."); continue; }
-                if (!NamePattern.IsMatch(name) || NumberOf(name) is not null)
+                if (!IsConstantName(name))
                 { Warn(sheet, row.Number, $"Name \"{name}\" must use only {NameRule} and must not be a number; row skipped."); continue; }
                 if (result.FirstOrDefault(c => string.Equals(c.Name, name, StringComparison.OrdinalIgnoreCase)) is { } first)
                 { Warn(sheet, row.Number, $"Constant \"{name}\" is already set at row {first.Row}; row skipped."); continue; }

@@ -84,7 +84,8 @@ public static class VariableWorkbookMessage
     // ---- Linked file (host → receiveVariableWorkbookFile) ----------------------------------------------
 
     /// <param name="action">"status" (answer to check), "changed" (the watcher saw a save), "backup" or "error".</param>
-    public static string File(string action, string requestId, string path, WorkbookFileStatus? status = null, string backupPath = "", string error = "") =>
+    /// <param name="names">"constantsAdded": the names written to the Constants sheet.</param>
+    public static string File(string action, string requestId, string path, WorkbookFileStatus? status = null, string backupPath = "", string error = "", IReadOnlyList<string>? names = null) =>
         JsonSerializer.Serialize(new
         {
             action,
@@ -94,6 +95,7 @@ public static class VariableWorkbookMessage
             hash = status?.Hash ?? string.Empty,
             modifiedAt = status?.ModifiedAt ?? string.Empty,
             backupPath,
+            names = names ?? System.Array.Empty<string>(),
             error = error.Length > 0 ? error : status?.Error ?? string.Empty
         }, Options);
 
