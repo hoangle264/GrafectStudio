@@ -16,7 +16,7 @@ declare let dragging: boolean;
 declare let panning: boolean;
 declare let connecting: boolean;
 declare let resizingBar: unknown;
-declare function selectEl(id: string | null, type: string | null, e?: MouseEvent): void;
+declare function selectEl(id: string | null, type: string | null, e?: MouseEvent, keepPanel?: boolean): void;
 
 const FS = GrafcetStudioFlowStatus;
 const FS_COLLAPSED_KEY = 'gf2-flow-status-collapsed';
@@ -492,13 +492,16 @@ function flowStatusOpen(id: string): void {
   fsFollow(true);
 }
 
-/** Flow timeline: opens the diagram and brings one step to the middle; following stops, or the view would leave it. */
+/**
+ * Flow timeline and Monitoring detail: opens the diagram, selects one step and brings it to the middle; following stops, or
+ * the view would leave it. A hidden Properties panel stays hidden: here the drawing is what one wants to see.
+ */
 function flowStatusShowStep(id: string, stepId: string): void {
   fs.follow = false;
   if (activeDiagramId !== id) openTab(id);
   const step = state.steps.find(s => s.id === stepId);
   if (step) {
-    selectEl(stepId, 'step');
+    selectEl(stepId, 'step', undefined, true);
     fs.wantedScale = viewScale < FS_READABLE_SCALE ? FS_OPEN_SCALE : viewScale;
     fsCenterOn([step as FsStep]);
   }
