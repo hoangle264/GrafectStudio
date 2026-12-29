@@ -165,3 +165,8 @@ const FB_FILE = [';call', '{{#each Devices}}', '{{ExecAddress}} -> FB', 'FBCALL 
 run('FB box reads as one rung block', () => checkOk(FB_FILE), 'OK comment, each Devices[rung, rung]');
 run('FB box prints back unchanged', () => B.print(B.parse(FB_FILE)) === FB_FILE + '\n' ? 'same' : B.print(B.parse(FB_FILE)), 'OK same');
 run('refused: FB box not closed', () => refused(';x\nA -> FB\nFBCALL X\n;y'), /^OK line 2: the FB box is not closed with END_FB/);
+
+// ---- CON lines and branches are rungs like any other ----
+const LINES = '{{#each Steps}}\n{{Exec}} -> SET {{Out}} CON RES {{Home}}\n{{Exec}} & {{../a.[Cmd.Lock]}} -> [{{C}} -> OUT {{Y}}] [!{{D}} -> SET {{Z}}]\n{{/each}}\n';
+run('CON and branches open as blocks and print back', () => { const r = B.check(LINES); return outline(r.blocks || []) + ' ' + (r.ok ? B.print(r.blocks) === LINES : r.message); }, 'OK each Steps[rung, rung] true');
+run('a branch in a branch is refused with its line', () => refused(';x\nA -> [B -> [C -> OUT X] [D -> OUT Y]] [E -> OUT Z]'), /^OK line 2: rung: .*one level only/);

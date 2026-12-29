@@ -31,7 +31,7 @@ public static class LogicExpressionParser
         return options.AllowLeadingOperator ? RemoveEmptyGroups(parsed, options).Normalize() : parsed;
     }
 
-    /// <summary>An empty group is FALSE: dropped from an OR, it makes an AND FALSE. Only the whole condition may stay FALSE.</summary>
+    /// <summary>An empty group is FALSE and the word TRUE is true: they are worked out of every AND / OR. Only the whole condition may stay FALSE or TRUE.</summary>
     private static LogicExpression RemoveEmptyGroups(LogicExpression expression, LogicExpressionParserOptions options)
     {
         var type = expression.Type?.Trim().ToUpperInvariant();
@@ -44,23 +44,29 @@ public static class LogicExpressionParser
                     throw new LogicExpressionParseException($"Invalid {options.ExpressionDescription}: '!' before an empty group '()'. Grammar: {Grammar}");
                 }
 
+                if (LogicExpressionUtilities.IsTrue(child)) return LogicExpressionUtilities.CreateFalse();
                 return child is null ? expression : LogicExpressionUtilities.CreateNot(child);
             case "AND":
-                var andNodes = expression.Nodes.Select(node => RemoveEmptyGroups(node, options)).ToList();
-                return andNodes.Any(LogicExpressionUtilities.IsFalse)
-                    ? LogicExpressionUtilities.CreateFalse()
-                    : LogicExpressionUtilities.CreateLogical("AND", andNodes);
+                var andNodes = expression.Nodes
+                    .Select(node => RemoveEmptyGroups(node, options))
+                    .Where(node => !LogicExpressionUtilities.IsTrue(node))
+                    .ToList();
+                if (andNodes.Any(LogicExpressionUtilities.IsFalse)) return LogicExpressionUtilities.CreateFalse();
+                return andNodes.Count == 0 ? LogicExpressionUtilities.CreateTrue() : LogicExpressionUtilities.CreateLogical("AND", andNodes);
             case "OR":
                 var orNodes = expression.Nodes
                     .Select(node => RemoveEmptyGroups(node, options))
                     .Where(node => !LogicExpressionUtilities.IsFalse(node))
                     .ToList();
+                if (orNodes.Any(LogicExpressionUtilities.IsTrue)) return LogicExpressionUtilities.CreateTrue();
                 return orNodes.Count switch
                 {
                     0 => LogicExpressionUtilities.CreateFalse(),
                     1 => orNodes[0],
                     _ => LogicExpressionUtilities.CreateLogical("OR", orNodes)
                 };
+            case "TAG" when string.Equals(expression.Ref, LogicExpressionUtilities.TrueType, StringComparison.Ordinal) && expression.Qualifier is null:
+                return expression.Negated ? LogicExpressionUtilities.CreateFalse() : LogicExpressionUtilities.CreateTrue();
             default:
                 return expression;
         }

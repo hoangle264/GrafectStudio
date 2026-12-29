@@ -57,8 +57,11 @@ type Elem =
 type Branch =
   | { kind: 'series'; items: Elem[] }
   | { kind: 'orEach'; list: string; filter?: string; body: Elem[] }    // nhánh lặp OR
-type Coil = { instr: 'OUT' | 'SET' | 'RES' | 'RST' | 'MOV'; operands: string[] }
-type Rung = { series: Elem[]; coils: Coil[] }   // có ít nhất 1 cuộn
+type Coil = { instr: 'OUT' | 'SET' | 'RES' | 'RST' | 'MOV'; operands: string[]
+              con?: Elem[] }                     // có `con`: đứng sau cuộn trước trên cùng một line (CON), qua các tiếp điểm này
+type OutBranch = { cond: Elem[]; coils: Coil[] } // nhánh có điều kiện riêng (MPS / MRD / MPP)
+type Rung = { series: Elem[]; coils: Coil[]      // có ít nhất 1 cuộn, trừ khi có branches hoặc fb
+              fb?: string[]; branches?: OutBranch[] }  // branches: từ 2 nhánh, khi đó coils rỗng
 ```
 
 ### Tiếp điểm lặp (ý của người dùng)
@@ -74,6 +77,8 @@ Dấu nối luôn đặt **trước** mỗi phần tử. Nhờ C# (b), cách nà
 - Tiếp điểm có điều kiện: `{{#if g}} & X{{/if}}`
 - Tiếp điểm biểu thức: `({{X}})`
 - Cuộn: `-> SET {{A}}, RES {{B}}`, theo C# (d).
+- CON và nhánh có điều kiện riêng: xem mục "CON và nhánh MPS / MRD / MPP".
+- Lặp AND đứng đầu một nhánh song song: `(TRUE{{#each L}} & <body>{{/each}} | T1)`. Chữ `TRUE` giữ cho danh sách rỗng là luôn đúng (như một đoạn dây). Không có nó thì `( | T1)` giống hệt một nhánh lặp OR rỗng, và T1 thành điều kiện duy nhất.
 
 Parser của dòng Rung chỉ đọc đúng dạng do printer sinh ra.
 
@@ -104,9 +109,37 @@ Parser của dòng Rung chỉ đọc đúng dạng do printer sinh ra.
   - Mô hình: `Rung.fb?: string[]` (khi có thì `coils` rỗng, `series` có thể rỗng). `printRung` in nhiều dòng, `parseRung` đọc nhiều dòng; dạng chuẩn khi không có điều kiện là `-> FB` ở đầu dòng. Block form từ chối dòng trống trong hộp và `{{#if}}` / helper trong hộp.
   - Giao diện: khối "FB BOX" trong palette; hộp rộng 3 ô ở cột lệnh ra, hiện dòng đầu (tên trường có màu), "+n more lines", rê chuột xem hết. Properties: Instruction (đổi qua lại FB box và OUT / SET / RES / RST / MOV; một lệnh ra duy nhất mới đổi được sang FB), ô nhiều dòng, "Insert a field…" chèn `{{field}}` tại con trỏ, + Condition khi chưa có tiếp điểm, Delete (xoá cả rung). Thả trường lên hộp thì thêm vào cuối dòng cuối.
 
+### CON và nhánh MPS / MRD / MPP (2026-12-29)
+Cú pháp trên một dòng `->`:
+
+| Viết | Nghĩa |
+|---|---|
+| `A -> SET X CON RES Y` | hai lệnh ra trên cùng một line |
+| `A -> OUT X CON (C) OUT Y` | như trên, có tiếp điểm ở giữa; luôn đặt trong `( … )` |
+| `A & B -> [C -> OUT Y] [!D -> SET Z]` | điều kiện chung `A & B`, rồi mỗi nhánh có điều kiện riêng |
+| `A -> [-> OUT Y] [C -> OUT Z]` | nhánh không có điều kiện riêng |
+
+- Trong một nhánh được có nhiều lệnh ra (dấu phẩy), CON, nhóm song song và vòng lặp. **Chỉ một cấp nhánh**: nhánh trong nhánh bị từ chối, cả trong Blocks và C#.
+- Chỉ lệnh ra **cuối** của danh sách phẩy được đi tiếp bằng CON (`SET X, SET Z CON RES Y`). Sau CON không dùng dấu phẩy.
+- C# (`KeyenceRungOutputs`): nhánh đầu là `MPS`, các nhánh giữa `MRD`, nhánh cuối `MPP`. Dòng `cond -> a, b` cũ không đi qua đoạn này.
+- Điều kiện luôn sai (vòng lặp OR rỗng):
+  - Điều kiện chung luôn sai: bỏ cả rung, như trước.
+  - Một nhánh luôn sai: bỏ nhánh đó và đếm lại nhánh; còn một nhánh thì không có MPS.
+  - Tiếp điểm sau CON luôn sai: bỏ lệnh ra đó và mọi lệnh ra sau nó trên line.
+  - Mỗi phần bị bỏ có một dòng `; skipped, no condition: …` ở trên rung.
+- Điều kiện luôn đúng (vòng lặp AND rỗng) hoặc điều kiện chung trống mà có nhánh / CON: `LD CR2002` (luôn ON).
+- Blocks:
+  - Chọn lệnh ra: **+ CON** thêm lệnh ra phía sau trên cùng line, **+ Contact** thêm tiếp điểm trước lệnh ra sau CON, **+ Output** thêm lệnh ra ở line trên.
+  - **+ Branch** thêm nhánh; lần đầu, các lệnh ra đang có thành nhánh 1 không có điều kiện riêng. Mục "Branch n of m" có ↑ Up, ↓ Down, Delete branch. Còn một nhánh thì nhánh đó nhập lại vào hàng.
+  - Hộp FB không nằm trong nhánh hay sau CON.
+  - **+ OR** trên vòng lặp AND đặt tiếp điểm mới ngoài vòng lặp, nên nó chỉ có một lần. Khung nét đứt chỉ bao phần được lặp.
+- Tách rung (`KeyenceRungExtractor`): `LD` sau `MRD` / `MPP` / `CON` vẫn thuộc rung đang mở, cùng quy tắc với kvladder.
+- File mẫu `src/GrafcetStudio.App.Tests/KeyenceBranches.mnm` do chính generator sinh. Test C# so từng byte; test web đọc nó bằng kvladder. Import được vào KV STUDIO để thử tay.
+- Chưa thử trên KV STUDIO: nhánh `MPS` có `OUT` đi ngay sau, và nhóm song song (`LD … ANL`) ngay sau `CON` / `MRD` / `MPP`.
+
 ### Cố ý không làm
 - `!( … )` có nhiều tiếp điểm.
-- Cuộn có điều kiện riêng: đặt cả rung vào trong khối Nếu.
+- Nhánh trong nhánh (MPS lồng nhau): tách thành hai rung. Cuộn có điều kiện riêng một cấp thì đã có, xem mục trên.
 - Else-if, partial, helper khác ngoài `renderDevice`.
 
 ## Giao diện (tham khảo TwinCAT HMI)
@@ -203,6 +236,7 @@ Phác thảo cylinder ở dạng chuẩn:
 | So sánh lấy từ trường | **Đã làm** (2026-12-17, 88374a5): CMP lấy phép so sánh từ dữ liệu, dạng chuẩn `CMP(a, b, {{{compare}}})` (ba ngoặc để `<` `>` không bị escape; chỉ một tên trường, không khoảng trắng). C# nhận `CMP(DM50, #3, >=)` sau Handlebars và tự chọn LD / AND / OR theo vị trí như CMP thường. Properties: Compare có "From a field…" và ô "Compare field"; ladder hiện `CMP [compare]`. `{{{field}}}` ở chỗ khác trong rung bị từ chối. Dùng cho cột Compare của các dòng Alarm (`ErrorAlarmBuilder`, giá trị = < > <= >=) | — |
 | Đổi NO/NC bằng phím | **Đã làm** (2026-12-17, e6e03a8): bỏ thao tác bấm ký hiệu để đổi NO/NC (người dùng thấy nguy hiểm); thay bằng phím `/` khi đang chọn tiếp điểm. Phím `/` khi đang gõ trong ô thì không có tác dụng; chọn lệnh ra mà nhấn `/` thì trạng thái nhắc cách dùng | — |
 | Tự đọc lại dữ liệu | **Đã làm** (2026-12-17, 3842628): trước đây cây trường (gợi ý, Fields, màu chip) chỉ đọc khi mở tab Template hoặc bấm Refresh data, nên sửa project sau đó thì phải đi qua Generate Code mới thấy. Giờ mỗi lần quay về tab Template, bản dữ liệu project được dựng lại trong trang (nhanh) và so với lần đọc trước; chỉ khi khác (hoặc lần trước chưa có trường) mới xin host cây trường mới và chạy lại Preview. Không dựng được dữ liệu (project chưa sẵn) thì giữ cây trường cũ. Refresh data luôn đọc lại. Đổi file thì xoá cây cũ và đọc cây của file mới | — |
+| CON, nhánh MPS | **Đã làm** (2026-12-29, nhánh `feat/template-con-mps`): xem mục "CON và nhánh MPS / MRD / MPP". Kèm sửa: + OR trên vòng lặp AND, tách rung khi `LD` đứng sau `MRD` / `MPP` / `CON`. Chưa thử trong app thật | — |
 | P4 | Khi cần: else-if, partial, copy/dán khối, xem ladder của output đã render | — |
 
 ## Test
