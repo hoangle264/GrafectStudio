@@ -115,6 +115,24 @@
 .ms-lib button[aria-pressed=true]{border-color:#4fa3e3;background:var(--blue2);}
 .ms-handle{fill:#fff;stroke:#0067ab;stroke-width:2;cursor:ew-resize;}
 
+/* Groups: the frame, and the line at its top that folds it while viewing */
+.ms-zone{fill:rgba(255,255,255,.02);stroke:#59616d;}
+.ms-fold-bar{fill:#343a42;stroke:#59616d;}
+.ms-fold-mark{fill:#aab2bd;}
+.ms-fold-info{fill:#b9c0ca;}
+.ms-fold-alarm{fill:#eef1f5;font-weight:700;}
+.ms-fold{outline:none;}
+#monitor-main-panel:not(.ms-design) .ms-fold{pointer-events:auto;cursor:pointer;}
+#monitor-main-panel:not(.ms-design) .ms-fold:hover > .ms-fold-bar{fill:#3f464f;}
+.ms-folded:not(.ms-err,.ms-warn) > .ms-zone{display:none;}
+.ms-err > .ms-zone,.ms-err > .ms-fold > .ms-fold-bar{stroke:#f87171;stroke-width:2;}
+.ms-warn > .ms-zone,.ms-warn > .ms-fold > .ms-fold-bar{stroke:#facc15;stroke-width:2;}
+.ms-err > .ms-fold .ms-fold-alarm{fill:#f87171;}
+.ms-warn > .ms-fold .ms-fold-alarm{fill:#facc15;}
+#monitor-main-panel .ms-fold:focus-visible > .ms-fold-bar{stroke:#93c5fd;stroke-width:2;}
+.ms-gone{display:none;}
+.ms-design .ms-faint{opacity:.4;}
+
 /* Values of the PLC (monitor-live-ui.ts) */
 .ms-stop{fill:#8d95a1;}
 .ms-range{fill:#8d95a1;}
@@ -210,11 +228,11 @@
 .ms-sigval{text-align:right;color:var(--text2);}
 .ms-sigval.ms-set{color:var(--text);font-weight:700;}
 
-/* Preview of a proposed screen (mcp-monitor.ts): the same drawing, nothing to click */
-.ms-still{display:block;width:100%;height:auto;user-select:none;}
-.ms-still *{pointer-events:none;}
-.ms-mark{fill:none;stroke:var(--cyan);stroke-width:1.5;vector-effect:non-scaling-stroke;}
-.ms-mark-changed{stroke-dasharray:5 4;}
+/* Preview of a proposed screen (mcp-monitor.ts): the same drawing, nothing to click. The panel has ms-still too, with many items */
+svg.ms-still{display:block;width:100%;height:auto;user-select:none;}
+svg.ms-still *{pointer-events:none;}
+svg.ms-still .ms-mark{fill:none;stroke:var(--cyan);stroke-width:1.5;vector-effect:non-scaling-stroke;}
+svg.ms-still .ms-mark-changed{stroke-dasharray:5 4;}
 .ai-ms-picture{margin-top:6px;border:1px solid var(--border);border-radius:var(--radius);background:var(--bg);overflow:hidden;}
 .ai-ms-foot{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:6px 0;color:var(--text2);font-size:var(--fs-xs);}
 .ai-ms-key{display:inline-block;width:22px;margin-right:5px;border-top:2px solid var(--cyan);vertical-align:middle;}

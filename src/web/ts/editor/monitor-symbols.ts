@@ -22,6 +22,11 @@ namespace GrafcetStudioMonitorSymbols {
 
   const sensor = (cls: string, x: number, y: number): string => `<circle class="ms-sensor ${cls}" cx="${x}" cy="${y}" r="4"/>`;
 
+  /** Height of the line a group has at its top, and the width of a letter in it. */
+  export const ZONE_HEAD = 22, CHAR = 7.3;
+  export function foldMark(folded: boolean): string { return folded ? 'M-2 -4L3 0L-2 4z' : 'M-4 -2L0 3L4 -2z'; }
+  export function shorten(value: string, length: number): string { return value.length > length ? value.slice(0, Math.max(1, length - 1)) + '…' : value; }
+
   /**
    * Drawn at 100 %: for an item of another size give it the unscaled one and draw what comes back larger (monNodeHtml).
    * `stops`: points of a servo axis or table, as parts of its way. Parts with ms-moves go with the axis; what the item
@@ -104,6 +109,11 @@ namespace GrafcetStudioMonitorSymbols {
         return `<text class="ms-note" style="font-size:${n(item, 'size')}px">${esc2(M.textOf(item, 'text'))}</text>`;
       case 'rect':
         return rect('ms-block ms-shade' + n(item, 'shade'), -w / 2, -h / 2, w, h, Math.min(6, h / 6));
+      // The line at the top folds the group while viewing (monitor-live-ui.ts). ms-fold-info: devices, ms-fold-alarm: errors.
+      case 'group':
+        return rect('ms-zone', -w / 2, -h / 2, w, h, 4) + `<g class="ms-fold" data-fold="${esc2(item.id)}">` + rect('ms-fold-bar', -w / 2, -h / 2, w, ZONE_HEAD, 4)
+          + `<path class="ms-fold-mark" transform="translate(${-w / 2 + 12} ${-h / 2 + ZONE_HEAD / 2})" d="${foldMark(false)}"/>`
+          + `<text class="ms-name" x="${-w / 2 + 22}" y="${-h / 2 + 15}"><tspan class="ms-tag ms-fold-name">${esc2(shorten(M.textOf(item, 'label'), Math.floor((w - 28) / CHAR)))}</tspan><tspan class="ms-fold-info" dx="${CHAR}"></tspan><tspan class="ms-fold-alarm" dx="${CHAR}"></tspan></text></g>`;
       // Always an <image>: scripts in an SVG do not run there, and nothing of it gets into the page.
       case 'picture':
         return picture && picture.href ? `<image class="ms-picture ms-look-${esc2(M.textOf(item, 'look'))}" href="${esc2(picture.href)}" x="${-w / 2}" y="${-h / 2}" width="${w}" height="${h}" style="opacity:${n(item, 'opacity') / 100}"/>`
@@ -155,6 +165,7 @@ namespace GrafcetStudioMonitorSymbols {
     if (type === 'mixer') item.props.height = 40;
     if (type === 'tank') Object.assign(item.props, { width: 46, height: 44, label: '' });
     if (type === 'pipeEnd') Object.assign(item.props, { width: 60, label: '' });
+    if (type === 'group') Object.assign(item.props, { width: 100, height: 56, label: '' });
     if (type === 'pipe') return `<svg viewBox="0 0 70 34" aria-hidden="true">${pipe([{ x: 6, y: 27 }, { x: 34, y: 27 }, { x: 34, y: 8 }, { x: 64, y: 8 }])}</svg>`;
     if (type === 'step') return '<svg viewBox="0 0 90 40" aria-hidden="true"><text class="ms-tag" x="8" y="17">S4 Đẩy phôi</text><path class="ms-iconline" d="M8 28h70"/></svg>';
     if (type === 'picture') return '<svg viewBox="0 0 62 30" aria-hidden="true"><rect class="ms-body" x="11" y="1" width="40" height="28" rx="2"/><circle class="ms-rod" cx="21" cy="9" r="3"/><path class="ms-rod" d="M14 26L26 15l6 5 7-9 9 15z"/></svg>';

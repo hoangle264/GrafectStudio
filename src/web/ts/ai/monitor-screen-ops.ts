@@ -23,6 +23,8 @@ namespace GrafcetStudioAIMonitorScreen {
     '"scale" (percent) draws a symbol larger or smaller. A length that is set (stroke, width, height) stays as it is, and so does the label: move labelX / labelY out for a larger symbol.',
     'Put an item that is carried by an axis at the "mount" of that axis, and name the axis as its carrier. Then it goes along when the axis moves.',
     'Items later in the list are drawn on top. A background block comes before the devices that stand on it. A rect with shade "0" and pipes always lie under the devices.',
+    'A group is a named frame around the devices of one station; the user can fold it to one line. Name it as the carrier of what stands in it (not of what an axis carries). Lying in the frame is not enough. A group stands on its own and does not turn.',
+    'hideInView hides a symbol while viewing until it has an alarm. Set it only when the user asks for it.',
     'ISA-101: red and yellow are for alarms only, so use the lamp meanings "warn" and "err" for nothing else. Group devices by station, let the flow go from left to right, and do not crowd the screen. A large machine gets one screen per station.',
     'Use only variables that exist in the project (get_monitor_screens, list_variables), by name and never by PLC address. If one is missing, ask the user.'
   ];
@@ -298,6 +300,7 @@ namespace GrafcetStudioAIMonitorScreen {
       /** Checks angle, place, settings and variable for an item of this kind; the name of the variable as the project writes it. */
       const settings = (type: string, item?: Item): string | undefined => {
         number('x', !item); number('y', !item); number('angle', false);
+        if (type === 'group' && op.angle) problem('a group does not turn');
         let name: string | undefined;
         if (op.variable !== undefined) {
           if (typeof op.variable !== 'string') problem('variable must be a string');
@@ -342,7 +345,8 @@ namespace GrafcetStudioAIMonitorScreen {
         if (op.carrier === '') return null;
         const carrier = find(op.carrier, 'carrier');
         if (!carrier) return undefined;
-        if (!M.canCarry(carrier.type)) problem('a ' + carrier.type + ' cannot carry anything');
+        if (M.isGroup(item)) problem('a group stands on its own, nothing carries it');
+        else if (!M.canCarry(carrier.type)) problem('a ' + carrier.type + ' cannot carry anything');
         else if (M.clusterOf(screen.items, item).indexOf(carrier) >= 0) problem(quote(op.carrier) + ' is carried by this item itself');
         else return carrier;
         return undefined;
@@ -487,8 +491,9 @@ namespace GrafcetStudioAIMonitorScreen {
   /** What the user should know about a result that can be applied. Only what the operations touched is looked at. */
   function warn(out: Outcome, refOf: Map<string, string>, catalog: GrafcetStudioMonitorScreen.Catalog): void {
     const items = out.screen.items.filter(i => !M.isPipe(i)), byId = new Map(items.map(i => [i.id, i] as [string, Item]));
-    const touched = new Set(out.added.concat(out.changed)), ground = (i: Item): boolean => i.type === 'rect' || i.type === 'picture';
-    const above = (item: Item): Item[] => { const all: Item[] = []; for (let up = byId.get(item.parentId || ''); up && all.indexOf(up) < 0; up = byId.get(up.parentId || '')) all.push(up); return all; };
+    const touched = new Set(out.added.concat(out.changed)), ground = (i: Item): boolean => i.type === 'rect' || i.type === 'picture' || M.isGroup(i);
+    // Not the group: what stands side by side in it can be in the way of each other.
+    const above = (item: Item): Item[] => { const all: Item[] = []; for (let up = byId.get(item.parentId || ''); up && !M.isGroup(up) && all.indexOf(up) < 0; up = byId.get(up.parentId || '')) all.push(up); return all; };
     const root = (item: Item): Item => above(item).pop() || item;
     const nameForAi = (i: Item): string => (refOf.has(i.id) ? quote(refOf.get(i.id)) : quote(i.id) + ' (' + (M.specOf(i.type) ? i.type : 'unknown kind') + ')');
     const nameForUser = (i: Item): string => [M.specOf(i.type)?.name || i.type, i.variable || M.textOf(i, i.type === 'text' ? 'text' : 'label')].filter(Boolean).join(' ');
@@ -513,7 +518,7 @@ namespace GrafcetStudioAIMonitorScreen {
     const draw = (item: Item): void => { drawn.push(item); (below.get(item.id) || []).forEach(draw); };
     layers.under.concat(layers.above).forEach(draw);
     drawn.forEach((cover, n) => {
-      if (!ground(cover) || (cover.type === 'rect' && M.textOf(cover, 'shade') === '0')) return;
+      if (!ground(cover) || M.isGroup(cover) || (cover.type === 'rect' && M.textOf(cover, 'shade') === '0')) return;
       drawn.slice(0, n).forEach(item => {
         if (ground(item) || (!touched.has(cover.id) && !touched.has(item.id)) || above(cover).indexOf(item) >= 0) return;
         if (depth(partsOf(cover)[0].corners, partsOf(item)[0].corners) >= TOUCH) tell(name => `${name(cover)} is drawn on top of ${name(item)} and hides it. Use order "back" for it.`);

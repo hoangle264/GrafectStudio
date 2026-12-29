@@ -16,6 +16,8 @@ interface MonDrag {
   frame: number;
   /** Item under the pointer when it went down, while viewing: picked when it comes up without a move. */
   over: string;
+  /** Group whose line was under it then: folded or unfolded instead. */
+  fold: string;
 }
 interface MonNew { type: string; x: number; y: number; ghost: HTMLElement | null; }
 
@@ -110,6 +112,7 @@ function monAdd(type: string, x: number, y: number, settle = false): void {
     const item = MON.addItem(monScreen(), type, MON.snap(x, mon.grid), MON.snap(y, mon.grid));
     if (!item) return;
     if (settle) MON.settle(monScreen(), item);
+    MON.regroup(monScreen(), item);
     mon.selected = item.id;
   });
   revealPropsForSelection(true);
@@ -158,7 +161,7 @@ function monAction(action: string): void {
   if (!item || (action !== 'delete' && MON.isPipe(item))) return;
   const order = monOrder(action);
   monCommit(() => {
-    if (action === 'copy') { const copy = MON.duplicateItem(screen, item.id); if (copy) mon.selected = copy.id; }
+    if (action === 'copy') { const copy = MON.duplicateItem(screen, item.id); if (copy) { MON.regroup(screen, copy); mon.selected = copy.id; } }
     if (action === 'turn') MON.rotateItem(item, 90, MON.clusterOf(screen.items, item));
     if (order) MON.orderItem(screen, item.id, order);
     if (action === 'delete') { MON.removeItem(screen, item.id); mon.selected = ''; }
@@ -170,10 +173,11 @@ function monitorKey(e: KeyboardEvent): void {
   if (monDrag || (e.target as HTMLElement).closest('input, textarea, select') || document.querySelector('.modal-bg.show')) return;
   const mod = e.ctrlKey || e.metaKey, key = e.key.toLowerCase(), item = monSelected();
   const arrow = ({ arrowleft: [-1, 0], arrowright: [1, 0], arrowup: [0, -1], arrowdown: [0, 1] } as Record<string, [number, number]>)[key];
-  const focused = (e.target as Element).closest('#ms-svg [data-id]'), port = (e.target as Element).closest<SVGGElement>('#ms-svg [data-port]');
+  const focused = (e.target as Element).closest('#ms-svg [data-id]'), fold = (e.target as Element).closest<SVGGElement>('#ms-svg [data-fold]'), port = (e.target as Element).closest<SVGGElement>('#ms-svg [data-port]');
   let run: (() => void) | null = null;
   if (!mon.design) {
     if (key === 'escape') run = () => monSelect('');
+    else if (fold && !mod && (key === 'enter' || key === ' ')) run = () => mlFold(fold.dataset.fold || '');
     else if (focused && !mod && (key === 'enter' || key === ' ')) run = () => monSelect(focused.getAttribute('data-id') || '');
   } else if (mod && key === 'z') run = () => monAction(e.shiftKey ? 'redo' : 'undo');
   else if (mod && key === 'y') run = () => monAction('redo');
@@ -192,6 +196,7 @@ function monitorKey(e: KeyboardEvent): void {
     const by = e.shiftKey ? 1 : MON.GRID, group = MON.clusterOf(monScreen().items, item);
     MON.setField(item, 'x', item.x + arrow[0] * by, group);
     MON.setField(item, 'y', item.y + arrow[1] * by, group);
+    MON.regroup(monScreen(), item);
   });
   if (run) { e.preventDefault(); run(); }
 }
@@ -207,7 +212,7 @@ function monRenderBar(): void {
       + '<button type="button" class="ms-btn" data-file="export" title="Lưu màn hình ra file, kèm ảnh máy, để dùng cho project khác">Export</button>' : '');
   const item = monSelected(), full = !MON.room(monScreen()), noCopy = !!item && MON.room(monScreen()) < MON.copiedWith(monScreen(), item).length;
   const stuck = (action: string): boolean => { const order = monOrder(action); return !!order && !!item && !MON.canOrder(monScreen(), item, order); };
-  const off = (action: string): boolean => (action === 'undo' || action === 'redo' ? !monitorHistoryCan(action) : action !== 'grid' && (!item || stuck(action) || (action === 'copy' && noCopy) || (action !== 'delete' && MON.isPipe(item))));
+  const off = (action: string): boolean => (action === 'undo' || action === 'redo' ? !monitorHistoryCan(action) : action !== 'grid' && (!item || stuck(action) || (action === 'copy' && noCopy) || (action === 'turn' && MON.isGroup(item)) || (action !== 'delete' && MON.isPipe(item))));
   tools.innerHTML = mon.design ? MON_TOOLS.map(([action, text, title]) => `<button type="button" class="ms-btn" data-tool="${action}" title="${title}"${off(action) ? ' disabled' : ''}`
     + `${action === 'grid' ? ` aria-pressed="${mon.grid}"` : ''}>${text}</button>`).join('') : '';
   mode.textContent = mon.design ? 'Xong' : 'Thiết kế';
@@ -222,7 +227,7 @@ function monInitDesigner(panel: HTMLElement): void {
   panel.querySelector('.ms-bar')?.addEventListener('click', e => {
     const button = (e.target as HTMLElement).closest<HTMLElement>('button');
     if (!button) return;
-    if (button.id === 'ms-mode') { mon.design = !mon.design; mon.selected = ''; monRenderAll(); }
+    if (button.id === 'ms-mode') { mon.design = !mon.design; mon.selected = ''; mon.folds.clear(); monRenderAll(); }
     else if (button.dataset.tool) monAction(button.dataset.tool);
     else if (button.dataset.screen) { mon.screenId = button.dataset.screen; mon.selected = ''; monRenderAll(); }
     else if (button.dataset.file === 'export') void monExportScreens();
@@ -290,7 +295,7 @@ function monPointerDown(e: PointerEvent): void {
   if (e.button > 1 || monDrag) return;
   const target = e.target as Element, node = target.closest<SVGGElement>('[data-id], [data-label]'), p = monPoint(e), id = (node && (node.dataset.id || node.dataset.label)) || '';
   const start = (kind: MonDrag['kind'], fromX: number, fromY: number, item?: MonItem): void => {
-    monDrag = { kind, item, group: item ? MON.clusterOf(monScreen().items, item) : [], before: JSON.stringify(monScreens()), startX: p.x, startY: p.y, fromX, fromY, moved: false, frame: 0, over: id };
+    monDrag = { kind, item, group: item ? MON.clusterOf(monScreen().items, item) : [], before: JSON.stringify(monScreens()), startX: p.x, startY: p.y, fromX, fromY, moved: false, frame: 0, over: id, fold: target.closest<SVGGElement>('[data-fold]')?.dataset.fold || '' };
     (e.currentTarget as Element).setPointerCapture(e.pointerId);
     e.preventDefault();
   };
@@ -348,13 +353,15 @@ function monScale(): number { return monEl<SVGSVGElement>('ms-svg')?.getScreenCT
 
 /** While dragging only the dragged item, what it carries and their labels change, not the whole screen. */
 function monRedraw(group: MonItem[], resized: boolean): void {
-  const item = group[0], place = mon.places.get(item.id), carrier = monItem(item.parentId);
+  const item = group[0], place = mon.places.get(item.id), carrier = monCarrier(item);
   if (place && resized) {
     const holder = document.createElementNS('http://www.w3.org/2000/svg', 'g');
     holder.innerHTML = monNodeHtml(monTabView(), item, carrier);
     monIndexNodes(holder);
     place.replaceWith(holder.firstElementChild!);
   } else place?.setAttribute('transform', monPlaceIn(item, carrier));
+  // What is in a group is drawn on its own.
+  if (MON.isGroup(item)) group.slice(1).forEach(i => { if (i.parentId === item.id) mon.places.get(i.id)?.setAttribute('transform', monPlace(i)); });
   group.forEach(i => mon.labels.get(i.id)?.setAttribute('transform', monLabelPlace(i)));
   monMovePipes(group);
   monRenderSelection();
@@ -435,7 +442,15 @@ function monTryReset(): void {
   monRenderSelection();
 }
 
+/** What belongs to a group, and the way to take in what stood there before the frame. */
+function monZoneHtml(group: MonItem): string {
+  const inside = MON.clusterOf(monScreen().items, group).length - 1, loose = MON.looseIn(monScreen(), group).length;
+  return monGroup('ms-cluster', 'Trong cụm', `<div class="ms-prop-actions"><button type="button" class="btn" data-do="take"${loose ? '' : ' disabled'}>Lấy thiết bị trong khung (${loose})</button></div>`
+    + `<div class="pg-hint">Đang có ${inside} vật. Thả một thiết bị vào khung thì nó vào cụm, kéo ra ngoài thì nó rời cụm. Kéo khung thì cả cụm đi theo.</div>`);
+}
+
 function monClusterHtml(item: MonItem): string {
+  if (MON.isGroup(item)) return monZoneHtml(item);
   const screen = monScreen(), carried = MON.clusterOf(screen.items, item).length - 1, tried = Math.round((mon.tries.get(item.id) || 0) * 100);
   return monGroup('ms-cluster', 'Cụm chuyển động', monChoice('parent', 'Gắn vào', monOption('', '(đứng riêng)', item.parentId || '')
       + MON.carriersFor(screen, item).map(i => monOption(i.id, monItemName(i), item.parentId || '')).join(''))
@@ -452,8 +467,9 @@ function monPointerUp(e: PointerEvent): void {
   if (!drag) return;
   if (drag.frame) cancelAnimationFrame(drag.frame);
   monDrag = null;
-  if (drag.kind === 'pan') { if (!mon.design && !drag.moved && picks) monSelect(drag.over); return; }
-  if (drag.moved) monCommit(() => { /* already moved while dragging */ }, drag.before);
+  if (drag.kind === 'pan') { if (!mon.design && !drag.moved && picks) { if (drag.fold) mlFold(drag.fold); else monSelect(drag.over); } return; }
+  // Moved already while dragging; where it was let go says which group it is in.
+  if (drag.moved) monCommit(() => { if (drag.kind === 'move' && drag.item) MON.regroup(monScreen(), drag.item); }, drag.before);
 }
 
 // ---- Settings (Properties panel) ---------------------------------------------------------------------------
@@ -592,7 +608,7 @@ function monFillProps(box: HTMLElement): void {
   box.innerHTML = monGroup('ms-item', spec ? spec.name : 'Ký hiệu của bản mới hơn', (spec && spec.source ? monVariableRow(item, spec.source) : '')
     + fields.map(f => monFieldRow(item, f) + (item.type === 'picture' && f.key === 'width' ? monInput('height', 'Cao', String(Math.round(MON.heightOf(item) * 100) / 100), 'inputmode="decimal"') : '')).join('')
     + (spec ? '' : '<div class="pg-hint">Bản app này chưa vẽ được ký hiệu này. Dữ liệu của nó vẫn được giữ.</div>'))
-    + monPointsHtml(item) + monClusterHtml(item) + monGroup('ms-place', 'Vị trí', monInput('x', 'X', String(Math.round(item.x))) + monInput('y', 'Y', String(Math.round(item.y))) + monInput('angle', 'Góc', String(item.angle)));
+    + monPointsHtml(item) + monClusterHtml(item) + monGroup('ms-place', 'Vị trí', monInput('x', 'X', String(Math.round(item.x))) + monInput('y', 'Y', String(Math.round(item.y))) + (MON.isGroup(item) ? '' : monInput('angle', 'Góc', String(item.angle))));
 }
 
 function monPropChanged(e: Event): void {
@@ -604,7 +620,10 @@ function monPropChanged(e: Event): void {
   monCommit(() => {
     // A value that is not one is not taken; drawing the panel again puts the old one back.
     if (item && key === 'parent') MON.attachItem(monScreen(), item.id, String(value));
-    else if (item) MON.setField(item, key, value, MON.clusterOf(monScreen().items, item));
+    else if (item) {
+      MON.setField(item, key, value, MON.clusterOf(monScreen().items, item));
+      if (key === 'x' || key === 'y') MON.regroup(monScreen(), item);
+    }
     else if (String(value).trim()) monScreen().name = MON.uniqueName(monScreens(), String(value).trim(), mon.screenId);
   }, undefined, false);
   // After the browser has moved the focus: Tab goes on to the next field instead of losing its place.
@@ -618,6 +637,11 @@ function monPropClicked(e: Event): void {
   const item = monSelected();
   if (action === 'attach') { mon.attaching = true; monRenderHint(); }
   if (action === 'free' && item) monCommit(() => { MON.attachItem(monScreen(), item.id, ''); });
+  if (action === 'take' && item) {
+    let taken = 0;
+    monCommit(() => { taken = MON.takeLoose(monScreen(), item); });
+    toast('Đã lấy ' + taken + ' vật vào ' + (MON.textOf(item, 'label') || 'cụm'), { kind: 'success' });
+  }
   if (action === 'turnpipe' && item) monCommit(() => MON.turnPipe(item));
   if (action === 'droppipe') monAction('delete');
   if (action === 'points' && item) monAddPoints(item);

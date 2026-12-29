@@ -80,7 +80,7 @@ namespace GrafcetStudioProject {
     id: string;
     /** Kind of symbol, a key of GrafcetStudioMonitorScreen.SPECS. */
     type: string;
-    /** Item that carries this one: it goes along when that one moves. x, y and angle stay those on the screen all the same. */
+    /** Item that carries this one, or the group it is in: it goes along when that one moves. x, y and angle stay those on the screen all the same. */
     parentId?: string;
     /** Place on the screen with every axis at its start. */
     x: number;

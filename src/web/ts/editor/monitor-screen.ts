@@ -54,32 +54,34 @@ namespace GrafcetStudioMonitorScreen {
   const labelFields = (x: number, y: number): Field[] => [
     { key: 'showLabel', label: 'Hiện nhãn', kind: 'flag', def: true },
     num('labelX', 'Nhãn X', x, -2000, 2000), num('labelY', 'Nhãn Y', y, -2000, 2000)];
+  /** Not drawn while viewing, but still read; an alarm shows it again (concealed). */
+  const hideField: Field = { key: 'hideInView', label: 'Ẩn khi xem', kind: 'flag', def: false };
   /** The lamps of the two end sensors, LSL and LSH. */
   const sensorsField: Field = { key: 'showSensors', label: 'Hiện cảm biến', kind: 'flag', def: true };
   /** Size of the whole symbol. A length the kind has (stroke, width, height) stays what it is: the rest gets larger around it. */
   const scaleField: Field = { ...num('scale', 'Cỡ (%)', 100, 50, 300), whole: true };
 
   export const SPECS: Record<string, Spec> = {
-    cylinder: { name: 'Xi lanh', source: 'device', carries: true, fields: [num('stroke', 'Hành trình', 40, 10, 300), scaleField, sensorsField, ...labelFields(-71, 26)] },
-    rotary: { name: 'Xi lanh xoay', source: 'device', like: 'cylinder', carries: true, fields: [num('sweep', 'Góc xoay', 90, -360, 360), scaleField, sensorsField, ...labelFields(34, -32)] },
+    cylinder: { name: 'Xi lanh', source: 'device', carries: true, fields: [num('stroke', 'Hành trình', 40, 10, 300), scaleField, sensorsField, hideField, ...labelFields(-71, 26)] },
+    rotary: { name: 'Xi lanh xoay', source: 'device', like: 'cylinder', carries: true, fields: [num('sweep', 'Góc xoay', 90, -360, 360), scaleField, sensorsField, hideField, ...labelFields(34, -32)] },
     gripper: { name: 'Tay kẹp', source: 'device', like: 'cylinder', carries: true, fields: [
-      { key: 'closed', label: 'Kẹp khi', kind: 'choice', def: 'work', choices: [['work', 'Ở Work (LSH)'], ['home', 'Ở Home (LSL)']] }, scaleField, ...labelFields(46, -32)] },
+      { key: 'closed', label: 'Kẹp khi', kind: 'choice', def: 'work', choices: [['work', 'Ở Work (LSH)'], ['home', 'Ở Home (LSL)']] }, scaleField, hideField, ...labelFields(46, -32)] },
     servo: { name: 'Trục servo', source: 'device', carries: true, fields: [num('width', 'Dài', 150, 70, 1200), scaleField,
-      { key: 'rail', label: 'Thanh trục', kind: 'choice', def: 'full', choices: [['full', 'Hiện cả trục'], ['reach', 'Chỉ tới ô vuông']] }, ...labelFields(-71, 26)] },
+      { key: 'rail', label: 'Thanh trục', kind: 'choice', def: 'full', choices: [['full', 'Hiện cả trục'], ['reach', 'Chỉ tới ô vuông']] }, hideField, ...labelFields(-71, 26)] },
     table: { name: 'Bàn xoay servo', source: 'device', like: 'servo', carries: true, fields: [num('width', 'Đường kính', 140, 60, 600),
       { ...num('stations', 'Số trạm', 4, 2, 24), whole: true },
-      { key: 'way', label: 'Chiều quay', kind: 'choice', def: 'cw', choices: [['cw', 'Thuận kim đồng hồ'], ['ccw', 'Ngược kim đồng hồ']] }, ...labelFields(-71, 84)] },
+      { key: 'way', label: 'Chiều quay', kind: 'choice', def: 'cw', choices: [['cw', 'Thuận kim đồng hồ'], ['ccw', 'Ngược kim đồng hồ']] }, hideField, ...labelFields(-71, 84)] },
     robot: { name: 'Robot', source: 'device', carries: true, fields: [scaleField, signal('sigProgram', 'Số CT / điểm'), signal('sigBusy', 'Đang chạy'),
-      signal('sigDone', 'Xong'), signal('sigHome', 'Ở Home'), signal('sigError', 'Lỗi'), signal('sigErrorId', 'Mã lỗi'), ...labelFields(-71, 26)] },
+      signal('sigDone', 'Xong'), signal('sigHome', 'Ở Home'), signal('sigError', 'Lỗi'), signal('sigErrorId', 'Mã lỗi'), hideField, ...labelFields(-71, 26)] },
     lamp: { name: 'Đèn', source: 'bool', fields: [text('label', 'Tên hiển thị', 'Đèn'),
       { key: 'onWhen', label: 'Sáng khi', kind: 'choice', def: '1', choices: [['1', 'Bit = 1'], ['0', 'Bit = 0']] },
       { key: 'meaning', label: 'Ý nghĩa', kind: 'choice', def: 'on', choices: [['on', 'Bình thường (trắng)'], ['warn', 'Cảnh báo (vàng)'], ['err', 'Lỗi (đỏ)']] }, scaleField] },
     number: { name: 'Ô số', source: 'number', fields: [text('label', 'Tên hiển thị', 'Giá trị'), text('unit', 'Đơn vị', ''),
       { key: 'low', label: 'Ngưỡng thấp', kind: 'number', def: null, optional: true }, { key: 'high', label: 'Ngưỡng cao', kind: 'number', def: null, optional: true },
       num('width', 'Dài', 120, 40, 600), scaleField] },
-    pump: { name: 'Bơm', source: 'device', fields: [scaleField, ...labelFields(-71, 22)] },
-    valve: { name: 'Van', source: 'device', fields: [scaleField, ...labelFields(-71, 14)] },
-    mixer: { name: 'Cánh khuấy', source: 'device', fields: [num('height', 'Dài trục', 120, 40, 600), scaleField, ...labelFields(26, -60)] },
+    pump: { name: 'Bơm', source: 'device', fields: [scaleField, hideField, ...labelFields(-71, 22)] },
+    valve: { name: 'Van', source: 'device', fields: [scaleField, hideField, ...labelFields(-71, 14)] },
+    mixer: { name: 'Cánh khuấy', source: 'device', fields: [num('height', 'Dài trục', 120, 40, 600), scaleField, hideField, ...labelFields(26, -60)] },
     tank: { name: 'Bồn', source: 'number', sourceLabel: 'Mức', carries: true, fields: [text('label', 'Tên hiển thị', 'Bồn'), text('unit', 'Đơn vị', '%'),
       num('max', 'Mức khi đầy', 100, 0.001, 1e9), { key: 'low', label: 'Ngưỡng thấp', kind: 'number', def: null, optional: true }, { key: 'high', label: 'Ngưỡng cao', kind: 'number', def: null, optional: true },
       { key: 'liquid', label: 'Màu chất lỏng', kind: 'choice', def: 'gray', choices: [['gray', 'Xám xanh'], ['water', 'Xanh nước'], ['chemical', 'Vàng hoá chất'], ['mud', 'Nâu bùn']] },
@@ -91,6 +93,9 @@ namespace GrafcetStudioMonitorScreen {
     text: { name: 'Chữ', source: 'bool', sourceLabel: 'Chỉ hiện khi', fields: [text('text', 'Nội dung', 'Ghi chú'), num('size', 'Cỡ chữ', 15, 8, 200)] },
     rect: { name: 'Khối', source: 'bool', sourceLabel: 'Chỉ hiện khi', carries: true, fields: [num('width', 'Dài', 100, 5, FRAME.w), num('height', 'Cao', 40, 5, FRAME.h),
       { key: 'shade', label: 'Độ sáng', kind: 'choice', def: '1', choices: [['0', 'Khung nền'], ['1', 'Thân máy'], ['2', 'Phôi (sáng)']] }] },
+    // A named frame around the devices of one station. It carries them, but stands still: see "Groups".
+    group: { name: 'Cụm thiết bị', carries: true, fields: [text('label', 'Tên hiển thị', 'Cụm thiết bị'), num('width', 'Dài', 320, 120, FRAME.w), num('height', 'Cao', 200, 50, FRAME.h),
+      { key: 'folded', label: 'Thu gọn lúc mở', kind: 'flag', def: false }] },
     // `image`: id of the picture (monitor-picture.ts), never the picture itself. The height follows from width and ratio.
     picture: { name: 'Ảnh máy', source: 'bool', sourceLabel: 'Chỉ hiện khi', carries: true, fields: [{ key: 'image', label: 'Ảnh', kind: 'picture', def: '' },
       num('width', 'Dài', 240, 1, FRAME.w), { ...num('ratio', 'Cao / dài', 0.625, 0.001, 1000), hidden: true },
@@ -187,6 +192,7 @@ namespace GrafcetStudioMonitorScreen {
     const item: Item = { ...raw, id, type, x: coord(raw.x), y: coord(raw.y), angle: turn(raw.angle), props };
     if (type === 'picture') fitPicture(item);
     fitLength(item);
+    if (isGroup(item)) { item.angle = 0; delete item.parentId; }
     if (isPipe(item)) { item.x = item.y = item.angle = 0; delete item.parentId; props.from = endFrom(props.from); props.to = endFrom(props.to); }
     if (typeof raw.variable !== 'string' || !raw.variable.trim()) delete item.variable;
     else item.variable = raw.variable.trim();
@@ -309,8 +315,9 @@ namespace GrafcetStudioMonitorScreen {
     return out;
   }
 
-  /** Items this one can be fixed to: not itself, nor anything it carries. */
+  /** Items this one can be fixed to: not itself, nor anything it carries. A group stands on its own. */
   export function carriersFor(screen: Screen, item: Item): Item[] {
+    if (isGroup(item)) return [];
     const own = new Set(clusterOf(screen.items, item));
     return screen.items.filter(i => canCarry(i.type) && !own.has(i));
   }
@@ -321,6 +328,67 @@ namespace GrafcetStudioMonitorScreen {
     if (!item || isPipe(item) || (parentId && !carriersFor(screen, item).some(i => i.id === parentId))) return false;
     if (parentId) item.parentId = parentId; else delete item.parentId;
     return true;
+  }
+
+  // ---- Groups ----------------------------------------------------------------------------------------------
+  // A group carries what stands in its frame, so it all goes along when the frame is dragged. It never moves by itself and
+  // does not turn, so for drawing what it carries counts as standing on its own: above the pipes, like any other device.
+
+  export function isGroup(item: Item): boolean { return item.type === 'group'; }
+
+  /** Id of the item that takes this one along while a machine runs, '' = it stands on its own or in a group. */
+  function rideOf(items: Item[]): (item: Item) => string {
+    const groups = new Set(items.filter(isGroup).map(i => i.id));
+    return item => (item.parentId && !groups.has(item.parentId) ? item.parentId : '');
+  }
+
+  /** Middle of the symbol on the screen, without its label and the way of its rod. */
+  function middleOf(item: Item): Point {
+    const b = boxOf(item), a = item.angle * Math.PI / 180, x = b.x + b.w / 2, y = b.y + b.h / 2;
+    return { x: item.x + x * Math.cos(a) - y * Math.sin(a), y: item.y + x * Math.sin(a) + y * Math.cos(a) };
+  }
+
+  /** The item lies in the frame of the group: its middle does, and of a background all of it. */
+  function liesIn(group: Item, item: Item): boolean {
+    const f = boxOf(group), left = group.x + f.x, top = group.y + f.y, m = middleOf(item);
+    if (!isGround(item)) return m.x >= left && m.x <= left + f.w && m.y >= top && m.y <= top + f.h;
+    const b = bareExtentOf(item);
+    return b.x >= left && b.y >= top && b.x + b.w <= left + f.w && b.y + b.h <= top + f.h;
+  }
+
+  /**
+   * After the item was put somewhere: into the group it lies in now, out of the one it has left. What an axis or anything
+   * else carries stays with that.
+   */
+  export function regroup(screen: Screen, item: Item): void {
+    if (isPipe(item) || isGroup(item)) return;
+    const groups = screen.items.filter(isGroup), now = groups.find(g => g.id === item.parentId);
+    if ((item.parentId && !now) || (now && liesIn(now, item))) return;
+    // Of frames that overlap the smallest one is meant.
+    const into = groups.filter(g => liesIn(g, item)).sort((a, b) => numberOf(a, 'width') * numberOf(a, 'height') - numberOf(b, 'width') * numberOf(b, 'height'))[0];
+    if (into) item.parentId = into.id; else delete item.parentId;
+  }
+
+  /** What stands in the frame on its own, not in a group yet. */
+  export function looseIn(screen: Screen, group: Item): Item[] { return screen.items.filter(i => !i.parentId && !isPipe(i) && !isGroup(i) && liesIn(group, i)); }
+
+  export function takeLoose(screen: Screen, group: Item): number {
+    const loose = looseIn(screen, group);
+    loose.forEach(i => { i.parentId = group.id; });
+    return loose.length;
+  }
+
+  /**
+   * Ids of what is not drawn while viewing: items set to be hidden, everything in a folded group, and pipes to one of
+   * these. What has an alarm is always drawn.
+   */
+  export function concealed(items: Item[], folded: (group: Item) => boolean, alarmed: (item: Item) => boolean): Set<string> {
+    const out = new Set<string>();
+    items.filter(i => isGroup(i) && folded(i)).forEach(g => clusterOf(items, g).slice(1).forEach(i => out.add(i.id)));
+    items.forEach(i => { if (i.props.hideInView === true) out.add(i.id); });
+    items.forEach(i => { if (out.has(i.id) && alarmed(i)) out.delete(i.id); });
+    items.filter(isPipe).forEach(p => { if (out.has(endOf(p, 'from').itemId) || out.has(endOf(p, 'to').itemId)) out.add(p.id); });
+    return out;
   }
 
   // ---- Pipes -----------------------------------------------------------------------------------------------
@@ -479,13 +547,13 @@ namespace GrafcetStudioMonitorScreen {
 
   // ---- Changing an item ------------------------------------------------------------------------------------
 
-  /** An empty frame: always drawn under the devices, whatever its place in the list. */
-  export function isFrame(item: Item): boolean { return item.type === 'rect' && !item.parentId && numberOf(item, 'shade') === 0; }
+  /** A group or an empty frame, when it stands on its own: always drawn under the devices, whatever its place in the list. */
+  const isFrame = (item: Item): boolean => isGroup(item) || (item.type === 'rect' && numberOf(item, 'shade') === 0);
 
-  /** What each item carries directly, in drawing order. */
+  /** What goes along with each item while it moves, in drawing order; not what is in a group, that stands on its own. */
   export function carriedBy(items: Item[]): Map<string, Item[]> {
-    const below = new Map<string, Item[]>();
-    items.forEach(i => { if (i.parentId) { const list = below.get(i.parentId); if (list) list.push(i); else below.set(i.parentId, [i]); } });
+    const below = new Map<string, Item[]>(), ride = rideOf(items);
+    items.forEach(i => { const by = ride(i); if (by) { const list = below.get(by); if (list) list.push(i); else below.set(by, [i]); } });
     return below;
   }
 
@@ -494,7 +562,7 @@ namespace GrafcetStudioMonitorScreen {
    * Frames lie under everything. Pictures below every device lie under the frames as well, or they would hide them.
    */
   export function layersOf(items: Item[]): { under: Item[]; pipes: Item[]; above: Item[] } {
-    const roots = items.filter(i => !i.parentId && !isPipe(i)), firstUp = roots.findIndex(i => i.type !== 'picture' && !isFrame(i));
+    const ride = rideOf(items), roots = items.filter(i => !ride(i) && !isPipe(i)), firstUp = roots.findIndex(i => i.type !== 'picture' && !isFrame(i));
     const isUnder = (item: Item, at: number): boolean => item.type === 'picture' && (firstUp < 0 || at < firstUp);
     return { under: [...roots.filter(isUnder), ...roots.filter(isFrame)], pipes: items.filter(isPipe), above: roots.filter((i, at) => !isFrame(i) && !isUnder(i, at)) };
   }
@@ -503,11 +571,12 @@ namespace GrafcetStudioMonitorScreen {
 
   /**
    * Where an item goes in the list without it, null = it is there already. Drawing order is the order in the list, among
-   * the items with the same carrier. One step passes the next item that overlaps: passing any other would show nothing.
+   * the items that go along with the same one. One step passes the next item that overlaps: passing any other would show nothing.
    */
   function orderTarget(items: Item[], item: Item, order: Order): number | null {
     const at = items.indexOf(item), rest = items.filter(i => i !== item);
-    const inLayer = (i: Item): boolean => !isPipe(i) && i.parentId === item.parentId && isFrame(i) === isFrame(item);
+    const ride = rideOf(items), by = ride(item), framed = (i: Item): boolean => !ride(i) && isFrame(i);
+    const inLayer = (i: Item): boolean => !isPipe(i) && ride(i) === by && framed(i) === framed(item);
     if (at < 0 || isPipe(item)) return null;
     if (order === 'front') return rest.some((i, n) => n >= at && inLayer(i)) ? rest.length : null;
     if (order === 'back') return rest.some((i, n) => n < at && inLayer(i)) ? 0 : null;
@@ -518,7 +587,7 @@ namespace GrafcetStudioMonitorScreen {
       const b = bareExtentOf(i);
       if (!boxes.some(a => overlap(a, b))) return;
       let top: Item | undefined = i;
-      while (top && top.parentId !== item.parentId) top = byId.get(top.parentId || '');
+      while (top && ride(top) !== by) top = byId.get(ride(top));
       if (top && inLayer(top)) covers.add(top);
     });
     if (order === 'forward') {
@@ -526,7 +595,7 @@ namespace GrafcetStudioMonitorScreen {
       return next < 0 ? null : next + 1;
     }
     const under = rest.map((i, n) => (n < at && covers.has(i) ? n : -1)).filter(n => n >= 0), passed = under.pop();
-    if (item.type !== 'picture' || item.parentId) return passed === undefined ? null : passed;
+    if (item.type !== 'picture' || by) return passed === undefined ? null : passed;
     // A picture below every device also lies under pipes and frames, so it goes as far down as it can.
     const to = passed === undefined ? 0 : under.length ? under[under.length - 1] + 1 : 0;
     return passed !== undefined || rest.some((i, n) => n < at && inLayer(i) && i.type !== 'picture') ? to : null;
@@ -547,6 +616,7 @@ namespace GrafcetStudioMonitorScreen {
 
   function turnBy(item: Item, degrees: number, group: Item[]): void {
     const a = degrees * Math.PI / 180, cos = Math.cos(a), sin = Math.sin(a), { x, y } = item;
+    if (isGroup(item)) return;
     group.forEach(i => {
       const dx = i.x - x, dy = i.y - y;
       if (i !== item) { i.x = hundredth(x + dx * cos - dy * sin); i.y = hundredth(y + dx * sin + dy * cos); }
@@ -554,7 +624,7 @@ namespace GrafcetStudioMonitorScreen {
     });
   }
 
-  /** Turns an item about its own middle, and what it carries along with it. */
+  /** Turns an item about its own middle, and what it carries along with it. A group does not turn. */
   export function rotateItem(item: Item, degrees: number, group: Item[] = [item]): void {
     turnBy(item, degrees, group);
     keepInside(group);
@@ -728,7 +798,7 @@ namespace GrafcetStudioMonitorScreen {
         const size = numberOf(item, 'size');
         return { x: -4, y: -size, w: Math.max(20, textOf(item, 'text').length * size * 0.6) + 8, h: size * 1.5 };
       }
-      case 'rect': case 'picture': case 'tank': return { x: -w / 2, y: -h / 2, w, h };
+      case 'rect': case 'picture': case 'tank': case 'group': return { x: -w / 2, y: -h / 2, w, h };
       default: return { x: -30, y: -20, w: 60, h: 40 };
     }
   }
@@ -810,8 +880,8 @@ namespace GrafcetStudioMonitorScreen {
 
   function overlap(a: Box, b: Box): boolean { return a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h; }
 
-  const isGround = (item: Item): boolean => item.type === 'rect' || item.type === 'picture';
-  /** Places taken by items. Blocks and pictures do not count: they are backgrounds, things stand on them. */
+  const isGround = (item: Item): boolean => item.type === 'rect' || item.type === 'picture' || isGroup(item);
+  /** Places taken by items. Blocks, pictures and groups do not count: they are backgrounds, things stand on them. */
   function takenBy(items: Item[]): Box[] { return items.filter(i => !isGround(i) && !isPipe(i)).map(extentOf); }
   function isFree(box: Box, taken: Box[]): boolean {
     return box.x >= 0 && box.y >= 0 && box.x + box.w <= FRAME.w && box.y + box.h <= FRAME.h
@@ -848,7 +918,7 @@ namespace GrafcetStudioMonitorScreen {
     // Whichever side the pointer pulls further out decides.
     if (item.type === 'picture') { setField(item, 'width', snap(Math.max(Math.abs(x), Math.abs(y) / numberOf(item, 'ratio')) * 2, grid), group); return; }
     setField(item, 'width', snap(Math.abs(x) * 2, grid), group);
-    if (item.type === 'rect' || item.type === 'tank') setField(item, 'height', snap(Math.abs(y) * 2, grid), group);
+    if (item.type === 'rect' || item.type === 'tank' || isGroup(item)) setField(item, 'height', snap(Math.abs(y) * 2, grid), group);
   }
 
   /** A point of the screen in the item's own axes. */
@@ -939,7 +1009,9 @@ namespace GrafcetStudioMonitorScreen {
 
   /** Puts the missing devices in the free places of the frame, row by row; stops when it is full. Returns how many were added. */
   export function addMissing(screen: Screen, known: Catalog): number {
-    const columns = 6, stepX = 200, stepY = 120, places = columns * 6, list = missingDevices(screen, known), taken = takenBy(screen.items);
+    const columns = 6, stepX = 200, stepY = 120, places = columns * 6, list = missingDevices(screen, known);
+    // Not into a group: the user says what belongs to it.
+    const taken = takenBy(screen.items).concat(screen.items.filter(isGroup).map(extentOf));
     let added = 0;
     for (let at = 0; at < places && added < list.length; at++) {
       const item = addItem(screen, list[added].symbol, 130 + (at % columns) * stepX, 30 + Math.floor(at / columns) * stepY, list[added].label);

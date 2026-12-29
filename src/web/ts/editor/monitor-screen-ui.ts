@@ -46,6 +46,8 @@ const mon = {
   motion: new Map<string, GrafcetStudioMonitorScreen.Motion>(),
   /** "Thử chuyển động": how far along its way each axis was put by hand, 0 to 1. */
   tries: new Map<string, number>(),
+  /** Groups folded or unfolded by hand while viewing, by item id; absent = as designed. Never saved. */
+  folds: new Map<string, boolean>(),
   /** The next item clicked is to carry the picked one. */
   attaching: false,
   /** "Ống nối" is on: ports are shown and clicked, two make a pipe. `pipeFrom`: the first one, once clicked. */
@@ -101,6 +103,7 @@ function monSync(): void {
   mon.history = MON.newHistory();
   mon.selected = '';
   if (sameProject) return;
+  mon.folds.clear();
   mon.screenId = project.monitorScreens[0].id;
   // Nothing drawn yet: start with the library open.
   mon.design = project.monitorScreens.every(s => !s.items.length);
@@ -215,6 +218,8 @@ function monPlaceIn(item: MonItem, carrier?: MonItem): string {
   return monPlace({ ...item, x: p.x, y: p.y, angle: item.angle - carrier.angle });
 }
 function monItem(id: string | undefined): MonItem | undefined { return id ? monScreen().items.find(i => i.id === id) : undefined; }
+/** The item this one goes along with; none in a group, which only frames it. */
+function monCarrier(item: MonItem): MonItem | undefined { const carrier = monItem(item.parentId); return carrier && !MON.isGroup(carrier) ? carrier : undefined; }
 const monLabelPlace = (item: MonItem): string => `translate(${item.x + MON.numberOf(item, 'labelX')} ${item.y + MON.numberOf(item, 'labelY')})`;
 
 /** Points of a servo item, by what monReadCatalog read last. */
@@ -263,7 +268,7 @@ function monKeepPictures(root: Element): void {
 function monNodeHtml(view: MonView, item: MonItem, carrier?: MonItem): string {
   const drawn = MON.unscaled(item), scale = MON.scaleOf(item), b = MON.boxOf(drawn), carried = (view.below.get(item.id) || []).map(i => monNodeHtml(view, i, item)).join('');
   const act = view.acts(item), stops = view.stops(item).map(s => s.at);
-  return `<g data-at="${esc2(item.id)}" transform="${monPlaceIn(item, carrier)}"><g class="ms-item${act ? ' ms-act' : ''}" data-id="${esc2(item.id)}"${scale === 1 ? '' : ` transform="scale(${scale})"`}${act ? ` tabindex="0" role="button" aria-label="${esc2(monItemName(item, view.find))}"` : ''}>`
+  return `<g data-at="${esc2(item.id)}" transform="${monPlaceIn(item, carrier)}"><g class="ms-item${act ? ' ms-act' : ''}${item.props.hideInView === true ? ' ms-faint' : ''}" data-id="${esc2(item.id)}"${scale === 1 ? '' : ` transform="scale(${scale})"`}${act ? ` tabindex="0" role="button" aria-label="${esc2(monItemName(item, view.find))}"` : ''}>`
     + `<rect class="ms-hit" x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" rx="4"/>${GrafcetStudioMonitorSymbols.symbol(drawn, item.type === 'step' ? monFlowText(item) : undefined, stops, item.type === 'picture' ? monPictureText(item, view.arrived) : undefined)}</g>${carried ? `<g class="ms-moves">${carried}</g>` : ''}</g>`;
 }
 
@@ -294,7 +299,7 @@ function monMove(item: MonItem, at: number): void {
 }
 
 function monLabelHtml(view: MonView, item: MonItem): string {
-  return `<g class="ms-item ms-label ms-act${item.type === 'pump' || item.type === 'mixer' ? ' ms-motor' : ''}" data-label="${esc2(item.id)}" transform="${monLabelPlace(item)}">${GrafcetStudioMonitorSymbols.deviceLabel(item, monLabelText(item, view.catalog))}</g>`;
+  return `<g class="ms-item ms-label ms-act${item.type === 'pump' || item.type === 'mixer' ? ' ms-motor' : ''}${item.props.hideInView === true ? ' ms-faint' : ''}" data-label="${esc2(item.id)}" transform="${monLabelPlace(item)}">${GrafcetStudioMonitorSymbols.deviceLabel(item, monLabelText(item, view.catalog))}</g>`;
 }
 
 function monPipeHtml(view: MonView, pipe: MonItem): string {
@@ -363,7 +368,7 @@ function monRenderSelection(): void {
   if (mon.piping) { over.innerHTML = monPortsHtml(); return; }
   // Shown where things stand at the start, so not while an axis is tried out.
   if (!item || !mon.design || mon.tries.size) { over.innerHTML = ''; return; }
-  const carrier = monItem(item.parentId);
+  const carrier = monCarrier(item);
   over.innerHTML = MON.clusterOf(monScreen().items, item).slice(1).map(i => {
     const b = MON.boxOf(i);
     return `<rect class="ms-carried" transform="${monPlace(i)}" x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" rx="4"/>`;
