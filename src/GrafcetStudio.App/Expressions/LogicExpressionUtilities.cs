@@ -43,6 +43,14 @@ public static class LogicExpressionUtilities
     public static bool IsFalse(LogicExpression? expression)
         => expression is not null && string.Equals(expression.Type, FalseType, StringComparison.OrdinalIgnoreCase);
 
+    public const string TrueType = "TRUE";
+
+    /// <summary>Always true: the word TRUE, written before an AND loop that starts a branch (see LogicExpressionParserOptions.AllowLeadingOperator).</summary>
+    public static LogicExpression CreateTrue() => new() { Type = TrueType };
+
+    public static bool IsTrue(LogicExpression? expression)
+        => expression is not null && string.Equals(expression.Type, TrueType, StringComparison.OrdinalIgnoreCase);
+
     public static LogicExpression CreateNot(LogicExpression node)
         => new()
         {

@@ -172,6 +172,7 @@ textarea.tb-edit{width:100%;resize:vertical;}
 .tb-props-inline{display:flex;gap:6px;padding:6px 10px;}
 .tb-props-acts{display:flex;flex-wrap:wrap;gap:6px;padding:8px 10px;}
 .tb-props-acts .btn,.tb-props-inline .btn{font-size:var(--fs-xs);padding:3px 9px;}
+.tb-props-inline .btn:disabled{opacity:.45;cursor:default;}
 
 /* FB box: a lone box in the output column, its first line shown, all lines in the tooltip */
 .tb-fb-box{fill:#141b2b;stroke:var(--amber);stroke-width:1.6;}
