@@ -38,6 +38,9 @@ public sealed class KeyenceExpressionEmitOptions
 /// </summary>
 public static class KeyenceMnemonicExpressionEmitter
 {
+    /// <summary>The CPU's always-on bit: the contact of a condition that is always true.</summary>
+    public const string AlwaysOn = "CR2002";
+
     private const string KeyenceTagDescription = "letter, digit, '_', '.', '@', or '#'";
 
     public static Parser<string> TagToken { get; } = Sprache.Parse
@@ -191,6 +194,10 @@ public static class KeyenceMnemonicExpressionEmitter
 
         switch (GetNodeType(expression))
         {
+            case LogicExpressionUtilities.TrueType:
+                AddOperandLine(lines, "LD", AlwaysOn, options);
+                return;
+
             case "CMP":
                 EmitCompareAsLoadedResult(expression, lines, resolveOperand, options);
                 return;
@@ -225,6 +232,7 @@ public static class KeyenceMnemonicExpressionEmitter
         KeyenceExpressionEmitOptions options)
     {
         expression = expression.Normalize();
+        if (LogicExpressionUtilities.IsTrue(expression)) return;
 
         if (TryGetTag(expression, out var tag, out var negated, out var qualifier))
         {
