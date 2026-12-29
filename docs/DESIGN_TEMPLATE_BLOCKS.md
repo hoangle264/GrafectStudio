@@ -134,8 +134,7 @@ Cú pháp trên một dòng `->`:
   - Hộp FB không nằm trong nhánh hay sau CON.
   - **+ OR** trên vòng lặp AND đặt tiếp điểm mới ngoài vòng lặp, nên nó chỉ có một lần. Khung nét đứt chỉ bao phần được lặp.
 - Tách rung (`KeyenceRungExtractor`): `LD` sau `MRD` / `MPP` / `CON` vẫn thuộc rung đang mở, cùng quy tắc với kvladder.
-- File mẫu `src/GrafcetStudio.App.Tests/KeyenceBranches.mnm` do chính generator sinh. Test C# so từng byte; test web đọc nó bằng kvladder. Import được vào KV STUDIO để thử tay.
-- Chưa thử trên KV STUDIO: nhánh `MPS` có `OUT` đi ngay sau, và nhóm song song (`LD … ANL`) ngay sau `CON` / `MRD` / `MPP`.
+- Mẫu 9 rung (`SampleTemplate` trong `KeyenceRungOutputsTests.cs`): test C# so mnemonic sinh ra, test web đọc cùng các rung đó bằng kvladder. Người dùng đã import mẫu này vào KV STUDIO được (2026-12-29), gồm cả nhánh `MPS` có `OUT` đi ngay sau và nhóm song song ngay sau `CON` / `MPS` / `MPP`.
 
 ### Cố ý không làm
 - `!( … )` có nhiều tiếp điểm.

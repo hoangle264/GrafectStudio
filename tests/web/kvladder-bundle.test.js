@@ -40,8 +40,18 @@ run('an added rung shows up in the diff', () => {
   return kinds.filter(k => k === 'equal').length + ' equal, ' + kinds.filter(k => k !== 'equal').join(' ');
 }, 'OK 10 equal, added');
 
-// CON lines and branches as the generator writes them (KeyenceRungOutputsTests.cs keeps the file up to date).
-const branches = K.readMnemonic(new Uint8Array(fs.readFileSync(path.join(repo, 'src/GrafcetStudio.App.Tests/KeyenceBranches.mnm'))));
+// CON lines and branches as the generator writes them: the same rungs as SampleMnemonic in KeyenceRungOutputsTests.cs.
+const branches = K.parseProgram(`
+LD MR2000 / SET MR3000 / CON / RES MR3001
+LD MR2001 / OUT MR3002 / CON / AND MR2002 / OUT MR3003
+LD MR2003 / OUT MR3004 / CON / LD MR2004 / ORB MR2005 / ANL / AND MR2006 / OUT MR3005
+LD MR2007 / AND MR2008 / MPS / AND MR2009 / OUT MR3006 / MPP / ANB MR2010 / SET MR3007
+LD MR2011 / MPS / AND MR2012 / OUT MR3008 / MRD / AND MR2013 / OUT MR3009 / MPP / AND MR2014 / OUT MR3010
+LD MR2015 / OR MR2100 / MPS / LD MR2101 / OR MR2102 / ANL / AND MR2103 / OUT MR3011 / MPP / LD MR2104 / LD MR2105 / AND MR2106 / ORL / ANL / OUT MR3012 / SET MR3013
+LD MR2107 / MPS / AND MR2108 / OUT MR3014 / CON / AND MR2109 / OUT MR3015 / MPP / AND MR2110 / SET MR3100 / CON / RES MR3101
+LD MR2111 / MPS / OUT MR3102 / MRD / AND MR2112 / OUT MR3103 / MRD / OUT MR3104 / MPP / AND MR2113 / OUT MR3105
+LD CR2002 / OUT MR3106
+`.trim().split(/\n| \/ /).join('\r\n') + '\r\n');
 const branchRungs = branches.modules.flatMap(m => m.rungs);
 run('CON and MPS / MRD / MPP read without any message', () => [...branches.diagnostics, ...branchRungs.flatMap(r => r.diagnostics)].map(d => d.line + ': ' + d.message).join('; ') || 'none', 'OK none');
 const drawn = (n, inner) => n.kind === 'series' ? n.items.map(i => drawn(i, true)).join(' & ')

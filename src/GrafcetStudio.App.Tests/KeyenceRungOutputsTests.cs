@@ -184,12 +184,9 @@ public class KeyenceRungOutputsTests
         return outputs;
     }
 
-    // ---------- a file for KV STUDIO and kvladder ----------
+    // ---------- the sample imported in KV STUDIO ----------
 
     private const string SampleTemplate = """
-        ;DEVICE:57
-        ;MODULE:Branches
-        ;MODULE_TYPE:0
         ;R1 CON
         MR2000 -> SET MR3000 CON RES MR3001
         ;R2 CON with a contact
@@ -211,19 +208,29 @@ public class KeyenceRungOutputsTests
         """;
 
     /// <summary>
-    /// KeyenceBranches.mnm is what the emitter writes for the lines above; tests/web/kvladder-bundle.test.js reads
-    /// the same file with kvladder. It can be imported in KV STUDIO as it is.
+    /// What the emitter writes for the lines above, one rung a line. Imported in KV STUDIO by hand (2026-12-29);
+    /// tests/web/kvladder-bundle.test.js reads the same rungs with kvladder: change both together.
     /// </summary>
-    [Fact]
-    public void SampleFile_IsWhatTheEmitterWrites_AndSplitsIntoItsRungs()
-    {
-        var bytes = KeyenceMnemonicFormat.FileEncoding.GetPreamble().Concat(KeyenceMnemonicFormat.FileEncoding.GetBytes(
-            KeyenceMnemonicFormat.Normalize(MnemonicEmitter.ConvertPseudoExpressions(SampleTemplate, new List<DeviceVariable>())))).ToArray();
-        var file = Path.Combine(AppContext.BaseDirectory, "../../../KeyenceBranches.mnm");
+    private const string SampleMnemonic = """
+        LD MR2000 / SET MR3000 / CON / RES MR3001
+        LD MR2001 / OUT MR3002 / CON / AND MR2002 / OUT MR3003
+        LD MR2003 / OUT MR3004 / CON / LD MR2004 / ORB MR2005 / ANL / AND MR2006 / OUT MR3005
+        LD MR2007 / AND MR2008 / MPS / AND MR2009 / OUT MR3006 / MPP / ANB MR2010 / SET MR3007
+        LD MR2011 / MPS / AND MR2012 / OUT MR3008 / MRD / AND MR2013 / OUT MR3009 / MPP / AND MR2014 / OUT MR3010
+        LD MR2015 / OR MR2100 / MPS / LD MR2101 / OR MR2102 / ANL / AND MR2103 / OUT MR3011 / MPP / LD MR2104 / LD MR2105 / AND MR2106 / ORL / ANL / OUT MR3012 / SET MR3013
+        LD MR2107 / MPS / AND MR2108 / OUT MR3014 / CON / AND MR2109 / OUT MR3015 / MPP / AND MR2110 / SET MR3100 / CON / RES MR3101
+        LD MR2111 / MPS / OUT MR3102 / MRD / AND MR2112 / OUT MR3103 / MRD / OUT MR3104 / MPP / AND MR2113 / OUT MR3105
+        LD CR2002 / OUT MR3106
+        """;
 
-        Assert.Equal(File.ReadAllBytes(file), bytes);
-        var rungs = KeyenceRungExtractor.Extract(File.ReadAllText(file), RungSymbolTable.Build(new CodegenPayload()));
-        Assert.Equal(9, rungs.Count);
+    [Fact]
+    public void Sample_IsWritten_AndSplitsIntoItsRungs()
+    {
+        var text = KeyenceMnemonicFormat.Normalize(MnemonicEmitter.ConvertPseudoExpressions(SampleTemplate, new List<DeviceVariable>()));
+
+        var rungs = KeyenceRungExtractor.Extract(text, RungSymbolTable.Build(new CodegenPayload()));
+
+        Assert.Equal(Lines(SampleMnemonic), rungs.Select(rung => rung.Code.Replace("\n", " / ")));
         Assert.All(rungs, (rung, i) => Assert.Contains($";R{i + 1} ", rung.Text));
     }
 
