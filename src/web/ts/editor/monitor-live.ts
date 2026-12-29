@@ -16,7 +16,7 @@ namespace GrafcetStudioMonitorLive {
   /** Signal names of a device by what they tell; '' = the struct has no such signal. */
   export interface Roles {
     work: string; home: string;
-    /** Commands to go there: tell the direction while neither sensor is on. */
+    /** Commands to go there: tell the direction while neither end is reached. */
     toWork: string; toHome: string;
     point: string; inPosition: string;
     error: string; errorId: string;
@@ -50,7 +50,8 @@ namespace GrafcetStudioMonitorLive {
     const values = commands.map(c => known(c.command && c.command.valueSignal)).filter(Boolean);
     const error = (device && device.error) || {};
     return {
-      work: ending('LSH') || pick(WORK, c => c.complete?.sensor), home: ending('LSL') || pick(HOME, c => c.complete?.sensor),
+      // What the library calls complete comes first: it can be a bit of the cylinder's FB that also works without the real sensors (simulation).
+      work: pick(WORK, c => c.complete?.sensor) || ending('LSH'), home: pick(HOME, c => c.complete?.sensor) || ending('LSL'),
       toWork: pick(WORK, c => c.driveSignal) || ending('CtrlWork'), toHome: pick(HOME, c => c.driveSignal) || ending('CtrlHome'),
       point: values[0] || ending('PointNo', 'Point'), inPosition: ending('INP'),
       error: known(error.errorSignal), errorId: known(error.errorIdSignal), codes: (error.codes || []).filter(c => !!c)
@@ -139,7 +140,7 @@ namespace GrafcetStudioMonitorLive {
     key: string;
     text: string;
     tone: Tone;
-    /** Sensors as read, for the lamps on a cylinder. */
+    /** The signals of the two ends as read, for the lamps on a cylinder. */
     work: boolean; home: boolean;
     /** End a cylinder is told to go to. */
     toward: '' | 'work' | 'home';
@@ -189,9 +190,20 @@ namespace GrafcetStudioMonitorLive {
     if (work && home) return state('both', 'CẢ 2 CẢM BIẾN', 'go', more);
     if (work) return state('work', 'WORK', 'on', more);
     if (home) return state('home', 'HOME', '', more);
-    if (work === null || home === null) return state('off', UNREAD, 'off', more);
+    if ((roles.work && work === null) || (roles.home && home === null)) return state('off', UNREAD, 'off', more);
+    if (!roles.work || !roles.home) return oneEndState(roles, toWork, toHome, more, state);
     // No sensor and no command: it stands somewhere between, which is not "going".
     return toWork === 0 && toHome === 0 ? state('between', 'GIỮA HÀNH TRÌNH', 'go', more) : state('go', 'ĐANG ĐI', 'go', more);
+  }
+
+  /** A cylinder with a signal at one end only, and that one is off: the other end is only known from the command, and says so (`told`). */
+  function oneEndState(roles: Roles, toWork: number | null, toHome: number | null, more: Partial<DeviceState>, state: (key: string, text: string, tone: Tone, more?: Partial<DeviceState>) => DeviceState): DeviceState {
+    // One command only: without it the cylinder goes back by its spring.
+    const toward = more.toward || (!roles.toHome && toWork === 0 ? 'home' : '');
+    if (toward && roles[toward]) return state('go', 'ĐANG ĐI', 'go', more);
+    if (toward) return toward === 'work' ? state('work', 'WORK', 'on', { ...more, told: true }) : state('home', 'HOME', '', { ...more, told: true });
+    if ((roles.toWork && toWork === null) || (roles.toHome && toHome === null)) return state('off', UNREAD, 'off', more);
+    return state('between', roles.work ? 'KHÔNG Ở WORK' : 'KHÔNG Ở HOME', 'go', more);
   }
 
   /** With both limit switches they alone decide. An end without one is only known from the command, and says so (`told`). */

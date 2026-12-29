@@ -33,11 +33,18 @@ const T0 = new Date(2026, 11, 26, 8, 0, 0).getTime();
 
 run('roles: from the names, and the library', () => [cyl.work, cyl.home, cyl.toWork, cyl.toHome, cyl.error, cyl.errorId, srv.point, srv.inPosition].join(), 'OK LSH,LSL,Cmd.CtrlWork,Cmd.CtrlHome,Status.Error,Status.ErrorID,Cmd.PointNo,Status.INP');
 run('roles: a struct with other sensor names is read by the library', () => { const r = L.rolesOf(['CoilA', 'CoilB', 'Status.inCoilA', 'Status.inCoilB'], cylinder); return [r.work, r.home, r.toWork, r.toHome].join(); }, 'OK Status.inCoilA,Status.inCoilB,CoilA,CoilB');
+run('roles: the complete signals of the library go before LSH and LSL', () => { const r = L.rolesOf(['LSL', 'LSH', 'Cmd.CtrlWork', 'Cmd.CtrlHome', 'CoilA', 'CoilB', 'Status.inCoilA', 'Status.inCoilB'], cylinder); return [r.work, r.home, r.toWork, r.toHome].join(); }, 'OK Status.inCoilA,Status.inCoilB,CoilA,CoilB');
+run('roles: no complete in the library, or no library: LSH and LSL', () => [{ deviceId: 'cylinder', commands: { extend: { driveSignal: 'CoilA' }, retract: { driveSignal: 'CoilB', complete: { sensor: 'Nope' } } } }, null].map(d => { const r = L.rolesOf(['LSL', 'LSH', 'CoilA', 'CoilB'], d); return r.work + ' ' + r.home; }).join(), 'OK LSH LSL,LSH LSL');
 run('roles: an error signal the struct lacks is not asked for, nothing without a library', () => JSON.stringify([L.rolesOf(['LSH', 'LSL'], cylinder).error, L.rolesOf(CYL).error, L.rolesOf(CYL).toWork]), 'OK ["","","Cmd.CtrlWork"]');
 
 run('cylinder: Home, Work, under way, unread', () => [AT.home, AT.work, AT.go, AT.off].map(s => s.text).join(), 'OK HOME,WORK,ĐANG ĐI,CHƯA ĐỌC ĐƯỢC');
 run('cylinder: both sensors, and no sensor without a command', () => [C({ LSH: 1, LSL: 1 }), C({ LSH: 0, LSL: 0, 'Cmd.CtrlWork': 0, 'Cmd.CtrlHome': 0 })].map(s => s.text).join(), 'OK CẢ 2 CẢM BIẾN,GIỮA HÀNH TRÌNH');
 run('cylinder: one sensor on is enough, one off and one unread is not', () => [C({ LSH: 1 }), C({ LSH: 0 })].map(s => s.text).join(), 'OK WORK,CHƯA ĐỌC ĐƯỢC');
+const one = (signals, values) => { const s = L.deviceState('cylinder', L.rolesOf(signals, cylinder), reader(values)); return s.text + (s.told ? '*' : ''); };
+const HALF = ['LSH', 'Cmd.CtrlWork', 'Cmd.CtrlHome'];
+run('cylinder in simulation: complete on, real sensors off', () => { const all = ['LSL', 'LSH', 'CoilA', 'CoilB', 'Status.inCoilA', 'Status.inCoilB']; return [[1, 0], [0, 1], [0, 0]].map(([a, b]) => one(all, { LSH: 0, LSL: 0, CoilA: 1, CoilB: 0, 'Status.inCoilA': a, 'Status.inCoilB': b })).join(); }, 'OK WORK,HOME,ĐANG ĐI');
+run('cylinder with one signal: the other end by the command, marked', () => [[1, 1, 0], [0, 1, 0], [0, 0, 1], [0, 0, 0], [0, null, null], [null, 0, 1]].map(([LSH, w, h]) => one(HALF, { LSH, 'Cmd.CtrlWork': w, 'Cmd.CtrlHome': h })).join(), 'OK WORK,ĐANG ĐI,HOME*,KHÔNG Ở WORK,CHƯA ĐỌC ĐƯỢC,CHƯA ĐỌC ĐƯỢC');
+run('cylinder with one signal at Home, one with a spring, one without commands', () => [one(['LSL', 'Cmd.CtrlWork', 'Cmd.CtrlHome'], { LSL: 0, 'Cmd.CtrlWork': 1, 'Cmd.CtrlHome': 0 }), one(['LSH', 'Cmd.CtrlWork'], { LSH: 0, 'Cmd.CtrlWork': 0 }), one(['LSH'], { LSH: 0 })].join(), 'OK WORK*,HOME*,KHÔNG Ở WORK');
 run('servo: point, under way, point unread, no INP in the struct', () => [S(2, 1), S(2, 0), S(null, 1), L.deviceState('servo', L.rolesOf(['Pos']), reader({}))].map(s => s.text).join(), 'OK ĐIỂM 2,ĐANG ĐI,ĐÃ TỚI,THIẾU INP');
 
 run('error: none, by code, unknown code, unread', () => [[0, 1], [1, 1], [1, 9], [1, null], [null, 1]].map(([e, id]) => String(L.errorOf(cyl, reader({ 'Status.Error': e, 'Status.ErrorID': id })))).join('|'), 'OK |ExtendNG: Cylinder extend timeout|Lỗi mã 9|Lỗi|null');

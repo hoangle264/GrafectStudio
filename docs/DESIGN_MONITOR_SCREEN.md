@@ -118,13 +118,13 @@ Dùng lại PLC Monitor ([DESIGN_PLC_MONITOR.md](DESIGN_PLC_MONITOR.md)); **C# k
 - Tên biến → tag: `resolveTag` trong `flow-status.ts`. "Đang chờ gì": `missingFor`. Step đang chạy: `readDiagram`. Không viết lại.
 - Ô step và mục "Step điều khiển" theo **"Hiện step"** *(2026-12-28)*, giống sơ đồ và bảng flow: chọn Done thì đọc bit Done, thời gian đứng và "Đang chờ" tính theo bit đó, mục "Step điều khiển" ghi "đã xong". Flow Numeric không có Done nên luôn là step đang chạy. Đổi lựa chọn thì thời gian đứng tính lại từ đầu ("≥").
 - Biến chất lượng xấu hoặc mất kết nối → vật chuyển xám, hiện giờ của giá trị cuối.
-- Tín hiệu nào là Work / Home / lệnh / điểm / lỗi: suy từ tên (LSH, LSL, INP, PointNo) và `Devices.json`. Chỉ đọc tín hiệu struct thật sự có.
+- Tín hiệu nào là Work / Home / lệnh / điểm / lỗi: suy từ tên (INP, PointNo...) và `Devices.json`. Work / Home của xi lanh lấy theo `complete` trong `Devices.json` trước, không khai hoặc struct không có thì mới theo tên LSH / LSL *(2026-12-29)*. Chỉ đọc tín hiệu struct thật sự có.
 - Tab Giám sát mở nhưng đang xem tab khác: vẫn đọc màn hình đó để thời gian không bị ngắt, chỉ không vẽ. Đóng tab: chỉ còn đọc các biến cảnh báo.
 - Khung chi tiết không liệt kê tín hiệu của thiết bị (nhiều quá, khó đọc), nên bấm vào thiết bị cũng không đọc thêm tín hiệu nào của nó.
 
 | Vật | Trạng thái lấy từ |
 |---|---|
-| Xi lanh, xi lanh xoay, tay kẹp | LSH → Work, LSL → Home, không có cả hai → đang đi (vẽ ở giữa); lúc đó hai lệnh đều tắt → "giữa hành trình". Chiều "Tới LSH" lấy theo lệnh Work / Home, không có biến lệnh thì theo đầu vừa rời |
+| Xi lanh, xi lanh xoay, tay kẹp | `complete` của lệnh Work / Home trong `Devices.json` (vd `Status.inCoilA` / `Status.inCoilB`), không có thì LSH / LSL. Nhiều lệnh cùng chiều thì lấy lệnh khai trước mà struct có tín hiệu. Hai đèn trên hình sáng theo đúng hai tín hiệu này. Không có cả hai → đang đi (vẽ ở giữa); lúc đó hai lệnh đều tắt → "giữa hành trình". Struct chỉ có tín hiệu ở một đầu thì đầu kia hiện theo lệnh, ghi "Theo lệnh"; không có lệnh nào → "KHÔNG Ở WORK" / "KHÔNG Ở HOME". Chiều "Tới LSH" lấy theo lệnh Work / Home, không có biến lệnh thì theo đầu vừa rời |
 | Servo, bàn xoay servo | `PointNo` + `INP`. Vạch điểm trên trục là các số điểm dùng trong flow, chia đều. Tuỳ chọn, chưa code: biến vị trí thực |
 | Tay kẹp | như xi lanh; "Kẹp khi" chọn Work (LSH) hoặc Home (LSL). Hiện KẸP / MỞ |
 | Robot | bit đang chạy → ĐANG CHẠY; hết chạy thì XONG, HOME, hoặc DỪNG. Dòng thông tin: "CT 3 · 1,2 s", chạy xong thì "CT 3 · hết 4,2 s". Không có bit đang chạy thì chỉ nói điều biết chắc: CHƯA XONG, RỜI HOME |
@@ -313,7 +313,7 @@ Sau GĐ 2 nên dừng để dùng thử trên máy thật rồi mới làm tiế
 
 ## 10. Cần kiểm tra và câu hỏi còn mở
 **Kiểm tra với PLC ở công ty**
-- [ ] LSH, LSL, `INP`, `PointNo` có đọc được qua OPC UA (quyền OUT) không.
+- [ ] `Status.inCoilA`, `Status.inCoilB` (hoặc LSH, LSL nếu không khai `complete`), `INP`, `PointNo` có đọc được qua OPC UA (quyền OUT) không.
 - [ ] Xi lanh: HOME / ĐANG ĐI / WORK, "Đi hết … s" có gần đúng thực tế không. Servo: đúng số điểm, đổi khi `INP` tắt / bật.
 - [ ] Tạo một lỗi: dòng cảnh báo và số trên tab hiện ra, hết lỗi thì ghi "Hết lúc".
 - [ ] Step và "Đang chờ" khớp với máy, cả khi "Hiện step" là Active và Done.
