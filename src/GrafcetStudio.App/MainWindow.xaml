@@ -6,6 +6,7 @@
         Title="GrafcetStudio"
         Icon="Assets/app.ico"
         Background="#1E1E1E"
+        WindowStartupLocation="CenterScreen"
         Width="1280"
         Height="720">
     <Grid>
