@@ -11,6 +11,7 @@
   <ItemGroup>
     <Resource Include="Assets\app.ico" />
     <Resource Include="Assets\app-256.png" />
+    <Resource Include="Assets\splash.png" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\SimaticML\SimaticML.csproj" />

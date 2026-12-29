@@ -20,6 +20,9 @@ namespace GrafcetStudio.App;
 
 public partial class App : PrismApplication
 {
+    /// <summary>The first code of the app that runs: the splash is up while the rest is set up.</summary>
+    public App() => StartupSplash.Show();
+
     protected override void OnExit(ExitEventArgs e)
     {
         Container.Resolve<McpOrchestrator>().StopAsync().Wait(TimeSpan.FromSeconds(2));

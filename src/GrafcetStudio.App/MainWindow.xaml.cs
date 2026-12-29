@@ -17,6 +17,8 @@ public partial class MainWindow : Window
     {
         _messageRouter = new WebMessageRouter(eventAggregator);
         InitializeComponent();
+        SourceInitialized += (_, _) => StartupSplash.StayAbove(this);
+        Closing += (_, _) => StartupSplash.Close();
         Loaded += MainWindow_Loaded;
     }
 
@@ -39,8 +41,18 @@ public partial class MainWindow : Window
             : Path.Combine(
                 Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                 "GrafcetStudio", "WebView2");
-        var environment = await CoreWebView2Environment.CreateAsync(userDataFolder: userDataFolder);
-        await webView.EnsureCoreWebView2Async(environment);
+        try
+        {
+            var environment = await CoreWebView2Environment.CreateAsync(userDataFolder: userDataFolder);
+            await webView.EnsureCoreWebView2Async(environment);
+        }
+        catch (Exception ex)
+        {
+            StartupSplash.Close();
+            System.Windows.MessageBox.Show($"The page of the app cannot be shown: Microsoft Edge WebView2 did not start.\n{ex.Message}", "WebView2", MessageBoxButton.OK, MessageBoxImage.Error);
+            Close();
+            return;
+        }
         var bridge = ((App)System.Windows.Application.Current).Container.Resolve<IWebViewBridgeService>();
         bridge.Init(webView);
 
@@ -48,6 +60,7 @@ public partial class MainWindow : Window
         var webPath = ResolveContentFolder("web");
         if (webPath == null)
         {
+            StartupSplash.Close();
             var tried = string.Join(Environment.NewLine, Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..", "..", "..", "..", "web")));
             System.Windows.MessageBox.Show($"Required 'web' folder not found. Tried the following paths:\n{tried}", "Missing content", MessageBoxButton.OK, MessageBoxImage.Error);
             return;
@@ -61,6 +74,8 @@ public partial class MainWindow : Window
         }
         webView.CoreWebView2.NavigationCompleted += async (_, _) =>
         {
+            // Also when the page could not be loaded: its error is then seen.
+            StartupSplash.Close();
             AppConfig config;
             try
             {
