@@ -171,3 +171,73 @@ run('typed path: cuts, longest parent first', () => L.typedSplits('a.Cmd.Lo').ma
 run('typed path: open bracket is not cut', () => L.typedSplits('a.[Cmd.Lo').map(s => s.parent + '+' + s.prefix).join(' '), 'OK a+[Cmd.Lo +a.[Cmd.Lo');
 run('bracketed paths are fields', () => ['a.[Cmd.Lock]', '../[Cmd.Lock]', '[Cmd.Lock]'].map(L.isPath).join(), 'OK true,true,true');
 run('bracketed operand round trip', () => roundTrip('{{a.[Cmd.Lock]}}{{#if [Cmd.Skip]}} & !{{[Cmd.Skip]}}{{/if}} -> OUT {{../b.[Cmd.Out]}}'), 'OK same');
+
+// ---- an AND loop that starts a branch: TRUE before it, so a loop with no item asks for nothing ----
+const eachX = { kind: 'andEach', list: 'L', body: [T('{{x}}')] };
+run('+ OR on an AND loop puts the new contact beside it, not in it', () => edited('M{{#each L}} & {{x}}{{/each}} & N -> OUT Y', { op: 'parallel', path: [1], branch: { kind: 'series', items: [T('T1')] } }),
+  'OK M & (TRUE{{#each L}} & {{x}}{{/each}} | T1) & N -> OUT Y');
+run('removing that contact gives the row back', () => edited('M & (TRUE{{#each L}} & {{x}}{{/each}} | T1) -> OUT Y', { op: 'remove', path: [1, 'b', 1, 0] }), 'OK M{{#each L}} & {{x}}{{/each}} -> OUT Y');
+for (const [name, line] of [
+  ['loop first, then a contact', 'M & (TRUE{{#each L}}{{#if f}} & {{x}}{{/if}}{{/each}} & N | T1) -> OUT Y'],
+  ['loop in a later branch', '(T1 | TRUE{{#each L}} & {{x}}{{/each}}) -> OUT Y'],
+  ['AND loop first in an OR loop', '({{#each S}} | TRUE{{#each Actions}} & {{x}}{{/each}}{{/each}}) -> OUT Y']
+]) run('round trip: ' + name, () => roundTrip(line), 'OK same');
+
+// ---- CON: outputs one after the other on a line ----
+const CON = 'A -> RES W, OUT X CON (!{{C}} & (D | E)) OUT {{a.[Cmd.Lock]}} CON MOV #1 DM0';
+const BRANCHES = 'A & {{B}} -> [{{C}} & (D | E) -> OUT {{a.[Cmd.Lock]}} CON (F) RES X] [-> SET Z, RES W] [{{#each L}} & {{x}}{{/each}}{{#if G}} & H{{/if}} -> OUT V]';
+for (const [name, line] of [
+  ['CON', 'A -> SET X CON RES Y'], ['CON with contacts, after other outputs', CON], ['CON through a loop alone', 'A -> OUT X CON ({{#each L}} & {{x}}{{/each}}) OUT Y'],
+  ['CON through an OR loop', 'A -> OUT X CON (({{#each L}} | {{x}}{{/each}})) OUT Y'], ['CON through a contact with a condition', 'A -> OUT X CON ({{#if G}} & C{{/if}}) OUT Y'],
+  ['a compare after CON', 'A -> OUT X CON (CMP(DM1, #{{n}}, {{{op}}})) OUT Y'],
+  ['branches', BRANCHES]
+]) run('round trip: ' + name, () => roundTrip(line), 'OK same');
+run('branches and CON read into the model', () => rungOf(BRANCHES).branches.map(b => `${shape(b.cond) || '-'} > ` + b.coils.map(c => (c.con ? `con(${shape(c.con)}) ` : '') + c.instr).join(' ')).join(' / '),
+  'OK {{C}}, par[D | E] > OUT con(F) RES / - > SET RES / andEach L{{{x}}}, if G: H > OUT');
+for (const [name, line, expect] of [
+  ['an output after CON', 'A -> OUT X CON (C) OUT Y, SET Z', /only the last output/],
+  ['CON contacts not closed', 'A -> OUT X CON (C OUT Y', /not closed/],
+  ['CON without an output', 'A -> OUT X CON (C) ', /not an output/],
+  ['a branch in a branch', 'A -> [B -> [C -> OUT X] [D -> OUT Y]] [E -> OUT Z]', /one level only/],
+  ['one branch alone', 'A -> [B -> OUT X]', /one branch alone/],
+  ['an output beside branches', 'A -> [B -> OUT X] [C -> OUT Y], SET Z', /inside \[ \.\.\. \]/],
+  ['a branch without an arrow', 'A -> [B] [C -> OUT X]', /has no "->"/],
+  ['branches without a common condition', '-> [B -> OUT X] [C -> OUT Y]', /empty/],
+  ['an FB box in a branch', 'A -> [B -> FB X] [C -> OUT Y]', /not an output/],
+  ['TRUE as a contact', 'A & TRUE -> OUT Y', /TRUE is only/],
+  ['TRUE at the start of the rung', 'TRUE{{#each L}} & {{x}}{{/each}} -> OUT Y', /TRUE is only/],
+  ['a loop first in a branch without TRUE', '({{#each L}} & {{x}}{{/each}} | T1) -> OUT Y', /write TRUE before it/]
+]) run('refused: ' + name, () => refuse(line), new RegExp('^OK .*' + expect.source));
+
+const out = (instr, target, con) => ({ instr, operands: [target], ...(con ? { con } : {}) });
+run('CON: add after the last output, a plain output goes above that line', () => {
+  let r = L.editRung(rungOf('A -> OUT X'), { op: 'coil', index: 1, coil: out('RES', 'Y', [T('C')]), insert: true });
+  r = L.editRung(r, { op: 'coil', index: 1, coil: out('SET', 'Z'), insert: true });
+  return L.printRung(r) + ' at ' + L.plainIndex(rungOf('A -> OUT X CON RES Y').coils, 1);
+}, 'OK A -> SET Z, OUT X CON (C) RES Y at 0');
+run('CON: not after an output above another', () => edited('A -> SET Z, OUT X', { op: 'coil', index: 1, coil: out('RES', 'Y', []), insert: true }), /^ERR CON goes on from the last output/);
+run('CON: changing the instruction keeps its contacts', () => edited('A -> OUT X CON (C) OUT Y', { op: 'coil', index: 1, coil: out('SET', 'Y') }), 'OK A -> OUT X CON (C) SET Y');
+run('CON: deleting the first output keeps the contacts to the next', () => edited('A -> OUT X CON (C) OUT Y', { op: 'coil', index: 0, coil: null }), 'OK A & C -> OUT Y');
+run('CON: deleting a middle output joins the contacts', () => edited('A -> OUT X CON (C) OUT Y CON (D) OUT Z', { op: 'coil', index: 1, coil: null }), 'OK A -> OUT X CON (C & D) OUT Z');
+run('CON: contacts are added, put in parallel and removed by path', () => {
+  let r = L.editRung(rungOf('A -> OUT X CON RES Y'), { op: 'insert', listPath: ['k', 1], index: 0, elem: T('C') });
+  r = L.editRung(r, { op: 'parallel', path: L.parsePath('k/1/0'), branch: { kind: 'series', items: [T('D')] } });
+  const both = L.printRung(r);
+  r = L.editRung(r, { op: 'remove', path: L.parsePath('k/1/0/b/0/0') });
+  return both + ' / ' + L.printRung(L.editRung(r, { op: 'remove', path: ['k', 1, 0] }));
+}, 'OK A -> OUT X CON ((C | D)) RES Y / A -> OUT X CON RES Y');
+run('branches: the outputs there become the first one', () => edited('A -> OUT X, SET W', { op: 'addOut', index: 1, branch: { cond: [T('C')], coils: [out('OUT', 'Y')] } }), 'OK A -> [-> OUT X, SET W] [C -> OUT Y]');
+run('branches: edit, move, remove; the last one melts into the row', () => {
+  let r = rungOf('A -> [B -> OUT X] [C -> OUT Y] [D -> OUT Z]');
+  r = L.editRung(r, { op: 'moveOut', index: 2, to: 0 });
+  r = L.editRung(r, { op: 'insert', listPath: ['o', 1], index: 1, elem: eachX });
+  r = L.editRung(r, { op: 'coil', out: 0, index: 1, coil: out('SET', 'W', [T('E')]), insert: true });
+  const three = L.printRung(r);
+  r = L.editRung(r, { op: 'coil', out: 2, index: 0, coil: null });
+  return three + ' / ' + L.printRung(L.editRung(r, { op: 'removeOut', index: 0 }));
+}, 'OK A -> [D -> OUT Z CON (E) SET W] [B{{#each L}} & {{x}}{{/each}} -> OUT X] [C -> OUT Y] / A & B{{#each L}} & {{x}}{{/each}} -> OUT X');
+run('branches: paths to contacts and outputs', () => {
+  const r = rungOf(BRANCHES);
+  return [L.elemAt(r, L.parsePath('o/0/1/b/1/0')).ref, L.elemAt(r, L.parsePath('o/0/k/1/0')).ref, L.loopLists(r, L.parsePath('o/2/0/body/0')).join(), L.coilAt(r, L.parsePath('o/1/1')).instr,
+    String(L.elemAt(r, ['o', 1, 0])), String(L.coilAt(r, ['o', 5, 0])), ['o/0', 'k/1', 'o/0/k/1', 'o/0/1/b/1', ''].map(p => L.isOpenList(L.parsePath(p))).join()].join(' ');
+}, 'OK E F L RES null null true,true,true,false,false');

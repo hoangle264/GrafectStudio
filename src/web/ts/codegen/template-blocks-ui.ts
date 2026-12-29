@@ -13,6 +13,8 @@ namespace GrafcetStudioTemplateBlocksUi {
   type Elem = GrafcetStudioLadderExpr.Elem;
   type Contact = GrafcetStudioLadderExpr.Contact;
   type Rung = GrafcetStudioLadderExpr.Rung;
+  type Coil = GrafcetStudioLadderExpr.Coil;
+  type ElPath = GrafcetStudioLadderExpr.ElPath;
 
   export type VarNode = { name: string; kind: string; sample?: string | null; children: VarNode[] };
   export interface Hooks {
@@ -117,7 +119,7 @@ namespace GrafcetStudioTemplateBlocksUi {
   }
 
   // ---------- ladder (pick a contact or output, toolbar below the rung) ----------
-  // Element keys: "e:<path>" a contact / AND loop, "b:<path>" an OR-loop branch, "c:<i>" an output.
+  // Element keys: "e:<path>" a contact / AND loop, "b:<path>" an OR-loop branch, "c:<coil path>" an output.
 
   const L = (): GrafcetStudioLadderExpr.LadderExprApi => GrafcetStudioLadderExpr.api;
   /** Operands that hold a field path (no {{ }}); the others hold an address or {{field}} chips. */
@@ -170,6 +172,24 @@ namespace GrafcetStudioTemplateBlocksUi {
     return { w: 1, h: 1 };
   }
 
+  /** Outputs on one condition, in cells: `line` = the CON line of the last one up to its outputs at the rail, `tail` = how many those are. */
+  type OutSize = { line: number; tail: number; plain: number; h: number };
+
+  function outSize(coils: Coil[]): OutSize {
+    const plain = coils.filter(coil => !coil.con).length;
+    // KV STUDIO puts the last outputs with nothing between them at the rail, whatever comes before them right after the logic
+    let from = coils.length - 1;
+    while (from >= plain && !coils[from].con!.length) from--;
+    let line = 0;
+    let h = 1;
+    coils.slice(plain - 1).forEach((coil, i) => {
+      const size = seriesSize(coil.con || []);
+      line += size.w + (plain - 1 + i < from ? 1 : 0);
+      h = Math.max(h, size.h);
+    });
+    return { line, tail: coils.length - from, plain, h: plain - 1 + h };
+  }
+
   type FieldInfo = { css: string; hint: string; found: VarNode | null; missing: boolean };
 
   /** Same reading as chip(): item (E) / outer (↑) / top level (R), red when the field is not in scope. */
@@ -208,13 +228,17 @@ namespace GrafcetStudioTemplateBlocksUi {
   function rungHtml(rung: Rung, ctx: Ctx, bk: string, railAt = DEFAULT_RAIL): string {
     const logic = seriesSize(rung.series);
     const coilCol = logic.w;
-    const outCols = rung.fb ? 3 : 1;   // an FB box is three cells wide
-    const rows = Math.max(logic.h, rung.coils.length, 1);
+    const groups = rung.branches || (rung.fb ? [] : [{ cond: [], coils: rung.coils }]);
+    const sizes = groups.map(group => {
+      const cond = seriesSize(group.cond), outs = outSize(group.coils);
+      return { cond, outs, w: cond.w + outs.line + outs.tail, h: Math.max(cond.h, outs.h) };
+    });
+    const outCols = rung.fb ? 3 : Math.max(...sizes.map(size => size.w));   // an FB box is three cells wide
+    const rows = Math.max(logic.h, sizes.reduce((sum, size) => sum + size.h, 0), 1);
     const X = (col: number): number => PAD + col * CW;
     const top = (row: number): number => row * CH;
     const Y = (row: number): number => row * CH + WY;
     const rail = Math.max(X(coilCol + outCols), railAt);
-    const OX = rail - outCols * CW;   // left edge of the outputs: the logic ends at X(coilCol), a wire fills the rest
     const width = rail + PAD;
     const height = rows * CH + 2;
     let svg = '';
@@ -270,9 +294,10 @@ namespace GrafcetStudioTemplateBlocksUi {
 
     /** The FB box: its first line with the fields named, the other lines on hover. */
     function fbBox(lines: string[]): void {
-      const x = OX;
-      const y = Y(0);
       const w = CW * outCols;
+      const x = rail - w;
+      const y = Y(0);
+      if (x > X(coilCol)) wire(X(coilCol), y, x, y);
       wire(x, y, x + 10, y);
       wire(x + w - 10, y, x + w, y);
       svg += `<rect class="tb-box tb-fb-box" x="${x + 10}" y="${y - 24}" width="${w - 20}" height="48"/>`;
@@ -294,6 +319,11 @@ namespace GrafcetStudioTemplateBlocksUi {
       if (at < col + span) wire(X(at), Y(row), X(col + span), Y(row));
     }
 
+    /** Around exactly what is repeated: not a contact in parallel with it. */
+    function loopBox(col: number, row: number, size: Size): void {
+      svg += `<rect class="tb-loop-box" x="${X(col) + 2}" y="${top(row) + 2}" width="${size.w * CW - 4}" height="${size.h * CH - 4}"/>`;
+    }
+
     function loopText(el: string, joiner: string, list: string, filter: string | undefined, c: Ctx): string {
       const inner = inList(c, list);
       return `↻ ${joiner} each ${slot(el, 'list', cellLabel(list, c, true).html)}`
@@ -305,7 +335,7 @@ namespace GrafcetStudioTemplateBlocksUi {
         const el = 'e:' + L().pathKey(path);
         const size = elemSize(item);
         series(item.body, col, row, size.w, [...path, 'body'], inList(c, item.list));
-        svg += `<rect class="tb-loop-box" x="${X(col) + 2}" y="${top(row) + 2}" width="${size.w * CW - 4}" height="${size.h * CH - 4}"/>`;
+        loopBox(col, row, size);
         pill(el, col, row, loopText(el, 'AND', item.list, item.filter, c) + ' <b>×n</b>');
         return;
       }
@@ -319,6 +349,7 @@ namespace GrafcetStudioTemplateBlocksUi {
           series(items, col, at, size.w, branchPath, branch.kind === 'series' ? c : inList(c, branch.list));
           if (branch.kind === 'orEach') {
             const el = 'b:' + L().pathKey(branchPath);
+            loopBox(col, at, seriesSize(items));
             pill(el, col, at, loopText(el, 'OR', branch.list, branch.filter, c));
           }
           last = at;
@@ -337,19 +368,17 @@ namespace GrafcetStudioTemplateBlocksUi {
     wire(X(0), 4, X(0), height - 4, 'tb-railv');
     wire(rail, 4, rail, height - 4, 'tb-railv');
     series(rung.series, 0, 0, logic.w, [], ctx);
-    if (OX > X(coilCol)) wire(X(coilCol), Y(0), OX, Y(0));
     if (rung.fb) {
       fbBox(rung.fb);
       return `<div class="tb-grid" style="width:${width}px;height:${height}px"><svg width="${width}" height="${height}" aria-hidden="true">${svg}</svg>${cells}</div>`;
     }
-    const join = OX + 8;
-    if (rung.coils.length > 1) wire(join, Y(0), join, Y(rung.coils.length - 1));
-    rung.coils.forEach((coil, index) => {
-      const el = 'c:' + index;
-      const x = OX;
-      const y = Y(index);
+
+    /** An output in the cell at `x`, its wires from `from` to the end of the cell. */
+    function coilCell(coil: Coil, path: ElPath, x: number, row: number, from = x): void {
+      const el = 'c:' + L().pathKey(path);
+      const y = Y(row);
       const cx = x + CW / 2;
-      wire(index === 0 ? x : join, y, coil.instr === 'MOV' ? x + 14 : cx - 13, y);
+      wire(from, y, coil.instr === 'MOV' ? x + 14 : cx - 13, y);
       wire(coil.instr === 'MOV' ? x + CW - 14 : cx + 13, y, x + CW, y);
       let inner: string;
       if (coil.instr === 'MOV') {
@@ -364,7 +393,39 @@ namespace GrafcetStudioTemplateBlocksUi {
         const target = cellLabel(coil.operands[0] || '', ctx, false);
         inner = `<span class="tb-cell-name">${slot(el, 'o0', target.html)}</span>${target.sample ? `<span class="tb-cell-sub">${esc(target.sample)}</span>` : ''}`;
       }
-      cellAt(el, OX, index, inner, ' tb-cell-coil');
+      cellAt(el, x, row, inner, ' tb-cell-coil');
+    }
+
+    /** Outputs on one condition that ends at `col`: one per row, the last row going on along its CON line. */
+    function outputs(coils: Coil[], col: number, row: number, base: ElPath): void {
+      const { line, tail, plain } = outSize(coils);
+      const last = row + plain - 1;
+      const OX = rail - tail * CW;   // left edge of the outputs at the rail: a wire fills the rest
+      // the rows part right before the outputs, or where the logic ends when the line has something on it before that
+      const join = line ? X(col) : OX + 8;
+      if (plain > 1) wire(join, Y(row), join, Y(last));
+      let at = col;
+      coils.forEach((coil, index) => {
+        const path = [...base, index];
+        if (index < plain - 1) { coilCell(coil, path, rail - CW, row + index, index && !line ? join : X(col)); return; }
+        if (coil.con?.length) {
+          const w = seriesSize(coil.con).w;
+          series(coil.con, at, last, w, [...base, 'k', index], ctx);
+          at += w;
+        }
+        if (index < coils.length - tail) { coilCell(coil, path, X(at++), last); return; }
+        const x = rail - (coils.length - index) * CW;
+        coilCell(coil, path, x, last, index > coils.length - tail ? x : index && !line ? join : X(at));
+      });
+    }
+
+    let row = 0;
+    groups.forEach((group, index) => {
+      const base: ElPath = rung.branches ? ['o', index] : [];
+      if (index) wire(X(coilCol), Y(0), X(coilCol), Y(row));
+      series(group.cond, coilCol, row, sizes[index].cond.w, base, ctx);
+      outputs(group.coils, coilCol + sizes[index].cond.w, row, base);
+      row += sizes[index].h;
     });
 
     return `<div class="tb-grid" style="width:${width}px;height:${height}px"><svg width="${width}" height="${height}" aria-hidden="true">${svg}</svg>${cells}</div>`;
@@ -420,7 +481,7 @@ namespace GrafcetStudioTemplateBlocksUi {
 
   function contactProps(key: string, rung: Rung, el: string, elem: Contact): string {
     const path = elPath(el);
-    const first = path[path.length - 1] === 0;
+    const first = path[path.length - 1] === 0 && !L().isOpenList(path.slice(0, -1));
     let rows = propsRow('Kind', propsSelect('ract', 'type', CONTACT_KINDS, elem.kind));
     if (elem.kind === 'tag') {
       rows += propsRow('Address', propsOperand(key, rung, el, 'ref', 'field or address'), 'A field (typed bare, e.g. PhysicalOutputRef) or a fixed address (MR100)')
@@ -453,15 +514,29 @@ namespace GrafcetStudioTemplateBlocksUi {
 
   const INSTR_OPTIONS: [string, string][] = ['OUT', 'SET', 'RES', 'RST', 'MOV'].map(i => [i, i] as [string, string]);
 
-  function coilProps(key: string, rung: Rung, el: string, coil: GrafcetStudioLadderExpr.Coil): string {
+  function coilProps(key: string, rung: Rung, el: string, coil: Coil): string {
     const options = rung.coils.length === 1 ? [...INSTR_OPTIONS, ['FB', 'FB box'] as [string, string]] : INSTR_OPTIONS;
     let rows = propsRow('Instruction', propsSelect('ract', 'instr', options, coil.instr));
     rows += coil.instr === 'MOV'
       ? propsRow('Source', propsOperand(key, rung, el, 'o0'), 'A value (#20, T#2S, #{{Delay}}) or a field / address')
         + propsRow('Destination', propsOperand(key, rung, el, 'o1'))
       : propsRow('Address', propsOperand(key, rung, el, 'o0', 'field or address'));
-    return propsCat('Output', rows);
+    return propsCat('Output', rows + (coil.con ? '<div class="tb-props-note">On the same line after the output before it (CON).</div>' : ''));
   }
+
+  /** The output branch the picked part is in: its place among the others. */
+  function outProps(rung: Rung, el: string): string {
+    const path = elPath(el);
+    if (!rung.branches || path[0] !== 'o') return '';
+    const index = path[1] as number, off = (yes: boolean): string => (yes ? ' disabled' : '');
+    return propsCat(`Branch ${index + 1} of ${rung.branches.length}`, '<div class="tb-props-inline">'
+      + `<button class="btn" data-ract="outUp" title="Move this branch up: it runs earlier"${off(!index)}>↑ Up</button>`
+      + `<button class="btn" data-ract="outDown" title="Move this branch down: it runs later"${off(index === rung.branches.length - 1)}>↓ Down</button>`
+      + propsButton('ract', 'outDel', 'Delete branch', 'Delete this branch, its contacts and its outputs', ' r') + '</div>'
+      + '<div class="tb-props-note">Its contacts and outputs come after the common condition (MPS / MRD / MPP).</div>');
+  }
+
+  const OUT_BRANCH = propsButton('ract', 'outAdd', '+ Branch', 'Split after the condition: outputs with contacts of their own');
 
   /** The FB box: its lines as typed, a field picker that writes {{field}} at the cursor. */
   function fbProps(key: string, rung: Rung): string {
@@ -483,11 +558,13 @@ namespace GrafcetStudioTemplateBlocksUi {
   function rungPartProps(key: string, rung: Rung, el: string): string {
     if (el === 'fb') return fbProps(key, rung);
     if (el.startsWith('c:')) {
-      const coil = rung.coils[Number(el.slice(2))];
+      const coil = L().coilAt(rung, elPath(el));
       if (!coil) return '';
-      return coilProps(key, rung, el, coil) + propsActions(
-        propsButton('ract', 'coilAdd', '+ Output', 'Add another output on the same condition')
-        + propsButton('ract', 'del', 'Delete', 'Delete this output (Del)', ' r'));
+      return coilProps(key, rung, el, coil) + outProps(rung, el) + propsActions(
+        propsButton('ract', 'before', '+ Contact', 'Add a contact before this output')
+        + propsButton('ract', 'coilAdd', '+ Output', 'Add another output on the same condition')
+        + propsButton('ract', 'conAdd', '+ CON', 'Add an output on the same line, after this one')
+        + OUT_BRANCH + propsButton('ract', 'del', 'Delete', 'Delete this output (Del)', ' r'));
     }
     if (el.startsWith('b:')) {
       const branch = L().branchAt(rung, elPath(el));
@@ -497,7 +574,7 @@ namespace GrafcetStudioTemplateBlocksUi {
     const elem = L().elemAt(rung, elPath(el));
     if (!elem || elem.kind === 'par') return '';
     const body = elem.kind === 'andEach' ? loopProps(key, rung, el, 'AND') : contactProps(key, rung, el, elem);
-    return body + propsActions(
+    return body + outProps(rung, el) + propsActions(
       propsButton('ract', 'and', '+ AND', 'Add a contact after this one (series)')
       + propsButton('ract', 'or', '+ OR', 'Add a parallel branch')
       + propsButton('ract', 'andEach', '+ AND each', 'Add an AND loop after this one: one contact per item of a list')
@@ -522,7 +599,7 @@ namespace GrafcetStudioTemplateBlocksUi {
         }
         return propsCat('Rung', propsText('rung', text, 0, true)
           + '<div class="tb-props-note">The rung as one "->" line. Click a contact or an output in the ladder to change it.</div>')
-          + propsActions(propsButton('ract', 'coilAdd', '+ Output', 'Add an output on the same condition') + BLOCK_ACTIONS);
+          + propsActions(propsButton('ract', 'coilAdd', '+ Output', 'Add an output on the same condition') + OUT_BRANCH + BLOCK_ACTIONS);
       }
       case 'if': {
         const ops: [string, string][] = [['truthy', 'is set'], ['falsy', 'is empty'], ['eq', '=='], ['ne', '!=']];
@@ -660,7 +737,7 @@ namespace GrafcetStudioTemplateBlocksUi {
     });
   }
 
-  /** The element path of a picked key ("e:2/b/0/1" -> [2,'b',0,1]). */
+  /** The path of a picked key ("e:2/b/0/1" -> [2,'b',0,1], "c:o/1/0" -> ['o',1,0]). */
   function elPath(el: string): GrafcetStudioLadderExpr.ElPath {
     return L().parsePath(el.slice(2));
   }
@@ -681,7 +758,7 @@ namespace GrafcetStudioTemplateBlocksUi {
 
   function operandOf(rung: Rung, el: string, op: string): string {
     if (el === 'fb') return (rung.fb || []).join('\n');
-    if (el.startsWith('c:')) return rung.coils[Number(el.slice(2))]?.operands[op === 'o1' ? 1 : 0] || '';
+    if (el.startsWith('c:')) return L().coilAt(rung, elPath(el))?.operands[op === 'o1' ? 1 : 0] || '';
     const part = el.startsWith('b:') ? L().branchAt(rung, elPath(el)) : L().elemAt(rung, elPath(el));
     const value = part ? (part as unknown as Record<string, unknown>)[op] : '';
     return typeof value === 'string' ? value : '';
@@ -696,7 +773,7 @@ namespace GrafcetStudioTemplateBlocksUi {
       return next;
     }
     if (el.startsWith('c:')) {
-      const coil = next.coils[Number(el.slice(2))];
+      const coil = L().coilAt(next, elPath(el));
       const index = op === 'o1' ? 1 : 0;
       if (!coil || index >= coil.operands.length) return null;
       coil.operands[index] = value;
@@ -923,7 +1000,7 @@ namespace GrafcetStudioTemplateBlocksUi {
     if (!block || block.kind !== 'rung') return false;
     const el = picked.el;
     if (el === 'fb') return !!block.rung.fb;
-    if (el.startsWith('c:')) return !!block.rung.coils[Number(el.slice(2))];
+    if (el.startsWith('c:')) return !!L().coilAt(block.rung, elPath(el));
     if (el.startsWith('b:')) return !!L().branchAt(block.rung, elPath(el));
     return !!L().elemAt(block.rung, elPath(el));
   }
@@ -1238,24 +1315,46 @@ namespace GrafcetStudioTemplateBlocksUi {
         }
         return;
       }
+      if (name === 'outAdd') {
+        const from = el ? elPath(el) : [], index = !rung.branches ? 1 : from[0] === 'o' ? (from[1] as number) + 1 : rung.branches.length;
+        return applyRung(key, L().editRung(rung, { op: 'addOut', index, branch: { cond: [L().newContact()], coils: [{ instr: 'OUT', operands: ['{{Target}}'] }] } }), `e:o/${index}/0`);
+      }
+      if (name === 'outUp' || name === 'outDown' || name === 'outDel') {
+        const path = elPath(el), index = path[1] as number, to = index + (name === 'outUp' ? -1 : 1);
+        if (path[0] !== 'o') return;
+        if (name === 'outDel') return applyRung(key, L().editRung(rung, { op: 'removeOut', index }), null);
+        return applyRung(key, L().editRung(rung, { op: 'moveOut', index, to }), el.slice(0, 2) + L().pathKey(['o', to, ...path.slice(2)]));
+      }
       if (el.startsWith('c:')) {
-        const index = Number(el.slice(2));
-        const coil = rung.coils[index];
+        const at = L().coilsAt(rung, elPath(el));
+        if (!at) return;
+        const { coils, index, out } = at, coil = coils[index], base: ElPath = out === undefined ? [] : ['o', out];
+        const coilEl = (i: number): string => 'c:' + L().pathKey([...base, i]);
+        if (name === 'before') {
+          const listPath: ElPath = coil.con ? [...base, 'k', index] : base, end = L().listAt(rung, listPath)!.length;
+          return applyRung(key, L().editRung(rung, { op: 'insert', listPath, index: end, elem: L().newContact() }), 'e:' + L().pathKey([...listPath, end]));
+        }
+        if (name === 'conAdd') return applyRung(key, L().editRung(rung, { op: 'coil', out, index: index + 1, coil: { instr: 'RES', operands: ['{{Target}}'], con: [] }, insert: true }), coilEl(index + 1));
         if (name === 'instr' && value === 'FB') {
-          if (rung.coils.length > 1) { status('An FB box stands alone: delete the other outputs of this rung first'); drawProps(); return; }
+          if (rung.branches || rung.coils.length > 1) { status('An FB box stands alone: delete the other outputs of this rung first'); drawProps(); return; }
           return applyRung(key, { series: L().cloneRung(rung).series, coils: [], fb: ['FBCALL {{Field}}'] }, 'fb');
         }
-        if (name === 'del') return applyRung(key, L().editRung(rung, { op: 'coil', index, coil: null }), null);
-        if (name === 'coilAdd') return applyRung(key, L().editRung(rung, { op: 'coil', index: index + 1, coil: { instr: 'RES', operands: ['{{Target}}'] }, insert: true }), 'c:' + (index + 1));
+        if (name === 'del') return applyRung(key, L().editRung(rung, { op: 'coil', out, index, coil: null }), null);
+        if (name === 'coilAdd') return applyRung(key, L().editRung(rung, { op: 'coil', out, index: index + 1, coil: { instr: 'RES', operands: ['{{Target}}'] }, insert: true }), coilEl(L().plainIndex(coils, index + 1)));
         if (name === 'instr' && coil) {
           const instr = value as GrafcetStudioLadderExpr.Instr;
           const target = coil.operands[coil.operands.length - 1] || '{{Target}}';
           const operands = instr === 'MOV' ? (coil.instr === 'MOV' ? coil.operands : ['#0', target]) : [target];
-          return applyRung(key, L().editRung(rung, { op: 'coil', index, coil: { instr, operands } }), el);
+          return applyRung(key, L().editRung(rung, { op: 'coil', out, index, coil: { instr, operands } }), el);
         }
         return;
       }
-      if (name === 'coilAdd') return applyRung(key, L().editRung(rung, { op: 'coil', index: rung.coils.length, coil: { instr: 'RES', operands: ['{{Target}}'] }, insert: true }), 'c:' + rung.coils.length);
+      if (name === 'coilAdd') {
+        // on the common condition; beside branches that is a branch without contacts
+        const coil: Coil = { instr: 'RES', operands: ['{{Target}}'] };
+        if (rung.branches) return applyRung(key, L().editRung(rung, { op: 'addOut', index: rung.branches.length, branch: { cond: [], coils: [coil] } }), `c:o/${rung.branches.length}/0`);
+        return applyRung(key, L().editRung(rung, { op: 'coil', index: rung.coils.length, coil, insert: true }), 'c:' + L().plainIndex(rung.coils, rung.coils.length));
+      }
       if (!el) return;
       const path = elPath(el);
       if (el.startsWith('b:')) {
