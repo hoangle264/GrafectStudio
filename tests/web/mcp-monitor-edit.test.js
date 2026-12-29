@@ -62,6 +62,12 @@ async function operations() {
   }, 'OK none true');
   await run('add: a step with its flow', () => errs(go([add('step', { x: 700, y: 300, props: { flowId: 'd1' } })])), 'OK none');
   await run('add: a signal of a device as a value', () => item(go([add('lamp', { variable: 'cy01.lsh' })]), 'a').variable, 'OK CY01.LSH');
+  await run('group: made with what stands in it, then the group is moved', () => {
+    const out = fresh([add('group', { ref: 'z', x: 300, y: 300, props: { label: 'Kẹp', folded: true } }), add('cylinder', { ref: 'c', x: 300, y: 300, carrier: 'z', props: { hideInView: true } }), { op: 'update', id: 'z', x: 400 }]);
+    return [errs(out), at(out, 'c'), item(out, 'c').parentId === out.created.z, item(out, 'c').props.hideInView, out.warnings.length].join();
+  }, 'OK none,400/300/0,true,true,0');
+  await run('group: things on each other in it are told', () => fresh([add('group', { ref: 'z' }), add('lamp', { ref: 'a', carrier: 'z' }), add('lamp', { ref: 'b', x: 260, carrier: 'z' })]).warnings.join(' '), 'OK The symbol of "a" overlaps the symbol of "b" by 40.');
+  await run('group: nothing carries it, and it does not turn', () => { const out = fresh([add('servo', { ref: 's' }), add('group', { ref: 'z', carrier: 's' }), add('group', { ref: 'y', angle: 90 })]); return out.errors.length + ' ' + /stands on its own/.test(out.errors[0]) + ' ' + /does not turn/.test(out.errors[1]); }, 'OK 2 true true');
   await run('ids are the same each time', () => JSON.stringify(go([add('text')]).screen) === JSON.stringify(go([add('text')]).screen), 'OK true');
 
   // ---- update

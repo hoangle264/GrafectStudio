@@ -211,7 +211,13 @@ function mlDraw(now: number): void {
     mlDrawPipes();
     mlDrawBadges();
   }
+  mlDrawGroups();
   mlFillPane();
+}
+
+function mlUnread(b: MlBound): boolean {
+  const t = b.roles && ml.tracks.get(mlTrackKey(b));
+  return b.roles ? !t || t.lost > 0 || t.state.tone === 'off' : mlRead(b.tags['']) === null;
 }
 
 /** The parts around the drawing: line below it, alarms, grey while the connection is lost. */
@@ -223,7 +229,7 @@ function mlDrawFrame(): void {
   panel.classList.toggle('ms-still', items.length > ML_CALM);
   mlDrawAlarms();
   if (mon.design) return;
-  const unread = items.filter(i => { const b = ml.byId.get(i.id), t = b && b.roles && ml.tracks.get(mlTrackKey(b)); return b && (b.roles ? !t || t.lost || t.state.tone === 'off' : mlRead(b.tags['']) === null); }).length;
+  const unread = items.filter(i => { const b = ml.byId.get(i.id); return !!b && mlUnread(b); }).length;
   const html = !pm.active ? 'Chưa kết nối PLC, màn hình chỉ hiện hình vẽ. <button type="button" class="ms-btn" data-connect>Kết nối PLC</button>'
     : !pmIsConnected() ? esc2(PM_STATE_TEXT[pm.status.state] || pm.status.state) + (ml.lostAt ? ' · Giá trị lúc ' + LIVE.clockText(ml.lostAt) : '')
     : 'Đang đọc PLC, chỉ xem' + (unread ? ' · ' + unread + ' vật chưa đọc được' : '');
@@ -288,6 +294,56 @@ function mlDrawItem(item: MonItem, now: number): void {
       text(mon.labels.get(item.id), 'ms-info', info);
     });
   }
+}
+
+const mlFolded = (group: MonItem): boolean => mon.folds.get(group.id) ?? group.props.folded === true;
+
+/** The line of a group was clicked: folds or unfolds it, on this screen only and until the tab is designed again. */
+function mlFold(id: string): void {
+  const group = monItem(id);
+  if (!group || mon.design) return;
+  mon.folds.set(id, !mlFolded(group));
+  mlDraw(Date.now());
+}
+
+/** Takes away what is hidden, and shows in the line of each group what goes on in it. Also without a PLC. */
+function mlDrawGroups(): void {
+  const items = monScreen().items, groups = items.filter(MON.isGroup);
+  if (!groups.length && !items.some(i => i.props.hideInView === true)) return;
+  const alarmOf = (item: MonItem): GrafcetStudioMonitorLive.Alarm | undefined => (mlShows() ? mlAlarmOf(ml.byId.get(item.id)) : undefined);
+  const gone = MON.concealed(items, mlFolded, i => !!alarmOf(i)), key = Array.from(gone).join();
+  if (ml.drawn.get('gone') !== key) {
+    ml.drawn.set('gone', key);
+    items.forEach(i => [mon.nodes.get(i.id), mon.labels.get(i.id)].forEach(e => e?.classList.toggle('ms-gone', gone.has(i.id))));
+  }
+  groups.forEach(group => {
+    const node = mon.nodes.get(group.id), fold = node?.querySelector<SVGGElement>('.ms-fold');
+    if (!node || !fold) return;
+    const inside = MON.clusterOf(items, group).slice(1), devices = inside.filter(i => MON.specOf(i.type)?.source === 'device'), folded = mlFolded(group);
+    const levels = inside.map(i => alarmOf(i)?.level || 0), errors = levels.filter(l => l === 1).length, warnings = levels.filter(l => l === 2).length;
+    // One without a variable tells nothing either: it must not look like a device that is all right.
+    const unread = mlShows() ? devices.filter(i => { const b = ml.byId.get(i.id); return !b || mlUnread(b); }).length : 0;
+    const alarm = [errors ? errors + ' lỗi' : '', warnings ? warnings + ' cảnh báo' : ''].filter(Boolean).join(' · ');
+    const info = [devices.length + ' thiết bị', mlShows() && !alarm ? 'không lỗi' : '', unread ? unread + ' chưa đọc được' : ''].filter(Boolean).join(' · ');
+    const text = [folded, info, alarm].join('|');
+    if (ml.drawn.get(group.id) === text) return;
+    ml.drawn.set(group.id, text);
+    const S = GrafcetStudioMonitorSymbols, w = MON.numberOf(group, 'width'), name = MON.textOf(group, 'label'), left = -w / 2;
+    const put = (cls: string, value: string): void => { const e = fold.querySelector('.' + cls); if (e) e.textContent = value; };
+    node.classList.toggle('ms-folded', folded);
+    node.classList.toggle('ms-err', errors > 0);
+    node.classList.toggle('ms-warn', !errors && warnings > 0);
+    put('ms-fold-name', folded ? name : S.shorten(name, Math.floor((w - 28) / S.CHAR)));
+    put('ms-fold-info', folded ? info : '');
+    put('ms-fold-alarm', folded ? alarm : '');
+    // The line is as long as its text: a number of errors is never cut off. It stays in the frame of the screen.
+    const long = folded ? Math.min(MON.FRAME.w, Math.max(w, 32 + (name.length + info.length + alarm.length + 2) * S.CHAR)) : w;
+    fold.querySelector('.ms-fold-bar')?.setAttribute('width', String(long));
+    fold.setAttribute('transform', `translate(${Math.min(0, MON.FRAME.w - (group.x + left + long))} 0)`);
+    fold.querySelector('.ms-fold-mark')?.setAttribute('d', S.foldMark(folded));
+    ([['tabindex', '0'], ['role', 'button'], ['aria-expanded', String(!folded)], ['aria-label', [name || 'Cụm thiết bị', info, alarm].filter(Boolean).join(', ')]] as [string, string][])
+      .forEach(([attribute, value]) => fold.setAttribute(attribute, value));
+  });
 }
 
 /** Lights the pipes something flows in; worked out again only when a pump or valve has changed. */

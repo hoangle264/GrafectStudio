@@ -31,6 +31,7 @@ Trả lời nhanh ba câu: máy đang ở step nào, đang chờ tín hiệu gì
 | 14 | **Giới hạn diện tích**: mỗi màn hình là một khung cố định 1280 × 720, không phải canvas vô hạn. Vẫn zoom được, nhưng chỉ trong khung (mục 5). Vẫn giữ giới hạn 300 vật |
 | 15 | Máy có **cả bàn xoay servo và robot**. Bàn xoay mặc định **4 trạm** và **luôn quay một chiều** (2026-12-27) |
 | 16 | Robot đưa về PLC: số chương trình / điểm, đang chạy / xong, ở Home, lỗi. Chưa biết tên biến thật nên app tự nhận theo tên và cho chọn tay (2026-12-27) |
+| 17 | **Cụm thiết bị** thu gọn được và cờ **"Ẩn khi xem"** (2026-12-29). Bấm thu gọn lúc xem chỉ là tạm thời, không lưu; lúc mở theo "Thu gọn lúc mở". Vật ẩn **vẫn được đọc và vẫn báo lỗi**: đang lỗi thì tự hiện lại đúng chỗ, khung cụm chuyển đỏ (mục 5) |
 
 ## 3. Dữ liệu
 Lưu trong project: `project.monitorScreens`.
@@ -167,6 +168,15 @@ Khi code (2026-12-27) đổi so với bản thiết kế: toạ độ lưu theo 
 - Nhân đôi thì chép cả cụm; không đủ chỗ trong 300 vật thì khoá nút.
 - Cả cụm phải nằm trong khung khi các trục ở **vị trí đầu**. Khi chạy, vật có thể đi ra ngoài khung và bị khuất: dùng "Thử chuyển động" để xem trước.
 - Nhãn đứng yên cho dễ đọc, dấu cảnh báo đi theo vật.
+
+### Cụm thiết bị và ẩn thiết bị
+Ký hiệu "Cụm thiết bị" (`group`) là khung có tên, vẽ dưới các vật trong nó. Khác "Cụm chuyển động": khung chỉ để gom, không chạy và không xoay.
+- Dùng chung `parentId`: thả vật có tâm nằm trong khung thì vào cụm, kéo ra ngoài thì ra khỏi cụm. Khối và ảnh phải nằm trọn trong khung. Khung chồng nhau thì vào khung nhỏ nhất.
+- Vật đang gắn vào trục, bàn xoay… thì giữ nguyên, đi theo vật mang nó. Ống không vào cụm. Không có cụm trong cụm.
+- Màn hình đã vẽ: đặt khung lên rồi bấm "Lấy thiết bị trong khung" ở Properties.
+- Thu gọn: bấm dòng tên, hoặc Tab tới rồi Enter / Space. Còn một dòng: tên, số thiết bị, số lỗi, số cảnh báo, số chưa đọc được. Vật trong cụm, nhãn và ống nối tới chúng không vẽ.
+- "Ẩn khi xem" (`hideInView`) chỉ ẩn vật đó, nhãn và ống nối tới nó, không ẩn vật nó mang. Lúc thiết kế vẽ mờ.
+- Lỗi trong cụm: khung đỏ. Chỉ có cảnh báo: khung vàng. Tính cả khi cụm đang mở.
 
 ### Trục xoay servo và robot
 - **Bàn xoay servo:** giống xi lanh xoay nhưng có nhiều điểm dừng. Góc lấy từ bảng điểm (`deg`), vật gắn vào xoay theo tâm. Có số trạm (4, 6, 8…) để vẽ vạch chia.
