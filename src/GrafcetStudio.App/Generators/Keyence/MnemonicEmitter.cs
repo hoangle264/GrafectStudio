@@ -148,6 +148,12 @@ public static class MnemonicEmitter
         var condition = trimmed[..arrowIndex].Trim();
         var instructionPart = trimmed[(arrowIndex + 2)..].Trim();
 
+        if (KeyenceRungOutputs.IsExtended(instructionPart))
+        {
+            mnemonicLines = KeyenceRungOutputs.Emit(condition, instructionPart, vars);
+            return true;
+        }
+
         // "cond -> SET a, RES b": one condition, several outputs, all after the same logic result.
         var parts = instructionPart.Split(',');
         var instructions = new List<KeyenceInstruction>(parts.Length);

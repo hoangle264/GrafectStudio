@@ -39,3 +39,21 @@ run('an added rung shows up in the diff', () => {
   const kinds = K.diffRungs(rungs, changed.modules.flatMap(m => m.rungs)).map(c => c.kind);
   return kinds.filter(k => k === 'equal').length + ' equal, ' + kinds.filter(k => k !== 'equal').join(' ');
 }, 'OK 10 equal, added');
+
+// CON lines and branches as the generator writes them (KeyenceRungOutputsTests.cs keeps the file up to date).
+const branches = K.readMnemonic(new Uint8Array(fs.readFileSync(path.join(repo, 'src/GrafcetStudio.App.Tests/KeyenceBranches.mnm'))));
+const branchRungs = branches.modules.flatMap(m => m.rungs);
+run('CON and MPS / MRD / MPP read without any message', () => [...branches.diagnostics, ...branchRungs.flatMap(r => r.diagnostics)].map(d => d.line + ': ' + d.message).join('; ') || 'none', 'OK none');
+const drawn = (n, inner) => n.kind === 'series' ? n.items.map(i => drawn(i, true)).join(' & ')
+  : n.kind === 'parallel' ? (inner ? '(' : '') + n.branches.map(b => drawn(b)).join(' | ') + (inner ? ')' : '')
+  : n.kind === 'contact' ? (n.variant === 'NC' ? 'NC ' : '') + n.instr.operands.join(' ') : n.instr.text;
+run('CON and branches read as the lines they were written from', () => branchRungs.map(r => drawn(r.body)).join('\n'), `OK MR2000 & SET MR3000 & RES MR3001
+MR2001 & OUT MR3002 & MR2002 & OUT MR3003
+MR2003 & OUT MR3004 & (MR2004 | NC MR2005) & MR2006 & OUT MR3005
+MR2007 & MR2008 & (MR2009 & OUT MR3006 | NC MR2010 & SET MR3007)
+MR2011 & (MR2012 & OUT MR3008 | MR2013 & OUT MR3009 | MR2014 & OUT MR3010)
+(MR2015 | MR2100) & ((MR2101 | MR2102) & MR2103 & OUT MR3011 | (MR2104 | MR2105 & MR2106) & (OUT MR3012 | SET MR3013))
+MR2107 & (MR2108 & OUT MR3014 & MR2109 & OUT MR3015 | MR2110 & SET MR3100 & RES MR3101)
+MR2111 & (OUT MR3102 | MR2112 & OUT MR3103 | OUT MR3104 | MR2113 & OUT MR3105)
+CR2002 & OUT MR3106`);
+run('branches draw as SVG', () => branchRungs.every(r => /^<svg[\s\S]*<\/svg>$/.test(K.renderRungSvg(r))), 'OK true');
