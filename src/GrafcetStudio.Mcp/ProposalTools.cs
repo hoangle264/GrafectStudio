@@ -27,7 +27,7 @@ public sealed class ProposalTools
         "- create-diagram: { name, unitId (from list_units), diagramType: \"Macro\" or \"MacroStep\", mode?: \"Auto\", " +
         "caller?: { diagramId, stepNumber } }. Creates an empty diagram. A MacroStep needs caller: the macro step (kind macro, not bound yet) of a Macro diagram " +
         "in the same unit, and a MacroPort variable with the diagram's name.\n" +
-        "- create-flow: { flow: { id (an EXISTING diagram id from list_diagrams), steps: [ { id, number, label?, initial?, actions?: [ { qualifier (N, S, R, P...), variable, timeMs? } ] } ], " +
+        "- create-flow: { flow: { id (an EXISTING diagram id from list_diagrams), steps: [ { id, number, label?, initial?, last? (true on the step that ends the cycle, one per flow; give it a transition with no target step), actions?: [ { qualifier (N, S, R, P...), variable, timeMs? } ] } ], " +
         "transitions: [ { id, condition } ], connections: [ { from, to } ] } }. Only adds to an existing diagram (create it first with create-diagram). " +
         "Node ids and step numbers must be new in that diagram; connections may link to its existing step and transition ids. " +
         "Variables used in actions and conditions must exist. The built-in review runs on the result.\n" +

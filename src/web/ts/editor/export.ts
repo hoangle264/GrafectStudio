@@ -390,8 +390,9 @@ function exportHTML(): void {
       maxX = Math.max(...all.map(a => a.x + a.w)) + 200, maxY = Math.max(...all.map(a => a.y + a.h)) + 60;
     vb = `${minX} ${minY} ${maxX - minX} ${maxY - minY}`;
   }
-  const svgContent = buildExportSVGContent(s2);
-  const diagName = project.diagrams.find(d => d.id === activeDiagramId)?.name || 'Diagram';
+  const meta = project.diagrams.find(d => d.id === activeDiagramId);
+  const svgContent = buildExportSVGContent(s2, meta?.diagramType !== 'MacroStep');
+  const diagName = meta?.name || 'Diagram';
   const html = `<!DOCTYPE html>
 <html lang="en">
 <head><meta charset="UTF-8"><title>GRAFCET — ${diagName}</title>
@@ -416,7 +417,7 @@ svg{border:1px solid #222d44;background:#0b0d11;max-width:95vw;height:80vh;}
   toast('HTML exported');
 }
 
-function buildExportSVGContent(s2: ExportDiagramState & { parallels?: ExportParallelBar[] }): string {
+function buildExportSVGContent(s2: ExportDiagramState & { parallels?: ExportParallelBar[] }, withReturn = true): string {
   const out: string[] = [];
   out.push('<defs><marker id="arr" markerWidth="7" markerHeight="5" refX="6" refY="2.5" orient="auto"><polygon points="0 0,7 2.5,0 5" fill="#3a4a6a"/></marker></defs>');
   // Connections
@@ -428,11 +429,16 @@ function buildExportSVGContent(s2: ExportDiagramState & { parallels?: ExportPara
     const d = Math.abs(dx) < 2 ? `M${fp.x},${fp.y} L${tp.x},${tp.y}` : `M${fp.x},${fp.y} L${fp.x},${(fp.y + tp.y) / 2} L${tp.x},${(fp.y + tp.y) / 2} L${tp.x},${tp.y}`;
     out.push(`<path d="${d}" stroke="#3a4a6a" stroke-width="1.5" fill="none" marker-end="url(#arr)"/>`);
   });
+  // Last step back to the initial step
+  if (withReturn) lastStepReturns(s2).forEach(r => {
+    out.push(`<path d="M${r.points.map(p => `${p.x},${p.y}`).join(' L')}" stroke="#5a6580" stroke-width="1" stroke-dasharray="5 4" fill="none" marker-end="url(#arr)"/>`);
+  });
   // Steps
   (s2.steps || []).forEach(s => {
     const sc = s.initial ? '#f5a623' : '#4fa3e3';
     out.push(`<rect x="${s.x}" y="${s.y}" width="${SW}" height="${SH}" rx="2" fill="#111520" stroke="${sc}" stroke-width="1.5"/>`);
     if (s.initial) out.push(`<rect x="${s.x! + 3}" y="${s.y! + 3}" width="${SW - 6}" height="${SH - 6}" rx="1" fill="none" stroke="#f5a623" stroke-width="1"/>`);
+    if (s.last) out.push(`<line x1="${s.x! + 5}" y1="${s.y! + SH - 5}" x2="${s.x! + SW - 5}" y2="${s.y! + SH - 5}" stroke="#f5a623" stroke-width="2.5"/>`);
     out.push(`<line x1="${s.x! + 34}" y1="${s.y! + 4}" x2="${s.x! + 34}" y2="${s.y! + SH - 4}" stroke="#2a3a55" stroke-width="1"/>`);
     out.push(`<text x="${s.x! + 17}" y="${s.y! + SH / 2 + 4}" text-anchor="middle" fill="#4fa3e3" font-size="12" font-family="monospace" font-weight="bold">${String(s.number).padStart(2, '0')}</text>`);
     if (s.label) out.push(`<text x="${s.x! + 40}" y="${s.y! + SH / 2 + 4}" fill="#c8d0e0" font-size="10" font-family="monospace">${esc(s.label)}</text>`);

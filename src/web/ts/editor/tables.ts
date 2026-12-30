@@ -27,6 +27,7 @@
     numberText: string;
     label: string;
     initial: boolean;
+    last: boolean;
     actions: GrafcetStudioProject.StepAction[];
   }
 
@@ -102,6 +103,7 @@
         numberText: String(number).padStart(2, '0'),
         label: step.label || '',
         initial: !!step.initial,
+        last: !!step.last,
         actions: context.getStepActionsStatic(step)
       };
     });

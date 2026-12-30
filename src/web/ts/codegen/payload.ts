@@ -437,6 +437,7 @@ namespace GrafcetStudioCodegenPayload {
         stepValue: diagram.addressMode === 'numeric' ? resolveStepValue(step) : 0,
         label: step.label || '',
         initial: !!step.initial,
+        last: !!step.last,
         skip: !!step.skip,
         kind: step.kind || 'normal',
         macroFlowId: step.macroFlowId || null,

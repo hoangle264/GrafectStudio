@@ -34,7 +34,8 @@ public class ResolvedStep
 
     /// <summary>
     /// Numeric step mode: value to load into the step register when this step's transition fires —
-    /// the out-transition's target step, else the next step in sequence. Templates: <c>{{NextStepValue}}</c>.
+    /// the out-transition's target step, else 0 (no step active) for the step ticked "Last step", else the next step in
+    /// sequence. Templates: <c>{{NextStepValue}}</c>.
     /// </summary>
     public int NextStepValue { get; init; }
 
@@ -58,6 +59,9 @@ public class ResolvedStep
     public string? doneAddress => Step.DoneAddress;
 
     public bool IsInitial => Step.IsInitial;
+
+    /// <summary>Ticked "Last step" in the step properties; <see cref="IsLast"/> is the position in the generated order.</summary>
+    public bool IsMarkedLast => Step.IsMarkedLast;
 
     public string? ExecAddress => Step.ExecAddress;
 

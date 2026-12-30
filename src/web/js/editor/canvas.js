@@ -16,12 +16,19 @@ function flowBox(ids) {
     ...state.steps.map(s=>({id:s.id, x:s.x, y:s.y, w:SW+(_stepActsW.get(s.id)||0), h:SH})),
     ...state.transitions.map(t=>({id:t.id, x:t.x, y:t.y, w:TW, h:TH})),
     ...state.parallels.map(p=>({id:p.id, x:p.x, y:p.y, w:p.width, h:PH*2+4})),
+    ...canvasReturns().flatMap(r=>r.points.map(p=>({id:'', x:p.x, y:p.y, w:0, h:0}))),
   ].filter(a=>!ids || ids.has(a.id));
   if(!all.length) return null;
   return {
     left:Math.min(...all.map(a=>a.x)), top:Math.min(...all.map(a=>a.y)),
     right:Math.max(...all.map(a=>a.x+a.w)), bottom:Math.max(...all.map(a=>a.y+a.h)),
   };
+}
+
+// The dashed line from the last step's transition back to the initial step (graph-utils.ts). Not in a MacroStep.
+function canvasReturns() {
+  const diagram=(project.diagrams||[]).find(d=>d.id===activeDiagramId);
+  return diagram && diagram.diagramType==='MacroStep' ? [] : lastStepReturns(state);
 }
 
 // ── Connections ──
@@ -31,6 +38,12 @@ function renderConn() {
   state.connections.forEach(c=>{
     const g=buildConnEl(c);
     if(g) layer.appendChild(g);
+  });
+  canvasReturns().forEach(r=>{
+    const path=svgE('path'); path.setAttribute('class','gf-return');
+    path.setAttribute('d','M'+r.points.map(p=>`${p.x},${p.y}`).join(' L'));
+    path.setAttribute('marker-end','url(#arr)');
+    layer.appendChild(path);
   });
 }
 function getPortXY(id, port) {
@@ -184,6 +197,8 @@ function getStepValue(s) {
 
 // Step address text: 10px mono (.gf-step .s-addr), measured so a long address can be cut to the box.
 const STEP_ADDR_PAD_R = 4;
+// Last step bar: this far above the bottom edge.
+const LAST_BAR_UP = 5;
 let _stepAddrCtx = null;
 function stepAddrTextWidth(text) {
   if(_stepAddrCtx===null){
@@ -210,6 +225,13 @@ function buildStepEl(s) {
     const ob=svgE('rect'); ob.setAttribute('class','s-init');
     ob.setAttribute('x',s.x+3);ob.setAttribute('y',s.y+3);ob.setAttribute('width',SW-6);ob.setAttribute('height',SH-6);ob.setAttribute('rx','1');
     g.appendChild(ob);
+  }
+
+  // Last step: a bar along the bottom
+  if(s.last){
+    const lb=svgE('line'); lb.setAttribute('class','s-last');
+    lb.setAttribute('x1',s.x+5);lb.setAttribute('y1',s.y+SH-LAST_BAR_UP);lb.setAttribute('x2',s.x+SW-5);lb.setAttribute('y2',s.y+SH-LAST_BAR_UP);
+    g.appendChild(lb);
   }
 
   // Number area (left portion)

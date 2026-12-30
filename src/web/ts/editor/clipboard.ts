@@ -14,6 +14,7 @@ interface ClipElement { id: string; x?: number; y?: number; [key: string]: unkno
 interface ClipStep extends ClipElement {
   number?: number;
   initial?: boolean;
+  last?: boolean;
   actions?: Array<{ variable?: string; [key: string]: unknown }>;
   execAddress?: string | null;
   doneAddress?: string | null;
@@ -101,6 +102,7 @@ function clipboardPaste(): boolean {
     return el;
   };
   const hasInitial = state.steps.some(s => s.initial);
+  const hasLast = state.steps.some(s => s.last);
 
   // Steps keep their relative order and take the next numbers of this flow.
   const steps = clipClone(src.steps).sort((a, b) => (a.number || 0) - (b.number || 0)).map(s => {
@@ -109,6 +111,7 @@ function clipboardPaste(): boolean {
     s.id = id;
     s.number = Math.max(1, nextStepNum++);
     if (hasInitial) s.initial = false;
+    if (hasLast) delete s.last;
     if (s.addressManual) { s.addressManual = false; s.execAddress = null; s.doneAddress = null; }
     return move(s);
   });

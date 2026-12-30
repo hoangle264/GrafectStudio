@@ -79,12 +79,11 @@ function buildStepTable(s: TuiDiagramState): string {
       const timePart = a.time ? `<span class="et-c-cyan et-sm"> ${esc(a.time)}</span>` : '';
       return `<div class="et-act-row"><span class="et-badge ${etQualClass(q)}">${esc(q)}</span><span class="et-c-text">${esc(vdisp)}</span>${addrPart}${timePart}</div>`;
     }).join('') : '<span class="et-c-text3 et-sm">-</span>';
-    const initBadge = row.initial
-      ? '<span class="et-badge et-badge-initial">INITIAL</span>'
-      : ET_DASH;
+    const initBadge = ['INITIAL', 'LAST'].filter((_, i) => i ? row.last : row.initial)
+      .map(text => `<span class="et-badge et-badge-initial">${text}</span>`).join(' ') || ET_DASH;
     return `<tr><td class="et-c-blue et-b et-nw">S${row.numberText}</td><td class="et-nw">${esc(row.id)}</td><td class="et-c-text">${esc(row.label||'-')}</td><td>${initBadge}</td><td>${acts}</td></tr>`;
   }).join('');
-  return `<div class="et-table-wrap"><div class="et-section-title">STEP TABLE - IEC 60848</div><div>${stats}</div><table class="et-table"><thead><tr><th>STEP NO</th><th>ID</th><th>NAME / LABEL</th><th>INITIAL</th><th>ACTIONS (Qualifier - Variable)</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+  return `<div class="et-table-wrap"><div class="et-section-title">STEP TABLE - IEC 60848</div><div>${stats}</div><table class="et-table"><thead><tr><th>STEP NO</th><th>ID</th><th>NAME / LABEL</th><th>INITIAL / LAST</th><th>ACTIONS (Qualifier - Variable)</th></tr></thead><tbody>${rows}</tbody></table></div>`;
 }
 // ── Transition Table ──
 function buildTransTable(s: TuiDiagramState): string {
@@ -242,14 +241,14 @@ function etExportCSV(): void {
   const safe = project.name.replace(/\s+/g,'_')+'_'+diagName.replace(/\s+/g,'_');
 
   // Steps CSV
-  const stepsRows: (string | number)[][] = [['Step No','ID','Name/Label','Initial','Qualifier','Variable','Address','Time']];
+  const stepsRows: (string | number)[][] = [['Step No','ID','Name/Label','Initial','Qualifier','Variable','Address','Time','Last']];
   (s.steps||[]).slice().sort((a,b)=>(a.number||0)-(b.number||0)).forEach(step=>{
     const acts = getStepActionsStatic(step);
-    if(!acts.length) stepsRows.push([String(step.number).padStart(2,'0'),step.id,step.label||'',step.initial?'YES':'NO','','','','']);
+    if(!acts.length) stepsRows.push([String(step.number).padStart(2,'0'),step.id,step.label||'',step.initial?'YES':'NO','','','','',step.last?'YES':'NO']);
     else acts.forEach((act,ai)=>{
       const vtext = act.value!=null && String(act.value).trim()!=='' ? (act.variable||'')+' := '+String(act.value).trim() : act.variable||'';
-      stepsRows.push(ai===0?[String(step.number).padStart(2,'0'),step.id,step.label||'',step.initial?'YES':'NO',act.qualifier||'N',vtext,act.address||'',act.time||'']
-                            :['','','','',act.qualifier||'N',vtext,act.address||'',act.time||'']);
+      stepsRows.push(ai===0?[String(step.number).padStart(2,'0'),step.id,step.label||'',step.initial?'YES':'NO',act.qualifier||'N',vtext,act.address||'',act.time||'',step.last?'YES':'NO']
+                            :['','','','',act.qualifier||'N',vtext,act.address||'',act.time||'','']);
     });
   });
   downloadCSV(stepsRows, safe+'_steps.csv');

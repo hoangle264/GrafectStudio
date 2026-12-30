@@ -62,12 +62,61 @@ function _qaPushConn(from,to){
 function _qaHasOutgoing(id){
   return state.connections.some(c=>c.from===id&&(c.fromPort||'bottom')==='bottom');
 }
+// ═══════════════════════════════════════════════════════════
+//  LAST STEP — the step after which the flow has run through (tick "Last step"). One per flow. It keeps a
+//  transition below for its condition; that one leads to no step, the canvas draws a line back to the initial step.
+// ═══════════════════════════════════════════════════════════
+function setLastStep(id, on){
+  if(flowEditBlocked()){ updateProps(); return; }
+  const s=state.steps.find(x=>x.id===id); if(!s) return;
+  const before=state.steps.filter(x=>x.last && x!==s);
+  if(on){
+    before.forEach(_lastClear);
+    _lastMark(s);
+  } else _lastClear(s);
+  afterChange(); updateProps();
+  if(on && before.length) toast(`Last step is now step ${s.number} (was ${before.map(x=>x.number).join(', ')})`);
+}
+// Marks a step and gives it a transition to type the condition in, unless something already follows it.
+function _lastMark(s){
+  s.last=true;
+  if(state.connections.some(c=>c.from===s.id)) return;
+  _qaPushConn(s.id, _qaPushTrans(s.x+SW/2, s.y+SH+QA_GAP).id);
+}
+// Unmarks a step; a transition below it that is still blank and leads nowhere goes too.
+function _lastClear(s){
+  delete s.last;
+  const blank=new Set(state.transitions.filter(t=>!t.condition && !t.label
+    && state.connections.some(c=>c.from===s.id && c.to===t.id)
+    && !state.connections.some(c=>c.from===t.id || c.to===t.id && c.from!==s.id)).map(t=>t.id));
+  state.transitions=state.transitions.filter(t=>!blank.has(t.id));
+  state.connections=state.connections.filter(c=>!blank.has(c.to));
+}
+// The last step when `srcId` (it, or its transition) is the only way out of it, else null: a step added there is the new last one.
+function _lastBefore(srcId){
+  const s=state.steps.find(x=>x.last); if(!s) return null;
+  if(s.id===srcId) return s;
+  const outs=state.connections.filter(c=>c.from===s.id);
+  return outs.length && outs.every(c=>c.to===srcId) ? s : null;
+}
+function _lastMove(from, to){
+  if(!from) return '';
+  delete from.last;
+  _lastMark(to);
+  return `Last step is now step ${to.number}`;
+}
 // Selected step → add Transition + Step below; selected transition → add Step below.
 function quickAppend(srcId){
   if(flowEditBlocked()) return null;
   srcId = srcId || (selIds.size===1 ? [...selIds][0] : null);
   const type = srcId && getElType(srcId);
   if(type!=='step' && type!=='transition'){ toast('⚠ Select one step or transition to quick-add after'); return null; }
+  // The last step already has its transition: go on from there.
+  const last=_lastBefore(srcId);
+  if(last && type==='step'){
+    const own=state.connections.filter(c=>c.from===srcId);
+    if(own.length===1 && getElType(own[0].to)==='transition' && !_qaHasOutgoing(own[0].to)) return quickAppend(own[0].to);
+  }
   if(_qaHasOutgoing(srcId)){ toast('⚠ Element already has an outgoing connection'); return null; }
   let newStep;
   if(type==='step'){
@@ -82,9 +131,11 @@ function quickAppend(srcId){
     newStep=_qaPushStep(cx, t.y+TH+QA_GAP, false);
     _qaPushConn(t.id,newStep.id);
   }
+  const moved=_lastMove(last,newStep);
   // Select the new step so repeated quick-adds keep chaining downward.
   selIds.clear(); selIds.add(newStep.id);
   afterChange(); updateProps();
+  if(moved) toast(moved);
   return newStep.id;
 }
 // ═══════════════════════════════════════════════════════════
@@ -113,6 +164,7 @@ function insertStepAfter(srcId){
   const downstream=_insDownstream(outs, src.y);
   const base=_insBase(_insStepBefore(srcId, type, downstream), downstream);
   const relWarn=_insRelationsWarning(base.num);
+  const last=_lastBefore(srcId);
 
   // New pair, laid out like quickAppend; everything downstream moves by what the pair takes.
   let newStep, newTrans, delta;
@@ -134,10 +186,11 @@ function insertStepAfter(srcId){
   downstream.forEach(el=>{ el.y+=delta; });
 
   const shifted=_insRenumber(newStep, base);
+  const moved=_lastMove(last,newStep);
   selIds.clear(); selIds.add(newStep.id);
   afterChange(); updateProps();
   toast(`✓ Inserted step ${newStep.number}`+(shifted ? `, renumbered ${shifted} step${shifted>1?'s':''} after it` : '')
-    + (relWarn ? '. '+relWarn : ''), relWarn ? {kind:'warn'} : undefined);
+    + (moved ? '. '+moved : '') + (relWarn ? '. '+relWarn : ''), relWarn ? {kind:'warn'} : undefined);
   return newStep.id;
 }
 // Elements reached from the outgoing connections that sit below the source (a jump back up stops the walk).
@@ -286,6 +339,7 @@ function updateProps() {
       document.getElementById('px-val').value=numeric?getStepValue(s):'';
       document.getElementById('px-lbl').value=s.label||'';
       document.getElementById('px-init').checked=s.initial||false;
+      const lastBox=document.getElementById('px-last'); if(lastBox) lastBox.checked=!!s.last;
       const skipBox=document.getElementById('px-skip'); if(skipBox) skipBox.checked=!!s.skip;
       renderStepAddressEditor(s);
       renderMacroStepEditor(s);

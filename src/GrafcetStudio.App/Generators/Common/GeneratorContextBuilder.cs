@@ -164,8 +164,8 @@ public static class GeneratorContextBuilder
                 MacroBinding = macroBinding,
                 PreviousStep = previousStep,
                 NextStep = nextStep,
-                NextStepValue = isNumericStep ? ResolveNextStepValue(entry.OutTransition, nextStep, stepsById) : 0,
-                NextActivationAssignments = ResolveNextActivationAssignments(entry.OutTransition, isLastStep ? null : nextStep, enrichedById),
+                NextStepValue = isNumericStep ? ResolveNextStepValue(step, entry.OutTransition, nextStep, stepsById) : 0,
+                NextActivationAssignments = ResolveNextActivationAssignments(entry.OutTransition, isLastStep || step.IsMarkedLast ? null : nextStep, enrichedById),
                 InTransition = entry.InTransition,
                 OutTransition = entry.OutTransition,
                 BranchType = entry.BranchType
@@ -228,11 +228,15 @@ public static class GeneratorContextBuilder
     /// templates can always use <c>{{NextStep.ExecAddress}}</c> without
     /// checking for null on the final step. Works for PLC addresses and labels alike.
     /// </summary>
-    /// <summary>Numeric mode: the out-transition's first target step wins over sequence order.</summary>
-    private static int ResolveNextStepValue(Transition? outTransition, Step? nextStep, IDictionary<string, Step> stepsById)
+    /// <summary>
+    /// Numeric mode: the out-transition's first target step wins over sequence order. A step ticked "Last step" without
+    /// a target gives 0: no step has that value, so none is active until the flow is started again.
+    /// </summary>
+    private static int ResolveNextStepValue(Step step, Transition? outTransition, Step? nextStep, IDictionary<string, Step> stepsById)
     {
         var targetId = outTransition?.ToStepIds?.FirstOrDefault();
         if (targetId != null && stepsById.TryGetValue(targetId, out var target) && target.StepValue > 0) return target.StepValue;
+        if (step.IsMarkedLast) return 0;
         return nextStep?.StepValue ?? 0;
     }
 

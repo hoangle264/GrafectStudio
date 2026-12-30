@@ -100,6 +100,14 @@ run('flow: unknown diagram is not created', () => { project = freshProject(); re
 run('flow: step number already used', () => errs(dry(flow({ steps: [{ id: 'n4', number: 2, actions: [] }] }))), /2/);
 run('flow: node id already in the diagram', () => errs(dry(flow({ steps: [{ id: 's1', number: 4, actions: [] }] }))), /s1/);
 run('flow: unknown action variable', () => errs(dry(flow({ steps: [{ id: 'n4', number: 4, actions: [{ qualifier: 'N', variable: 'Ghost' }] }] }))), /Ghost/);
+const lastStep = more => flow({ steps: [{ id: 'n4', number: 4, last: true, actions: [] }].concat(more || []) });
+run('flow: a last step', () => errs(dry(lastStep())), 'OK ok');
+run('flow: two last steps in one proposal', () => errs(dry(lastStep([{ id: 'n5', number: 5, last: true, actions: [] }]))), /one last step; steps 4, 5/);
+run('flow: the diagram already has a last step', () => {
+  const before = storage.d1, stored = JSON.parse(before); stored.state.steps[2].last = true; storage.d1 = JSON.stringify(stored);
+  const got = errs(dry(lastStep())); storage.d1 = before; return got;
+}, /one last step; steps 3, 4/);
+run('contract: last is a boolean', () => C.validateAiProposal(flow({ steps: [{ id: 'n4', last: 'yes' }] })).errors.join(' | '), /last must be a boolean/);
 run('flow: good proposal', () => errs(dry(flow())), 'OK ok');
 run('flow: apply keeps the existing steps', () => {
   const before = project.diagrams.length;

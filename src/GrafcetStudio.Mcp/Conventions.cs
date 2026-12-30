@@ -14,7 +14,10 @@ public static class Conventions
 
     public const string BuiltIn =
         "- The last step of a flow returns to the initial step on its own; that connection is never drawn. " +
-        "One step without an outgoing transition is the normal end of the cycle, not a dead end. " +
+        "The step ticked Last step (last: true, at most one per flow) is that step; the transition after it holds the condition that ends the cycle " +
+        "and leads to no step, which is right. In a flow without the mark, the one step nothing follows is the last step. " +
+        "Neither is a dead end. No generated rung activates the initial step from the last one: when the flow runs again is up to its start rung " +
+        "(not busy, and a start signal the user drives by hand). In Numeric mode the step value after a ticked last step is 0: no step active. " +
         "Do not report a missing loop back, a flow that never ends, or an initial step that is never re-entered.\n" +
         "- An empty transition condition is valid: it means true, or wait for the previous step to complete.\n" +
         "- The app's structural review (structuralFindings, review_diagram) already applies these rules. " +
