@@ -237,6 +237,7 @@
     if (value.number != null && (typeof value.number !== 'number' || !Number.isFinite(value.number))) errors.push(path + '.number must be a finite number when provided.');
     if (value.label != null && !isString(value.label)) errors.push(path + '.label must be a string when provided.');
     if (value.initial != null && typeof value.initial !== 'boolean') errors.push(path + '.initial must be a boolean when provided.');
+    if (value.last != null && typeof value.last !== 'boolean') errors.push(path + '.last must be a boolean when provided.');
     if (value.actions != null && !Array.isArray(value.actions)) errors.push(path + '.actions must be an array when provided.');
     return errors.length === 0;
   }

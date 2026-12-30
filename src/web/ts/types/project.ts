@@ -181,6 +181,8 @@ namespace GrafcetStudioProject {
     stepValue?: number;        // numeric address mode: CASE value (default number * 10)
     label?: string;
     initial?: boolean;
+    // "Last step" ticked (one per flow): the flow has run through after it and waits at the initial step again
+    last?: boolean;
     // Skip ticked: codegen SETs the flow's Skip bit at this step (stub condition CR2003)
     skip?: boolean;
     kind?: StepKind;

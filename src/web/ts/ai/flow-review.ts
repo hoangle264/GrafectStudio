@@ -93,6 +93,16 @@ namespace GrafcetStudioFlowReview {
       });
     });
 
+    // The last step: the one marked, else the only step nothing follows (a flow drawn before the mark existed).
+    const marked = steps.filter(function(s) { return !!s.last; });
+    if (marked.length > 1) findings.push({ severity: 'error', code: 'multiple-last-steps', message: 'Several steps are marked as the last step: ' + marked.map(stepName).join(', ') + '.', stepNumbers: marked.map(function(s) { return s.number || 0; }) });
+    const followed = new Set<string>();
+    transitions.forEach(function(t) {
+      if (neighbours(t.id, true, connections, parallelIds, stepIds).length) neighbours(t.id, false, connections, parallelIds, stepIds).forEach(function(id) { followed.add(id); });
+    });
+    const open = steps.filter(function(s) { return !followed.has(s.id); });
+    const lastIds = new Set((marked.length ? marked : open.length === 1 ? open : []).map(function(s) { return s.id; }));
+
     // Transitions: inputs, outputs, conditions
     const outgoingByStep = new Map<string, Transition[]>();
     const successors = new Map<string, Set<string>>();
@@ -101,7 +111,8 @@ namespace GrafcetStudioFlowReview {
       const to = neighbours(t.id, true, connections, parallelIds, stepIds);
       const name = 'Transition ' + (t.label || t.id);
       if (!from.length) findings.push({ severity: 'error', code: 'transition-no-input', message: name + ' has no input step.', transitionIds: [t.id] });
-      if (!to.length) findings.push({ severity: 'error', code: 'transition-no-output', message: name + ' has no output step.', transitionIds: [t.id] });
+      // After the last step a transition only holds the condition that ends the cycle.
+      if (!to.length && !from.some(function(id) { return lastIds.has(id); })) findings.push({ severity: 'error', code: 'transition-no-output', message: name + ' has no output step.', transitionIds: [t.id] });
       // An empty condition is valid: either "true" or an implicit wait for the previous step to complete.
       from.forEach(function(stepId) {
         outgoingByStep.set(stepId, (outgoingByStep.get(stepId) || []).concat([t]));
@@ -112,9 +123,14 @@ namespace GrafcetStudioFlowReview {
     });
 
     // Steps: the last step implicitly loops back to the initial step, so one step without an outgoing
-    // transition is the normal end of the cycle. Several of them usually means a transition is missing.
+    // transition is the normal end of the cycle. Several of them usually means a transition is missing;
+    // with the last step marked, any other one surely does.
     const terminal = steps.filter(function(s) { return !(outgoingByStep.get(s.id) || []).length; });
-    if (terminal.length > 1) findings.push({ severity: 'warning', code: 'multiple-ends', message: terminal.length + ' steps have no outgoing transition (' + terminal.map(stepName).join(', ') + '); only the last step of the cycle should end without one.', stepNumbers: terminal.map(function(s) { return s.number || 0; }) });
+    if (marked.length) {
+      terminal.filter(function(s) { return !lastIds.has(s.id); }).forEach(function(s) {
+        findings.push({ severity: 'error', code: 'missing-transition', message: stepName(s) + ' has no outgoing transition and is not the last step.', stepNumbers: [s.number || 0] });
+      });
+    } else if (terminal.length > 1) findings.push({ severity: 'warning', code: 'multiple-ends', message: terminal.length + ' steps have no outgoing transition (' + terminal.map(stepName).join(', ') + '); only the last step of the cycle should end without one.', stepNumbers: terminal.map(function(s) { return s.number || 0; }) });
     steps.forEach(function(s) {
       const outgoing = outgoingByStep.get(s.id) || [];
       const seen = new Map<string, string>();

@@ -44,7 +44,7 @@ function showGenerateCodeModal(): void {
 function codegenTabShown(): void {
   const panel = document.getElementById('codegen-main-panel');
   if (panel && !document.getElementById('cg-root')) cgBuildWizard(panel);
-  else cgShowUndeclaredNames();
+  else { cgShowUndeclaredNames(); cgShowChecks(); }
 }
 
 function cgBuildWizard(panel: HTMLElement): void {
@@ -136,6 +136,7 @@ function cgBuildWizard(panel: HTMLElement): void {
       </div>
 
       <div id="cg-names" class="cg-names" role="status" hidden></div>
+      <div id="cg-checks" class="cg-names cg-checks" role="status" hidden></div>
 
       <div class="cg-foot" data-step="1">
         <span class="cg-foot-spacer"></span>
@@ -178,6 +179,22 @@ function cgGoStep(step: number): void {
     el.classList.toggle('done', n < cgStep);
   });
   cgShowUndeclaredNames();
+  cgShowChecks();
+}
+
+/** What the host warned about in the last generation: listed in the Result step, the toast is gone too soon to act on it. */
+let cgChecks: string[] = [];
+
+function cgSetChecks(warnings: string[]): void {
+  cgChecks = warnings;
+  cgShowChecks();
+}
+
+function cgShowChecks(): void {
+  const box = document.getElementById('cg-checks');
+  if (!box) return;
+  box.hidden = cgStep !== 3 || !cgChecks.length;
+  box.innerHTML = box.hidden ? '' : `<strong>${cgChecks.length} cảnh báo</strong> (code vẫn được sinh)<ul>${cgChecks.map(text => `<li>${esc2(text)}</li>`).join('')}</ul>`;
 }
 
 /** Names in the flows (all but those left out of codegen) that are neither a variable nor a constant of the project, nor in `alsoKnown`. */

@@ -92,4 +92,42 @@ function getParallelPortMetrics(parallelBar: GraphUtilsParallelBar, options: Par
   return { ports, inset, gap, startX: parallelBar.x + inset, usableWidth };
 }
 
+interface LastStepReturn {
+  /** the transition after the last step */
+  from: string;
+  /** the initial step */
+  to: string;
+  points: Array<{ x: number; y: number }>;
+}
+
+const RETURN_SIDE = 30;   // left of everything the line passes
+const RETURN_LEG = 20;    // below the transition, above the initial step
+const RETURN_TRANS_LEG = 10;   // getPortXY: a transition's port is 10 past its bar
+
+/**
+ * The line from the transition after the step ticked "Last step" back up to the initial step, round the left side.
+ * Drawn only, never stored as a connection and never generated. Nothing for a transition the user connected on their
+ * own. A MacroStep flow returns to the flow that calls it, so callers do not ask for one there.
+ */
+function lastStepReturns(diagram: GrafcetStudioProject.DiagramState & { parallels?: GraphUtilsParallelBar[] }): LastStepReturn[] {
+  const steps = diagram.steps || [], transitions = diagram.transitions || [], connections = diagram.connections || [];
+  const parallels = diagram.parallels || [];
+  const last = steps.find(s => s.last), initial = steps.find(s => s.initial);
+  if (!last || !initial) return [];
+  const to = { x: (initial.x ?? 0) + SW / 2, y: initial.y ?? 0 };
+  const boxes = steps.map(s => ({ x: s.x ?? 0, y: s.y ?? 0, h: SH }))
+    .concat(transitions.map(t => ({ x: t.x ?? 0, y: t.y ?? 0, h: TH })))
+    .concat(parallels.map(p => ({ x: p.x, y: Number(p.y) || 0, h: PH * 2 + 4 })));
+  return transitions
+    .filter(t => !connections.some(c => c.from === t.id)
+      && resolveStepsThrough(t.id, 'upstream', connections, steps, parallels).indexOf(last) >= 0)
+    .map(t => {
+      const from = { x: (t.x ?? 0) + TW / 2, y: (t.y ?? 0) + TH + RETURN_TRANS_LEG };
+      const bottom = from.y + RETURN_LEG, top = to.y - RETURN_LEG;
+      const passed = boxes.filter(b => b.y <= Math.max(top, bottom) && b.y + b.h >= Math.min(top, bottom));
+      const side = Math.min(from.x, to.x, ...passed.map(b => b.x)) - RETURN_SIDE;
+      return { from: t.id, to: initial.id, points: [from, { x: from.x, y: bottom }, { x: side, y: bottom }, { x: side, y: top }, { x: to.x, y: top }, to] };
+    });
+}
+
 window.getParallelPortMetrics = getParallelPortMetrics;

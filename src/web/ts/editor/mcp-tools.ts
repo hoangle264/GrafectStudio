@@ -105,7 +105,7 @@ function mcpDiagram(meta: GrafcetStudioProject.DiagramMeta): unknown {
     transitions: content.transitions || [],
     connections: content.connections || [],
     structuralFindings: aiFlowReviewRun(meta.id).findings,
-    conventions: 'Empty transition condition is valid (true, or wait for the previous step to complete). The last step implicitly loops back to the initial step. An empty structuralFindings list means the app found no structural problem.'
+    conventions: 'Empty transition condition is valid (true, or wait for the previous step to complete). The last step (last: true, at most one; else the only step nothing follows) loops back to the initial step without a drawn connection, so the transition after it has no target step. An empty structuralFindings list means the app found no structural problem.'
   };
 }
 

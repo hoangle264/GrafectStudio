@@ -44,6 +44,10 @@ run('payload carries the flow variable and the step tags for the C# side', () =>
   return [flow.flowVariable && flow.flowVariable.label, flow.diagram.activeWordTag, flow.diagram.completeWordTag, flow.diagram.activeWord].join('|');
 }, 'OK TransferShaft|TransferShaft.ActiveWord|TransferShaft.CompleteWord|');
 
+run('payload carries the last step mark', () =>
+  P.buildCSharpUnitPayload(context('word', linked, [step('a', 1), Object.assign(step('b', 2), { last: true })]), 'Keyence', 'u1').flows[0].steps.map(s => s.last).join(' '),
+  'OK false true');
+
 run('numeric mode: the step register is StepNo',
   () => P.buildCSharpUnitPayload(context('numeric', linked, [step('a', 1), step('b', 2)]), 'Keyence', 'u1').flows[0].diagram.activeWordTag,
   'OK TransferShaft.StepNo');

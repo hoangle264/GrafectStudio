@@ -285,6 +285,7 @@
     assignNumber(result, 'number', raw.number);
     assignString(result, 'label', raw.label);
     assignBoolean(result, 'initial', raw.initial !== undefined ? raw.initial : raw.isInitial);
+    assignBoolean(result, 'last', raw.last);
     assignNumber(result, 'x', raw.x);
     assignNumber(result, 'y', raw.y);
     assignNumber(result, 'w', raw.w);

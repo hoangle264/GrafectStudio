@@ -485,6 +485,10 @@
         else usedNumbers[String(n)] = 'given twice in this proposal';
       }
     });
+    const markedLast = existing.steps.concat(flow.steps || []).filter(function(s) { return s.last === true; });
+    if (markedLast.length > 1) {
+      errors.push('A flow has one last step; steps ' + markedLast.map(function(s) { return s.number ?? s.id; }).join(', ') + ' would all be marked last.');
+    }
     (flow.transitions || []).forEach(function(transition, index) {
       const transitionId = trimString(transition.id);
       if (!transitionId) errors.push('Flow transition ' + index + ' requires a non-empty id.');

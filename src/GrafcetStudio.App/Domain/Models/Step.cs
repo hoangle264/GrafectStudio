@@ -24,6 +24,7 @@ public class Step
         Kind = other.Kind;
         MacroFlowId = other.MacroFlowId;
         IsInitial = other.IsInitial;
+        IsMarkedLast = other.IsMarkedLast;
         ExecAddress = other.ExecAddress;
         DoneAddress = other.DoneAddress;
         StepValue = other.StepValue;
@@ -48,6 +49,14 @@ public class Step
 
     [JsonPropertyName("initial")]
     public bool IsInitial { get; init; }
+
+    /// <summary>
+    /// Ticked "Last step" in the step properties: the flow has run through after this step and goes back to waiting at
+    /// the initial step. No code activates the initial step from here; the flow's start rung decides when it runs again.
+    /// Not the same as <see cref="ResolvedStep.IsLast"/>, the position in the generated order.
+    /// </summary>
+    [JsonPropertyName("last")]
+    public bool IsMarkedLast { get; init; }
 
     [JsonPropertyName("execAddress")]
     public string? ExecAddress { get; init; }

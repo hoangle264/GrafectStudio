@@ -39,6 +39,8 @@ interface DrawioOptions {
   stepNumberText?: (s: DrawioStep) => string;
   /** ids of the pages in the same file: a macro step whose macroFlowId is one of them links to that page */
   linkPageIds?: ReadonlySet<string>;
+  /** a MacroStep flow returns to its caller: no line from the last step back to the initial step */
+  macroStep?: boolean;
 }
 
 interface DrawioPage {
@@ -47,6 +49,7 @@ interface DrawioPage {
   name: string;
   state: DrawioState;
   stepNumberText?: (s: DrawioStep) => string;
+  macroStep?: boolean;
 }
 
 type DrawioScope = 'diagram' | 'unit' | 'project';
@@ -64,6 +67,8 @@ const DRAWIO_MODEL_ATTRS = 'grid="1" gridSize="10" guides="1" tooltips="1" conne
 const DRAWIO_STYLE_STEP = 'rounded=0;whiteSpace=wrap;html=1;recursiveResize=0;';
 const DRAWIO_STYLE_STEP_INITIAL = 'shape=ext;double=1;';
 const DRAWIO_STYLE_STEP_MACRO = 'shape=process;direction=south;';
+const DRAWIO_STYLE_LAST_BAR = 'shape=line;strokeWidth=2.5;connectable=0;';
+const DRAWIO_LAST_BAR_H = 4, DRAWIO_LAST_BAR_UP = 5, DRAWIO_LAST_BAR_PAD = 5;   // canvas.js buildStepEl
 const DRAWIO_STYLE_TRANSITION = 'fillColor=#000000;labelPosition=right;align=left;verticalLabelPosition=middle;verticalAlign=middle;spacingLeft=8;';
 const DRAWIO_STYLE_ACTION = 'align=left;whiteSpace=wrap;html=1;spacingLeft=4;';
 const DRAWIO_STYLE_PARALLEL = 'shape=partialRectangle;top=1;bottom=1;left=0;right=0;fillColor=none;strokeWidth=2;' +
@@ -76,6 +81,7 @@ const DRAWIO_PAGE_NAME_SEP = ' / ';
 const DRAWIO_STYLE_EDGE = 'edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;';
 const DRAWIO_ARROW_NONE = 'endArrow=none;';
 const DRAWIO_ARROW_LOOP = 'endArrow=classic;';
+const DRAWIO_STYLE_RETURN = 'dashed=1;';
 // Same as canvas.js buildConnEl / buildParEl
 const DRAWIO_LOOP_OFFSET = 70;
 const DRAWIO_UTURN = 20;
@@ -121,7 +127,8 @@ async function exportDrawio(): Promise<void> {
       id: d.id,
       name: scope === 'project' && unitName(d) ? unitName(d) + DRAWIO_PAGE_NAME_SEP + d.name : d.name,
       state: data.state as DrawioState,
-      stepNumberText: numeric && typeof getStepValue === 'function' ? s => String(getStepValue(s)) : undefined
+      stepNumberText: numeric && typeof getStepValue === 'function' ? s => String(getStepValue(s)) : undefined,
+      macroStep: d.diagramType === 'MacroStep'
     });
   });
   if (!pages.length) { toast('Nothing to export'); return; }
@@ -171,7 +178,7 @@ function buildDrawioXml(state: DrawioState, diagramName: string, opts: DrawioOpt
 function buildDrawioPagesXml(pages: DrawioPage[]): string {
   const linkPageIds = new Set(pages.map(p => p.id));
   return drawioFileXml(pages.map(p => drawioDiagramXml(p.state, p.name, {
-    diagramId: p.id, stepNumberText: p.stepNumberText, linkPageIds
+    diagramId: p.id, stepNumberText: p.stepNumberText, linkPageIds, macroStep: p.macroStep
   })));
 }
 
@@ -192,12 +199,23 @@ function drawioDiagramXml(state: DrawioState, diagramName: string, opts: DrawioO
     verts.push(drawioStepCell(s, ids, opts));
     const act = drawioActionCell(s, ids);
     if (act) verts.push(act);
+    if (s.last) verts.push({
+      id: ids.lastBar(s.id), value: '', style: DRAWIO_STYLE_LAST_BAR, parent: ids.cell(s.id),
+      x: DRAWIO_LAST_BAR_PAD, y: SH - DRAWIO_LAST_BAR_UP - DRAWIO_LAST_BAR_H / 2, w: SW - DRAWIO_LAST_BAR_PAD * 2, h: DRAWIO_LAST_BAR_H
+    });
   });
   transitions.forEach(t => verts.push(drawioTransitionCell(t, ids)));
   parallels.forEach(p => verts.push(drawioParallelCell(p, ids)));
   const edges = connections
     .map(c => drawioEdgeCell(c as DrawioConnection, state, ids))
     .filter((e): e is DrawioEdge => !!e);
+  if (!opts.macroStep) lastStepReturns(state).forEach(r => {
+    const from = drawioPort(r.from, 'bottom', state), to = drawioPort(r.to, 'top', state);
+    if (from && to) edges.push({
+      id: ids.lastReturn(r.from), source: ids.cell(r.from), target: ids.cell(r.to), from, to,
+      points: drawioCleanPath([from.anchor, ...r.points, to.anchor]).slice(1, -1), backward: true, dashed: true
+    });
+  });
 
   // Move everything so the top-left of the diagram sits at the margin (absolute geometry only).
   const xs: number[] = [], ys: number[] = [];
@@ -246,7 +264,7 @@ function drawioRel(n: number): string {
 // ───────────────────────────────────────────────────────────
 //  IDS — the app's ids, unless one is "0"/"1" (draw.io's own root cells) or taken
 // ───────────────────────────────────────────────────────────
-type DrawioIdMap = { cell(appId: string): string; action(stepId: string): string };
+type DrawioIdMap = { cell(appId: string): string; action(stepId: string): string; lastBar(stepId: string): string; lastReturn(transitionId: string): string };
 
 function drawioIdMap(state: DrawioState): DrawioIdMap {
   const used = new Set<string>(['0', '1']);
@@ -265,6 +283,8 @@ function drawioIdMap(state: DrawioState): DrawioIdMap {
   const actions = new Map<string, string>();
   (state.steps || []).forEach(s => actions.set(s.id, take('A_' + s.id)));
   return {
+    lastBar: stepId => take('L_' + stepId),
+    lastReturn: transitionId => take('R_' + transitionId),
     cell: appId => map.get(appId) || appId,
     action: stepId => actions.get(stepId) || 'A_' + stepId
   };
@@ -365,10 +385,11 @@ interface DrawioEdge {
   to: DrawioPort;
   points: DrawioPoint[];
   backward: boolean;
+  dashed?: boolean;
 }
 
 function drawioEdgeXml(e: DrawioEdge, dx: number, dy: number): string {
-  const style = DRAWIO_STYLE_EDGE + (e.backward ? DRAWIO_ARROW_LOOP : DRAWIO_ARROW_NONE) +
+  const style = DRAWIO_STYLE_EDGE + (e.backward ? DRAWIO_ARROW_LOOP : DRAWIO_ARROW_NONE) + (e.dashed ? DRAWIO_STYLE_RETURN : '') +
     'exitX=' + drawioRel(e.from.rx) + ';exitY=' + drawioRel(e.from.ry) + ';exitDx=0;exitDy=0;' +
     'entryX=' + drawioRel(e.to.rx) + ';entryY=' + drawioRel(e.to.ry) + ';entryDx=0;entryDy=0;';
   const pts = e.points.length

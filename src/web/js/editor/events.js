@@ -652,7 +652,9 @@ const onKey = (e) => {
     if (typeof monitorKey === 'function') monitorKey(e);
     return;
   }
-  if (isEditableTarget(e)) return;
+  // A checkbox of the step panel keeps the focus after a click and has no undo of its own: undo and redo reach the diagram.
+  const undoKey = mod && (key === 'z' || key === 'y') && !!e.target.closest?.('#step-props input[type=checkbox]');
+  if (isEditableTarget(e) && !undoKey) return;
 
   if (keyToolMap[key] && !mod && !e.altKey) setTool(keyToolMap[key]);
   if (key === 'f' && !mod) fitView();
