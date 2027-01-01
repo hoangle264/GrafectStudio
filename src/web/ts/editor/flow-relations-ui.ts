@@ -116,7 +116,7 @@ const FH = GrafcetStudioFlowHandshake.api;
 let frHandshakes: GrafcetStudioFlowHandshake.Handshake[] = [];
 
 /** How the view is laid out, kept between sessions: groups folded in the side list, panels hidden. Keys are lower case. */
-interface FrViewPrefs { collapsed: string[]; hidden: string[]; }
+interface FrViewPrefs { collapsed: string[]; hidden: string[]; /** Shown although the view would leave it out by itself. */ shown: string[]; }
 const FR_PREFS_KEY = 'gf2-flow-relations-view';
 
 function frPrefs(): FrViewPrefs {
@@ -124,10 +124,11 @@ function frPrefs(): FrViewPrefs {
     const raw = JSON.parse(localStorage.getItem(FR_PREFS_KEY) || '{}');
     return {
       collapsed: Array.isArray(raw.collapsed) ? raw.collapsed.map(String) : [],
-      hidden: Array.isArray(raw.hidden) ? raw.hidden.map(String) : []
+      hidden: Array.isArray(raw.hidden) ? raw.hidden.map(String) : [],
+      shown: Array.isArray(raw.shown) ? raw.shown.map(String) : []
     };
   } catch (e) {
-    return { collapsed: [], hidden: [] };
+    return { collapsed: [], hidden: [], shown: [] };
   }
 }
 
@@ -207,7 +208,7 @@ function receiveFlowRelations(message: FrMessage): void {
     frSteps = frCollectSteps(message.model);
     frHandshakes = FH.find(message.model, frSteps);
     const order = ['error', 'warning', 'note'];
-    message.issues = (message.issues || []).concat(FR.stepFindings(message.model, frSteps), FH.findings(frHandshakes))
+    message.issues = (message.issues || []).concat(frDiagramFindings(message.model, frSteps))
       .map((issue, i) => ({ issue, i }))
       .sort((a, b) => order.indexOf(a.issue.severity) - order.indexOf(b.issue.severity) || a.i - b.i)
       .map(x => x.issue);
@@ -230,6 +231,8 @@ function receiveFlowRelations(message: FrMessage): void {
   const model = message.model;
   if (model && !(state.selected && FR.findFlow(model, state.selected))) {
     state.selected = model.flows.length ? model.flows[0].code : '';
+    // A workbook opened for the first time: the whole machine first, when there is more than one flow to see.
+    if (message.mode !== 'check' && message.mode !== 'save' && state.group === null && model.flows.length > 1) state.overview = true;
   }
   if (model && state.group !== null && !FR.groupList(model).some(g => frSame(g.name, state.group || ''))) state.group = null;
   if (message.mode !== 'check' && message.mode !== 'save' && frPendingDraft && frLoadPendingDraft(state)) return;
@@ -246,30 +249,32 @@ interface FrDiagramState { steps?: GrafcetStudioProject.Step[]; transitions?: Gr
  * The steps of the given flows' diagrams: number, label, Numeric register value, the address that means "has finished
  * this step" (worked out as code generation does; see docs/DESIGN_FLOW_STRUCT.md), the signals its actions hold and what
  * the transitions after it test. The open diagram is read as it is on screen, the others as last saved.
+ * named: the flows whose signals the diagrams may write as an address.
  */
-function frCollectSteps(model: FrModel, codes: string[] = model.flows.map(f => f.code)): Record<string, FrFlowSteps | null> {
+function frCollectSteps(model: FrModel, codes: string[] = model.flows.map(f => f.code), named: string[] = codes): Record<string, FrFlowSteps | null> {
   const result: Record<string, FrFlowSteps | null> = {};
   const all = (project && project.diagrams) || [];
   const matched = FR.matchDiagrams(model, all);
   const payload = GrafcetStudioCodegenPayload.api;
-  const flows = codes.map(function(code) {
+  const withVariable = (code: string) => {
     const ref = matched[code];
     const diagram = ref ? all.find(d => d.id === ref.id) : undefined;
     return { code, diagram, variable: diagram ? payload.flowVariable(project, diagram) : null };
-  });
+  };
+  const flows = codes.map(withVariable);
   // An action or a condition may use the address a flow signal is mapped to (MR500 for A.M1).
   const names = new Map<string, string>();
-  flows.forEach(f => Object.entries(f.variable ? f.variable.members : {}).forEach(([member, address]) => names.set(address.toLowerCase(), f.code + '.' + member)));
+  flows.concat(named.filter(c => codes.indexOf(c) < 0).map(withVariable)).forEach(f => Object.entries(f.variable ? f.variable.members : {}).forEach(([member, address]) => names.set(address.toLowerCase(), f.code + '.' + member)));
   const resolve = (name: string): string => names.get(name.toLowerCase()) || name;
   flows.forEach(function({ code, diagram, variable }) {
     if (!diagram) { result[code] = null; return; }
     const data = (diagram.id === activeDiagramId ? state : (loadDiagramData(diagram.id) || {}).state) as unknown as FrDiagramState | undefined;
     const steps = ((data && data.steps) || []).filter(step => Number(step.number) > 0);
     const connections = (data && data.connections) || [], bars = (data && data.parallels) || [];
-    const ways = new Map<string, Array<GrafcetStudioFlowRelations.SignalTest[] | null>>();
+    const ways = new Map<string, Array<{ id: string; tests: GrafcetStudioFlowRelations.SignalTest[] | null }>>();
     ((data && data.transitions) || []).forEach(function(t) {
       const tests = FH.testsOf(t.condition || '', resolve);
-      resolveStepsThrough(t.id, 'upstream', connections, steps, bars).forEach(s => ways.set(s.id, (ways.get(s.id) || []).concat([tests])));
+      resolveStepsThrough(t.id, 'upstream', connections, steps, bars).forEach(s => ways.set(s.id, (ways.get(s.id) || []).concat([{ id: t.id, tests }])));
     });
     const mode = String(diagram.addressMode || 'bool').toLowerCase();
     result[code] = {
@@ -278,10 +283,11 @@ function frCollectSteps(model: FrModel, codes: string[] = model.flows.map(f => f
       register: mode === 'numeric' ? payload.flowMemberTag(variable || code, 'StepNo') : '',
       steps: steps.map(function(step) {
         let done = '';
+        const out = ways.get(step.id) || [];
         try { done = payload.resolveStepAddress(step, diagram, undefined, variable || code).doneAddress; } catch (e) { done = ''; }
         return {
           number: Number(step.number), label: String(step.label || ''), value: payload.resolveStepValue(step), done,
-          holds: FH.holdsOf(step.actions, resolve), ways: ways.get(step.id) || []
+          holds: FH.holdsOf(step.actions, resolve), ways: out.map(w => w.tests), wayIds: out.map(w => w.id)
         };
       }).sort((a, b) => a.number - b.number)
     };
@@ -289,9 +295,15 @@ function frCollectSteps(model: FrModel, codes: string[] = model.flows.map(f => f
   return result;
 }
 
+/** Check 22 of the wait points outside the handshakes. */
+function frWaitFindings(model: FrModel, steps: Record<string, FrFlowSteps | null>, handshakes: GrafcetStudioFlowHandshake.Handshake[]): FrIssue[] {
+  return GrafcetStudioFlowWaits.api.findings(model, steps, (row, flow) => FH.hasRow(handshakes, row, flow));
+}
+
 /** The findings that need the diagrams: checks 17, 18 and 20 to 24. */
 function frDiagramFindings(model: FrModel, steps: Record<string, FrFlowSteps | null>): FrIssue[] {
-  return FR.stepFindings(model, steps).concat(FH.findings(FH.find(model, steps)));
+  const handshakes = FH.find(model, steps);
+  return FR.stepFindings(model, steps).concat(FH.findings(handshakes), frWaitFindings(model, steps, handshakes));
 }
 
 // ---- Wait marks on the GRAFCET canvas (docs/DESIGN_FLOW_RELATIONS_V2.md, section 5) --------------------
@@ -321,7 +333,7 @@ function frCanvasMarks(diagramId: string): GrafcetStudioFlowRelations.DiagramMar
   const model = frCanvas.model;
   const matched = FR.matchDiagrams(model, (project && project.diagrams) || []);
   const code = Object.keys(matched).find(k => { const d = matched[k]; return !!d && d.id === diagramId; });
-  return code ? Object.assign(FR.diagramMarks(model, code), { problems: frCanvasProblems(model, code) }) : null;
+  return code ? Object.assign(FR.diagramMarks(model, code), frCanvasChecks(model, code)) : null;
 }
 
 function frStepsOf(code: string): FrFlowSteps | null {
@@ -525,6 +537,7 @@ function frOnClick(event: Event): void {
       if (place) { frTrail = frTrail.slice(0, -1); frShowPlace(frState, place); }
     }
     else if (action === 'filter-clear') frOnFilterKey('Escape');
+    else if (action === 'ov-external') { frSetOverviewExternal(actionEl.getAttribute('aria-pressed') !== 'true'); frRender(); }
     else if (action === 'ov-toggle') { frTogglePref('hidden', 'ov-' + (actionEl.dataset.var || '')); frRender(); }
     else if (action === 'ov-group') { frTogglePref('hidden', 'ovg-' + (actionEl.dataset.group || '')); frRender(); }
     else if (action === 'toggle-group') { frTogglePref('collapsed', actionEl.dataset.group || ''); frRender(); }

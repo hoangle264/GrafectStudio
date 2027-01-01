@@ -137,51 +137,53 @@ function renderEl() {
   if(typeof plcMonitorApplyMarks==='function') plcMonitorApplyMarks();
 }
 
-// Wait points of Tools › Flow Relations (docs/DESIGN_FLOW_RELATIONS_V2.md, section 5), drawn by the steps; read
-// only, never part of the diagram or of an export.
-//  - a step this flow waits at: a violet tick under it and "wait T2.S2.Done" (before any branch: every way out waits);
+// Wait points of Tools › Flow Relations (docs/DESIGN_FLOW_RELATIONS_V2.md, section 5), read only, never part of the
+// diagram or of an export. The transition is what makes the flow wait, so the marks follow its condition:
+//  - it tests what the sheet asks for: a small violet ⇄ (handshake) or ← (another flow);
+//  - it does not: in amber "⚠ Excel: wait A.M1"; another way out of the step does: in violet "no wait A.M1".
+// By the steps:
 //  - a step another flow waits for: a dashed violet outline and "T3 waits for this step";
-//  - a step that does not do its part of a handshake: in amber after the wait ("⚠ No action A.M1").
+//  - a step that does not do its part of a handshake: in amber ("⚠ No action A.M1").
 const REL_MARK_MAX = 44;
 function buildRelationMarks(layer){
   if(typeof frCanvasMarks!=='function') return;
   let marks=null;
   try { marks=frCanvasMarks(activeDiagramId); } catch(e) { marks=null; }
   if(!marks) return;
-  const problems=marks.problems||[];
-  if(!marks.waits.length && !marks.waitedOn.length && !problems.length) return;
+  const problems=marks.problems||[], transitions=marks.transitions||[];
+  if(!transitions.length && !marks.waitedOn.length && !problems.length) return;
   const stepOf=n=>state.steps.find(s=>Number(s.number)===n);
-  const text=(cls,x,y,anchor,m)=>{
+  const cut=t=>t.length>REL_MARK_MAX ? t.slice(0,REL_MARK_MAX-1)+'…' : t;
+  // parts: [class, text] one after the other
+  const text=(cls,x,y,anchor,title,parts)=>{
     const t=svgE('text'); t.setAttribute('class','rel-mark-txt'+(cls?' '+cls:''));
     t.setAttribute('x',x); t.setAttribute('y',y); t.setAttribute('text-anchor',anchor);
-    t.textContent=m.text.length>REL_MARK_MAX ? m.text.slice(0,REL_MARK_MAX-1)+'…' : m.text;
-    const tip=svgE('title'); tip.textContent=m.title; t.appendChild(tip);
+    parts.forEach(([part,value],i)=>{
+      const span=svgE('tspan'); if(part) span.setAttribute('class',part);
+      if(i) span.setAttribute('dx','8');
+      span.textContent=cut(value); t.appendChild(span);
+    });
+    const tip=svgE('title'); tip.textContent=title; t.appendChild(tip);
     return t;
   };
   const g=svgE('g'); g.setAttribute('class','rel-marks');
-  const waitTexts={};
   marks.waitedOn.forEach(m=>{
     const s=stepOf(m.step); if(!s) return;
     const box=svgE('rect'); box.setAttribute('class','rel-mark-src');
     box.setAttribute('x',s.x-4); box.setAttribute('y',s.y-4); box.setAttribute('width',SW+8); box.setAttribute('height',SH+8); box.setAttribute('rx','4');
     g.appendChild(box);
-    g.appendChild(text('by', s.x+SW/2-10, s.y+SH+16, 'end', m));
+    g.appendChild(text('by', s.x+SW/2-10, s.y+SH+16, 'end', m.title, [['',m.text]]));
   });
-  marks.waits.forEach(m=>{
-    const s=stepOf(m.step); if(!s) return;
-    const cx=s.x+SW/2, y=s.y+SH+12;
-    const bar=svgE('rect'); bar.setAttribute('class','rel-mark-bar');
-    bar.setAttribute('x',cx-9); bar.setAttribute('y',y-2); bar.setAttribute('width',18); bar.setAttribute('height',4); bar.setAttribute('rx','1');
-    g.appendChild(bar);
-    g.appendChild(waitTexts[m.step]=text('', cx+14, y+4, 'start', m));
+  transitions.forEach(m=>{
+    const t=state.transitions.find(t=>t.id===m.id); if(!t) return;
+    const parts=[['rel-mark-sign',m.sign],['',m.note],['bad',m.missing]].filter(p=>p[1]);
+    if(!parts.length) return;
+    const x=t.x+TW+8+(t.condition ? stepAddrTextWidth(t.condition)+8 : 0);
+    g.appendChild(text('', x, t.y+7, 'start', m.title, parts));
   });
   problems.forEach(m=>{
     const s=stepOf(m.step); if(!s) return;
-    const wait=waitTexts[m.step];
-    if(!wait){ g.appendChild(text('bad', s.x+SW/2+14, s.y+SH+16, 'start', m)); return; }
-    const part=svgE('tspan'); part.setAttribute('class','bad'); part.setAttribute('dx','10'); part.textContent=m.text;
-    wait.insertBefore(part, wait.lastChild);
-    wait.lastChild.textContent+='\n'+m.title;
+    g.appendChild(text('bad', s.x+SW/2+14, s.y+SH+16, 'start', m.title, [['',m.text]]));
   });
   layer.appendChild(g);
 }

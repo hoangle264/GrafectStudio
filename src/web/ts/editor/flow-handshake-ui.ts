@@ -208,17 +208,20 @@ function frSubmitHandshake(state: FrState, sheets: FrSheets, form: FrHandshakeFo
 // ---- Canvas and Generate Code ------------------------------------------------------------------------------
 
 /**
- * What the open diagram still lacks for its handshakes, drawn by its steps. Runs at each redraw of the canvas, so only
- * the flows that share a milestone with this one are read, and a diagram that is not open only when its text changed.
+ * The open diagram against its wait points and handshakes, drawn by its steps and transitions. Runs at each redraw of
+ * the canvas, so only the flows this one waits for or that wait for it are read, and a diagram that is not open only
+ * when its text changed.
  */
 let frCanvasCache: { model: FrModel | null; steps: Record<string, { text: string | null; info: FrFlowSteps | null }> } = { model: null, steps: {} };
-function frCanvasProblems(model: FrModel, code: string): GrafcetStudioFlowRelations.StepMark[] {
-  const rows = FH.waitRows(model).filter(r => frSame(r.source, code) || frSame(r.target, code));
-  if (!rows.length) return [];
+function frCanvasChecks(model: FrModel, code: string): Pick<GrafcetStudioFlowRelations.DiagramMarks, 'problems' | 'transitions'> {
+  const others = model.relations.filter(r => r.var === 'Wait').reduce<string[]>(function(all, r) {
+    const mine = frSame(r.source, code) ? r.targets : r.targets.some(t => frSame(t, code)) ? [r.external ? '' : r.source] : [];
+    return all.concat(mine.map(c => (FR.findFlow(model, c) || { code: '' }).code));
+  }, []).filter((c, i, all) => c && !frSame(c, code) && all.indexOf(c) === i);
+  if (!others.length && !model.relations.some(r => r.var === 'Wait' && r.targets.some(t => frSame(t, code)))) return {};
   if (frCanvasCache.model !== model) frCanvasCache = { model, steps: {} };
-  const others = rows.map(r => frSame(r.source, code) ? r.target : r.source).filter((c, i, all) => all.indexOf(c) === i);
   const matched = FR.matchDiagrams(model, (project && project.diagrams) || []);
-  const steps = frCollectSteps(model, [code]);
+  const steps = frCollectSteps(model, [code], [code].concat(others));
   others.forEach(function(other) {
     const diagram = matched[other];
     const text = diagram ? GrafcetStudioStorePersistence.readDiagramText(diagram.id) : null;
@@ -226,13 +229,23 @@ function frCanvasProblems(model: FrModel, code: string): GrafcetStudioFlowRelati
     if (!cached || cached.text !== text) frCanvasCache.steps[other] = { text, info: frCollectSteps(model, [other, code])[other] };
     steps[other] = frCanvasCache.steps[other].info;
   });
-  return FH.stepMarks(FH.find(model, steps), code);
+  const handshakes = FH.find(model, steps, code);
+  const waits = GrafcetStudioFlowWaits.api.marks(model, steps, code, row => FH.hasRow(handshakes, row, code));
+  const problems = FH.stepMarks(handshakes, code);
+  waits.steps.forEach(function(mark) {
+    const own = problems.find(p => p.step === mark.step);
+    if (own) { own.text += ', ' + mark.text.replace('⚠ ', ''); own.title += '\n' + mark.title; }
+    else problems.push(mark);
+  });
+  return { problems, transitions: waits.transitions };
 }
 
 /** One line for the checks of Generate Code when the handshakes of the linked workbook and the diagrams differ. */
 function frGenerateNotes(): string[] {
   const link = typeof wbLink === 'function' ? wbLink() : null;
   if (!frCanvas || !link || !GrafcetStudioWorkbookSync.api.samePath(frCanvas.path, link.path)) return [];
-  const text = FH.summary(FH.find(frCanvas.model, frCollectSteps(frCanvas.model)));
+  const steps = frCollectSteps(frCanvas.model);
+  const handshakes = FH.find(frCanvas.model, steps);
+  const text = FH.summary(handshakes, frWaitFindings(frCanvas.model, steps, handshakes));
   return text ? [text] : [];
 }

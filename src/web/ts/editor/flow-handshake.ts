@@ -193,9 +193,13 @@ namespace GrafcetStudioFlowHandshake {
     return result;
   }
 
-  /** The handshakes of the Relations sheet, with what is wrong in each. steps: by flow code, null without a diagram. */
-  export function find(model: Model, steps: StepsByFlow): Handshake[] {
-    const rows = waitRows(model);
+  /**
+   * The handshakes of the Relations sheet, with what is wrong in each. steps: by flow code, null without a diagram.
+   * only: just those of this flow. A row names both its flows, so the rows of other pairs cannot change the answer.
+   */
+  export function find(model: Model, steps: StepsByFlow, only?: string): Handshake[] {
+    const all = waitRows(model);
+    const rows = only === undefined ? all : all.filter(r => same(r.source, only) || same(r.target, only));
     const used = new Set<string>();
     const result: Handshake[] = [];
     const take = function(c: Candidate): void {
@@ -214,7 +218,7 @@ namespace GrafcetStudioFlowHandshake {
       result.push(h);
     };
     candidates(rows, steps).forEach(take);
-    withoutGive(rows, rows.filter(r => !used.has(rowKey(r))), steps).forEach(take);
+    withoutGive(all, rows.filter(r => !used.has(rowKey(r))), steps).forEach(take);
     const order = (h: Handshake) => Math.min(...rowsOf(h).map(r => r.row));
     return result.sort((a, b) => order(a) - order(b));
   }
@@ -325,11 +329,14 @@ namespace GrafcetStudioFlowHandshake {
     return list.reduce<Issue[]>((all, h) => all.concat(h.problems.map(p => FR.issue('Relations', p.row, 'warning', p.check, p.message, p.flows))), []);
   }
 
-  /** What the diagram of this flow still lacks, one mark per step for the canvas. */
+  /**
+   * What the steps of this flow's diagram still lack, one mark per step for the canvas. Check 22 is about a transition
+   * and is marked there (flow-waits.ts).
+   */
   export function stepMarks(list: Handshake[], code: string): GrafcetStudioFlowRelations.StepMark[] {
     const marks: GrafcetStudioFlowRelations.StepMark[] = [];
     list.forEach(h => h.problems.forEach(function(p) {
-      if (!p.diagram || !p.diagram.step || !same(p.diagram.flow, code)) return;
+      if (p.check === 22 || !p.diagram || !p.diagram.step || !same(p.diagram.flow, code)) return;
       const step = p.diagram.step;
       const mark = marks.find(m => m.step === step);
       if (mark) { mark.text += ', ' + p.short.replace(/^(No|Also) /, word => word.toLowerCase()); mark.title += '\n' + p.message; }
@@ -338,12 +345,15 @@ namespace GrafcetStudioFlowHandshake {
     return marks;
   }
 
-  /** One line for Generate Code, '' when the sheet and the diagrams agree. Code is made from the diagrams either way. */
-  export function summary(list: Handshake[]): string {
-    const problems = list.reduce<Problem[]>((all, h) => all.concat(h.problems), []);
+  /**
+   * One line for Generate Code, '' when the sheet and the diagrams agree. Code is made from the diagrams either way.
+   * waits: the findings of the wait points outside the handshakes (flow-waits.ts).
+   */
+  export function summary(list: Handshake[], waits: Issue[] = []): string {
+    const problems = list.reduce<Array<{ flows: string[] }>>((all, h) => all.concat(h.problems), []).concat(waits);
     if (!problems.length) return '';
     const flows = problems.reduce<string[]>((all, p) => all.concat(p.flows.filter(f => all.indexOf(f) < 0)), []);
-    return `Flow Relations: ${problems.length} thing${problems.length > 1 ? 's' : ''} to fix in the handshakes of ${flows.join(', ')}. Open Tools › Flow Relations to see ${problems.length > 1 ? 'them' : 'it'}.`;
+    return `Flow Relations: ${problems.length} thing${problems.length > 1 ? 's' : ''} to fix in the ${waits.length ? 'wait points' : 'handshakes'} of ${flows.join(', ')}. Open Tools › Flow Relations to see ${problems.length > 1 ? 'them' : 'it'}.`;
   }
 
   // ---- Editing the sheet -----------------------------------------------------------------------------------

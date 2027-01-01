@@ -4,14 +4,39 @@
 // band with columns of its own, so the page is as wide as the longest group, not as the whole machine in a row. One wire
 // per pair of flows; a handshake has a wire of its own with a ⇄ button that opens it.
 
-/** One band: a group (name null when the machine has no groups) and its flows in columns, left to right in start order. */
+/**
+ * One band: a group (name null when the machine has no groups) and its flows in columns, left to right in start order.
+ * The external signals its flows read, when shown, are a column of their own before them (keys of frOverviewSignals).
+ */
 interface FrBand { name: string | null; count: number; layers: string[][]; }
 let frBands: FrBand[] = [];
+/** External signals on the page: each band that reads one has its own box for it, so no wire leaves the band. */
+interface FrSignalBox { key: string; signal: string; band: number; edges: GrafcetStudioFlowRelations.ExternalEdge[]; }
+let frOverviewSignals: FrSignalBox[] = [];
+/** More wires than this from external signals hide the flows: they are then left out until asked for. */
+const FR_OV_EXTERNAL_MAX = 12;
 /** Wires of the page, drawn once the boxes are laid out. */
 let frOverviewEdges: GrafcetStudioFlowRelations.OverviewEdge[] = [];
 
 function frOverviewShown(key: string): boolean {
   return frPrefs().hidden.indexOf(key.toLowerCase()) < 0;
+}
+
+function frSetOverviewExternal(on: boolean): void {
+  const prefs = frPrefs(), key = 'ov-external';
+  prefs.hidden = prefs.hidden.filter(k => k !== key).concat(on ? [] : [key]);
+  prefs.shown = prefs.shown.filter(k => k !== key).concat(on ? [key] : []);
+  frSavePrefs(prefs);
+}
+
+/** "S2, S4"; '' while no step is known. */
+function frStepList(steps: number[]): string {
+  return steps.filter((n, i, all) => n > 0 && all.indexOf(n) === i).map(n => 'S' + n).join(', ');
+}
+
+/** The steps of a handshake where each of its flows waits, the giver's first. */
+function frHandshakeSteps(h: FrHandshake): [string, string] {
+  return [frStepList([h.giveStep]), frStepList([h.takeStep, h.offStep])];
 }
 
 function frOverviewHtml(model: FrModel, issues: FrIssue[]): string {
@@ -28,8 +53,26 @@ function frOverviewHtml(model: FrModel, issues: FrIssue[]): string {
   const ordered: FrModel = Object.assign({}, plain, { relations: plain.relations.concat(order) });
   frBands = (groups.length ? groups.filter(g => groupShown(g.name)).map(g => ({ name: g.name as string | null, codes: g.codes })) : [{ name: null, codes: flows.map(f => f.code) }])
     .map(b => ({ name: b.name, count: b.codes.length, layers: FR.overview(Object.assign({}, ordered, { flows: flows.filter(f => b.codes.indexOf(f.code) >= 0) })).layers }));
+  const external = FR.externalEdges(Object.assign({}, model, { flows }));
+  const externalOn = frPrefs().shown.indexOf('ov-external') >= 0 || (frOverviewShown('ov-external') && external.length <= FR_OV_EXTERNAL_MAX);
+  frOverviewSignals = [];
+  if (externalOn) frBands.forEach(function(b, band) {
+    const boxes: FrSignalBox[] = [];
+    external.filter(e => frColumnOf(b, e.target) >= 0 && e.vars.some(v => frOverviewShown('ov-' + v))).forEach(function(e) {
+      const box = boxes.find(x => x.signal === e.signal);
+      if (box) box.edges.push(e);
+      else boxes.push({ key: 'ext:' + band + ':' + e.signal, signal: e.signal, band, edges: [e] });
+    });
+    if (boxes.length) b.layers.unshift(boxes.map(x => x.key));
+    frOverviewSignals = frOverviewSignals.concat(boxes);
+  });
   const cycles = issues.filter(i => i.check === 6 && i.sheet === 'Relations');
   const node = function(code: string): string {
+    const box = frOverviewSignals.find(s => s.key === code);
+    if (box) {
+      const info = model.externalSignals.find(s => frSame(s.name, box.signal));
+      return `<div class="fr-ov-ext" data-node="${frAttr(code)}" title="${frAttr([box.signal + (info && info.address ? ' · ' + info.address : ''), (info && info.comment) || '', 'External signal, read by ' + box.edges.map(e => e.target).join(', ')].filter(Boolean).join('\n'))}">${esc(box.signal)}</div>`;
+    }
     const flow = FR.findFlow(model, code) as GrafcetStudioFlowRelations.FlowDefinition;
     const inCycle = cycles.some(i => i.flows.some(f => frSame(f, code)));
     return `<button class="fr-ov-node${inCycle ? ' cycle' : ''}" data-flow="${frAttr(code)}" data-node="${frAttr(code)}" title="${frAttr(code + (flow.name ? ' ' + flow.name : '') + (flow.task ? '\n' + flow.task : '') + '\nClick to open ' + code)}">
@@ -51,14 +94,14 @@ function frOverviewHtml(model: FrModel, issues: FrIssue[]): string {
     const shape = frBandArcs(b);
     return `<section class="fr-ov-band${b.name === null ? ' plain' : ''}${shape.over ? ' arcs-over' : ''}${shape.under ? ' arcs-under' : ''}" data-band="${i}">
         ${b.name === null ? '' : `<button class="fr-ov-band-name" data-action="group" data-group="${frAttr(b.name)}" title="Open the group's page">▦ ${b.name ? esc(b.name) : '<i>No group</i>'}<small>${b.count} flow${b.count === 1 ? '' : 's'}</small></button>`}
-        <div class="fr-ov-cols">${b.layers.map(codes => `<div class="fr-ov-col">${codes.map(node).join('')}</div>`).join('')}</div>
+        <div class="fr-ov-cols">${b.layers.map((codes, c) => `<div class="fr-ov-col${frIsSignal(codes[0]) ? ' ext' : ''}"${c ? ` style="margin-left:${frColumnGap(b, c)}px"` : ''}>${codes.map(node).join('')}</div>`).join('')}</div>
       </section>`;
   }).join('');
   return `<div class="fr-title">${frBackHtml(model)}<span class="fr-title-text">◈ Whole machine</span>
       <span class="fr-title-name">${flows.length} flow${flows.length === 1 ? '' : 's'}${shakes ? ` · ${shakes} handshake${shakes === 1 ? '' : 's'}` : ''}${flows.length < model.flows.length ? ` · ${model.flows.length - flows.length} hidden` : ''}</span></div>
-    <div class="fr-task">${groups.length ? 'Each group reads' : 'Read it'} left to right in the order flows start. ⇄ marks two flows that pass a part.
+    <div class="fr-task">${groups.length ? 'Each group reads' : 'Read it'} left to right in the order flows start. ⇄ marks two flows that pass a part, with the steps where each waits.
       Point at a wire for its rows, at a flow to see only its wires; click a flow or ⇄ to open it.</div>
-    <div class="fr-legend">${toggle('Start', 'Start', 'Start', 'Start wires')}${toggle('Interlock', 'Interlock', 'Interlock', 'Interlock wires')}${toggle('Wait', 'Wait', 'Wait', 'the other Wait wires')}${toggle('Handshake', 'Wait', '⇄ Handshake', 'handshakes')}
+    <div class="fr-legend">${toggle('Start', 'Start', 'Start', 'Start wires')}${toggle('Interlock', 'Interlock', 'Interlock', 'Interlock wires')}${toggle('Wait', 'Wait', 'Wait', 'the other Wait wires')}${toggle('Handshake', 'Wait', '⇄ Handshake', 'handshakes')}${external.length ? `<button class="fr-key fr-ov-toggle fr-ov-key-ext${externalOn ? '' : ' off'}" data-action="ov-external" aria-pressed="${externalOn}" title="${externalOn ? 'Hide' : 'Show'} the signals from outside the flows (${external.length} wire${external.length === 1 ? '' : 's'})">External</button>` : ''}
       ${cycles.length ? '<span class="fr-key fr-ov-key-cycle">Wait cycle</span>' : ''}${groupToggles ? `<span class="fr-ov-sep"></span>${groupToggles}` : ''}</div>
     <div class="fr-ov" id="fr-ov">
       <svg class="fr-wires fr-ov-wires" id="fr-ov-wires" aria-hidden="true"></svg>
@@ -68,10 +111,22 @@ function frOverviewHtml(model: FrModel, issues: FrIssue[]): string {
 }
 
 const frColumnOf = (band: FrBand, code: string): number => band.layers.findIndex(l => l.indexOf(code) >= 0);
+const frIsSignal = (key: string): boolean => frOverviewSignals.some(s => s.key === key);
+
+/** Room before column c of a band: more where the steps of a handshake are written on the wire. */
+function frColumnGap(band: FrBand, c: number): number {
+  const between = !frOverviewShown('ov-handshake') ? [] : frHandshakes.filter(h => {
+    const columns = [frColumnOf(band, h.giver), frColumnOf(band, h.taker)].sort((a, b) => a - b);
+    return columns[0] === c - 1 && columns[1] === c;
+  });
+  const letters = Math.max(0, ...between.map(h => frHandshakeSteps(h).join('').length));
+  return Math.max(58, letters ? 70 + Math.ceil(letters * 6.7) : 0);
+}
 
 /** Does a wire of this band pass over its boxes, or come back under them? The band then leaves room for it. */
 function frBandArcs(band: FrBand): { over: boolean; under: boolean } {
-  const spans = frOverviewEdges.filter(e => frColumnOf(band, e.source) >= 0 && frColumnOf(band, e.target) >= 0).map(e => frColumnOf(band, e.target) - frColumnOf(band, e.source));
+  const spans = frOverviewEdges.filter(e => frColumnOf(band, e.source) >= 0 && frColumnOf(band, e.target) >= 0).map(e => frColumnOf(band, e.target) - frColumnOf(band, e.source))
+    .concat(frOverviewSignals.reduce<number[]>((all, s) => all.concat(frColumnOf(band, s.key) < 0 ? [] : s.edges.map(e => frColumnOf(band, e.target))), []));
   return { over: spans.some(s => s > 1), under: spans.some(s => s < 0) };
 }
 
@@ -114,6 +169,10 @@ function frOverviewWires(issues: FrIssue[], drawn: (code: string) => boolean): F
     pairs.set(edge.source + '|' + edge.target, wire);
     wires.push(wire);
   });
+  frOverviewSignals.forEach(s => s.edges.forEach(function(e) {
+    const vars = e.vars.filter(v => frOverviewShown('ov-' + v));
+    if (vars.length) wires.push({ source: s.key, target: e.target, kind: vars[0], multi: vars.length > 1, both: false, text: [s.signal + ' → ' + e.target].concat(e.lines), handshake: null });
+  }));
   if (frOverviewShown('ov-handshake')) frHandshakes.filter(h => drawn(h.giver) && drawn(h.taker)).forEach(function(h) {
     wires.push({
       source: h.giver, target: h.taker, kind: 'Wait', multi: false, both: true, handshake: h,
@@ -136,7 +195,7 @@ function frRoundedPath(points: FrPoint[]): string {
 }
 
 /**
- * Inside a band: next column = straight right to left; further columns = an arc over the boxes; same column = a loop on
+ * Inside a band: an external signal = along the top of the band; next column = straight right to left; further columns = an arc over the boxes; same column = a loop on
  * the right; backwards = an arc under the boxes. Between bands: down (or up) into the lane between them, along it, and
  * in from the other side; past other bands the wire runs along the left edge.
  */
@@ -174,7 +233,7 @@ function frDrawOverview(): void {
       // Waiting both ways: drawn from the left one, so it stays a short wire.
       if (w.both && b.column < a.column) { w = Object.assign({}, w, { source: w.target, target: w.source }); [a, b] = [b, a]; }
       const span = b.column - a.column;
-      const sides: [FrSide, FrSide] = span === 1 ? ['r', 'l'] : span > 1 ? ['t', 't'] : span === 0 ? ['r', 'r'] : ['b', 'b'];
+      const sides: [FrSide, FrSide] = span === 1 || frIsSignal(w.source) ? ['r', 'l'] : span > 1 ? ['t', 't'] : span === 0 ? ['r', 'r'] : ['b', 'b'];
       return Object.assign({}, w, { a, b, from: port(w.source, a, sides[0], b), to: port(w.target, b, sides[1], a) });
     }
     const down = b.band > a.band;
@@ -190,6 +249,8 @@ function frDrawOverview(): void {
       p.port.at = low + ((upright ? p.box.bottom : p.box.right) - low) * (i + 1) / (list.length + 1);
     });
   });
+  // One signal leaves from one point, however many flows read it.
+  wires.filter(w => frIsSignal(w.source)).forEach(w => { w.from.at = w.a.mid; });
   // Lanes: gap g lies between band g and band g + 1; each wire has its own line in every gap it uses.
   const gaps = new Map<number, FrRoutedWire[]>();
   const gapsOf = (w: FrRoutedWire): [number, number] => w.b.band > w.a.band ? [w.a.band, w.b.band - 1] : [w.a.band - 1, w.b.band];
@@ -228,6 +289,13 @@ function frDrawOverview(): void {
       return frRoundedPath(points);
     }
     const span = b.column - a.column;
+    if (span > 1 && frIsSignal(w.source)) {
+      // Up beside the signals, along over the flows and down just before the one that reads it: never through a box.
+      const inBand = Array.from(nodes.values()).filter(n => n.band === a.band);
+      const track = frOverviewSignals.filter(x => x.band === a.band).findIndex(x => x.key === w.source) % 3;
+      const x1 = a.right + 12 + track * 6, x2 = b.left - 16, y = Math.min(...inBand.map(n => n.top)) - 12 - track * 7;
+      return frRoundedPath([[a.right, p], [x1, p], [x1, y], [x2, y], [x2, q], [b.left, q]]);
+    }
     if (span === 1) {
       const dx = (b.left - a.right) / 2;
       return `M${a.right},${p} C${a.right + dx},${p} ${b.left - dx},${q} ${b.left},${q}`;
@@ -251,8 +319,12 @@ function frDrawOverview(): void {
   marks.innerHTML = wires.map(function(w, i) {
     if (!w.handshake) return '';
     const middle = lines[i].getPointAtLength(lines[i].getTotalLength() / 2);
+    // Each step stands on the side of its flow: the one drawn further left, or higher, comes first.
+    const [give, take] = frHandshakeSteps(w.handshake);
+    const sourceFirst = w.a.band - w.b.band || w.a.column - w.b.column || w.a.top - w.b.top;
+    const [first, second] = frSame(w.source, w.handshake.giver) === (sourceFirst <= 0) ? [give, take] : [take, give];
     return `<button class="fr-ov-mark${w.handshake.problems.length ? ' bad' : ''}" ${ends(w)} data-action="open-handshake" data-key="${frAttr(w.handshake.key)}" style="left:${middle.x}px;top:${middle.y}px"
-      title="${frAttr(w.text.concat(['Click to open it']).join('\n'))}" aria-label="${frAttr('Handshake ' + w.handshake.giver + ' and ' + w.handshake.taker + (w.handshake.problems.length ? ', ' + w.handshake.problems.length + ' to fix' : ''))}">⇄</button>`;
+      title="${frAttr(w.text.concat(['Click to open it']).join('\n'))}" aria-label="${frAttr('Handshake ' + w.handshake.giver + ' and ' + w.handshake.taker + (w.handshake.problems.length ? ', ' + w.handshake.problems.length + ' to fix' : ''))}">${first ? `<small>${first}</small>` : ''}⇄${second ? `<small>${second}</small>` : ''}</button>`;
   }).join('');
 }
 

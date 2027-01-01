@@ -447,6 +447,8 @@ namespace GrafcetStudioFlowRelations {
     holds?: string[];
     /** What each way out of the step tests, null for a condition that cannot be read; left out when not read. */
     ways?: Array<SignalTest[] | null>;
+    /** The transitions of `ways`, in the same order. */
+    wayIds?: string[];
   }
   /** A signal read by a condition and the level it asks for. */
   export interface SignalTest { name: string; on: boolean; }
@@ -516,12 +518,14 @@ namespace GrafcetStudioFlowRelations {
   /** A mark the GRAFCET canvas draws by a step (read only: the diagram itself never changes). */
   export interface StepMark { step: number; text: string; title: string; }
   export interface DiagramMarks {
-    /** Steps this flow stops at: the mark goes under the step, before any branch, so it holds for every way out. */
+    /** Steps this flow stops at, whatever its diagram does (flow-waits.ts compares the two). */
     waits: StepMark[];
     /** Steps of this flow that other flows wait for (S<n>.Done on their Wait rows). */
     waitedOn: StepMark[];
-    /** Steps that do not do their part of a handshake (flow-handshake.ts); added by the canvas's caller. */
+    /** Steps that do not do their part of a handshake, or end in no transition; added by the canvas's caller. */
     problems?: StepMark[];
+    /** What the transitions after the wait points test (flow-waits.ts); added by the canvas's caller. */
+    transitions?: GrafcetStudioFlowWaits.TransitionMark[];
   }
 
   /** The wait points of one flow as its own diagram shows them (docs/DESIGN_FLOW_RELATIONS_V2.md, section 5). */
@@ -579,6 +583,25 @@ namespace GrafcetStudioFlowRelations {
     /** Columns from left to right: a flow sits right of every flow its Start waits for (cycles broken in sheet order). */
     layers: string[][];
     edges: OverviewEdge[];
+  }
+
+  /** An external signal and a flow that reads it, whatever the number of rows. */
+  export interface ExternalEdge { signal: string; target: string; vars: Var[]; lines: string[]; }
+
+  export function externalEdges(model: Model): ExternalEdge[] {
+    const edges: ExternalEdge[] = [];
+    model.relations.filter(r => r.external && VARS.indexOf(r.var as Var) >= 0).forEach(r => r.targets.forEach(function(t) {
+      const flow = findFlow(model, t);
+      if (!flow) return;
+      let edge = edges.find(e => same(e.signal, r.signal) && e.target === flow.code);
+      // One spelling for the whole page, so a signal is one box.
+      if (!edge) { edge = { signal: (edges.find(e => same(e.signal, r.signal)) || r).signal, target: flow.code, vars: [], lines: [] }; edges.push(edge); }
+      const v = r.var as Var;
+      if (edge.vars.indexOf(v) < 0) edge.vars.push(v);
+      edge.lines.push((v === 'Wait' ? 'Wait at step ' + (Number(r.step) || 0) : v + (same(r.case, model.normalCase) ? '' : ' (case ' + r.case + ')')) + ': ' + phrase(model, r.source, true, r.signal, r.on));
+    }));
+    edges.forEach(e => e.vars.sort((a, b) => VARS.indexOf(a) - VARS.indexOf(b)));
+    return edges;
   }
 
   /** The model without the targets `taken` says yes to (rows left without a target go): what is drawn another way. */
@@ -1022,6 +1045,7 @@ namespace GrafcetStudioFlowRelations {
     groupLinks(model: Model, group: string): GroupLinks;
     mergeGroupLinks(links: GroupLink[]): MergedGroupLink[];
     overview(model: Model): Overview;
+    externalEdges(model: Model): ExternalEdge[];
     withoutTargets(model: Model, taken: (row: number, target: string) => boolean): Model;
     boxSets(sets: OrSet[]): SetBox[];
     filterFlows(model: Model, text: string): FlowDefinition[];
@@ -1031,6 +1055,6 @@ namespace GrafcetStudioFlowRelations {
     findFlow, flowView, orSets, phrase, predicate, mergeConditions, clause, mergeFollowers, describe, logic, waitName, stepOfSignal, stepDoneSignal,
     stepDoneAddress, issue, stepFindings, diagramMarks, matchDiagrams, issuesFor, counts, caseUsage,
     emptySheets, codeFromName, addFlows, diagramsToAdd, updateFlow, removeFlow, addRelation, removeTargets, editCondition, setOrGroup, isExternal, addCase, removeCase,
-    renameGroup, setGroups, groupOf, groupList, groupLinks, mergeGroupLinks, overview, withoutTargets, boxSets, filterFlows
+    renameGroup, setGroups, groupOf, groupList, groupLinks, mergeGroupLinks, overview, externalEdges, withoutTargets, boxSets, filterFlows
   };
 }

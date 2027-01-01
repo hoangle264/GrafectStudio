@@ -1,4 +1,5 @@
 // Flow Relations with the real host and workbook: a handshake is added with the form, checked against the diagrams and saved.
+const path = require('path');
 const { test, expect } = require('./app');
 const { toolsMenu, linkWorkbook, addMacroDiagrams } = require('./ui');
 
@@ -67,13 +68,23 @@ test('a handshake: form, checks against the diagrams, missing row, save to Excel
     ['|B|M1|ON|A|Wait||11', '|A|M1|ON|B|Wait||20', '|A|M1|OFF|B|Wait||22']);
   await page.locator('.fr-modal [data-action="close"]').click();
 
-  // On the canvas: no mark while the diagram agrees, one as soon as the action goes. Generate Code says it in one line.
+  // On the canvas: ⇄ by the transition while the diagram agrees, amber as soon as the action or the condition goes.
+  // Generate Code says it in one line.
   await page.evaluate(() => openTab('d-A'));
-  await expect(page.locator('.rel-mark-txt')).toContainText(['wait B.M1']);
-  await expect(page.locator('.rel-marks .bad')).toHaveCount(0);
+  const marks = page.locator('.rel-marks tspan');
+  await expect(marks).toHaveText(['⇄']);
   await page.evaluate(() => { state.steps[1].actions = []; afterChange(); });
-  await expect(page.locator('.rel-marks .bad')).toHaveText(['⚠ No action A.M1']);
+  await expect(marks).toHaveText(['⇄', '⚠ No action A.M1']);
   expect(await page.evaluate(() => frGenerateNotes())).toEqual(['Flow Relations: 1 thing to fix in the handshakes of A. Open Tools › Flow Relations to see it.']);
+  await page.evaluate(() => { state.transitions[1].condition = 'CylA.LSH'; afterChange(); });
+  await expect(marks).toHaveText(['⚠ Excel: wait B.M1', '⚠ No action A.M1']);
+  // Right of the condition, not on it.
+  const gap = await page.evaluate(() => {
+    const condition = [...document.querySelectorAll('.t-cond')].find(t => t.textContent === 'CylA.LSH').getBoundingClientRect();
+    return document.querySelector('.rel-marks text').getBoundingClientRect().left - condition.right;
+  });
+  expect(gap).toBeGreaterThan(2);
+  expect(gap).toBeLessThan(20);
 });
 
 test('Flow Relations: one middle line, one box for the same signal, filter, back, whole machine', async ({ app }) => {
@@ -89,6 +100,7 @@ test('Flow Relations: one middle line, one box for the same signal, filter, back
     ['T1', 'T2', 'T3', 'T4'].forEach(t => row(t, 'Done', true, ['VC'], 'Start'));
     row('VC', 'Done', true, ['T1', 'T2', 'T3', 'T4'], 'Start');
     row('VC', 'Busy', false, ['T1', 'T2', 'T3', 'T4'], 'Interlock');
+    row('External', 'HMI_Auto', true, ['T1', 'T3'], 'Start');
     s = FH.add(s, { giver: 'T1', giveStep: 3, taker: 'T2', takeStep: 1, offStep: 3, ready: 'M1', taken: 'M1' }, 'Normal');
     frEdit(s, 'VC');
   }, names);
@@ -125,13 +137,38 @@ test('Flow Relations: one middle line, one box for the same signal, filter, back
   await page.locator('.fr-back').click();
   await expect(page.locator('.fr-title-code')).toHaveText('T2');
 
-  // Whole machine: a band per group, and the ⇄ button opens the handshake.
+  // Whole machine: a band per group, external signals that can be hidden, and the ⇄ button opens the handshake.
   await page.getByRole('button', { name: 'Whole machine' }).click();
   await expect(page.locator('.fr-ov-band')).toHaveCount(2);
-  await expect(page.locator('.fr-ov-mark')).toHaveCount(1);
+  await expect(page.locator('.fr-ov-ext')).toHaveText(['HMI_Auto']);
+  await expect(page.locator('.fr-ov-link[data-src^="ext:"]')).toHaveCount(2);
+  await page.locator('[data-action="ov-external"]').click();
+  await expect(page.locator('.fr-ov-ext')).toHaveCount(0);
+  await page.locator('[data-action="ov-external"]').click();
+  await expect(page.locator('.fr-ov-ext')).toHaveCount(1);
+  await expect(page.locator('.fr-ov-mark')).toHaveText(['S3⇄S1, S3']);
   await page.locator('.fr-ov-mark').click();
   await expect(page.locator('.fr-title-code')).toHaveText('T1');
   await expect(page.locator('.fr-hs-steps li')).toHaveCount(5);
   await page.locator('.fr-back').click();
   await expect(page.locator('.fr-ov')).toBeVisible();
+
+  // A workbook opened for the first time starts there; opened again, the view is where it was left.
+  await page.getByRole('button', { name: 'Save to Excel' }).click();
+  await expect(page.locator('.toast')).toContainText('Flow relations saved');
+  await page.locator('.fr-modal [data-action="close"]').click();
+  await page.evaluate(() => { frState = null; });
+  await toolsMenu(page, 'Flow Relations');
+  await expect(page.locator('.fr-ov-node')).toHaveCount(5);
+  await page.locator('.fr-ov-node[data-flow="T3"]').click();
+  await page.locator('.fr-modal [data-action="close"]').click();
+  await toolsMenu(page, 'Flow Relations');
+  await expect(page.locator('.fr-title-code')).toHaveText('T3');
+});
+
+test('the demo project brings its flow variables along: step addresses work before any Sync from Excel', async ({ app }) => {
+  const page = app.page;
+  await page.locator('#file-input').setInputFiles(path.resolve(__dirname, '..', '..', 'docs', 'samples', 'flow-handshake', 'Handshake_Demo.grafcet2'));
+  await page.getByRole('button', { name: 'Replace', exact: true }).click();
+  await expect(page.locator('.gf-step .s-addr').first()).toHaveText('FlowA.ActiveWord.0');
 });

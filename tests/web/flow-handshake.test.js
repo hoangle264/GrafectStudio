@@ -53,6 +53,15 @@ run('codes and signals in another letter case', () => found([wait(4, 'b', 'm1 ',
 run('one row for two takers: one handshake each',
   () => H.find(model([GIVE, wait(7, 'C', 'M1', true, 'A', 11), wait(5, 'A', 'M1', true, 'B,C', 20), wait(6, 'A', 'M1', false, 'B,C', 22)]), {}).map(text).join(' ; '),
   'OK A.M1@11 > B.M1@20/22 [] ; A.M1@11 > C.M1@20/22 []');
+run('asked for one flow: the same handshakes as among all of them', () => {
+  const rows = [GIVE, TAKE, OFF, wait(7, 'C', 'M1', true, 'A', 12), wait(8, 'A', 'M2', true, 'C', 20), wait(9, 'A', 'M2', false, 'C', 22), wait(10, 'C', 'M2', true, 'B', 23), wait(11, 'B', 'M2', true, 'C', 24)];
+  const all = H.find(model(rows), good());
+  return ['A', 'b', 'C'].map(code => JSON.stringify(H.ofFlow(all, code)) === JSON.stringify(H.find(model(rows), good(), code)) ? H.ofFlow(all, code).length : 'differs').join();
+}, 'OK 2,2,2');
+run('asked for one flow: a third flow that waits for the taker still counts', () => {
+  const rows = [TAKE, OFF], third = rows.concat(wait(12, 'B', 'M1', true, 'C', 5));
+  return [rows, third].map(r => H.find(model(r), good(), 'A').length).join();
+}, 'OK 1,0');
 run('a finished step is not a handshake', () => found([wait(4, 'B', 'S2.Done', true, 'A', 11), TAKE]), 'OK ');
 run('a milestone one way only is not a handshake', () => found([TAKE]), 'OK ');
 run('the part goes there and comes back: two handshakes, each with its own rows',
@@ -112,9 +121,9 @@ run('an address given to the signal is read back as the signal',
   () => { const r = n => n === 'MR500' ? 'A.M1' : n; return H.holdsOf([{ variable: 'MR500' }], r).join() + ' ' + JSON.stringify(H.testsOf('!MR500 & X^P', r)); },
   'OK A.M1 [{"name":"A.M1","on":false},{"name":"X","on":true}]');
 run('a compare counts for both levels', () => H.testsOf('CMP(A.M1, 1, =)').filter(t => t.name === 'A.M1').map(t => t.on).join(), 'OK true,false');
-run('stepMarks: one mark per step of that flow',
+run('stepMarks: one mark per step of that flow; a transition has its own (flow-waits)',
   () => { const s = Object.assign(good(), { A: diagram('A', '11: > X') }); const l = H.find(model([GIVE, TAKE, OFF]), s); return H.stepMarks(l, 'a').map(m => m.step + ' ' + m.text).join(' ; ') + ' / ' + H.stepMarks(l, 'B').length; },
-  'OK 11 ⚠ No action A.M1, B.M1 not in the transition / 0');
+  'OK 11 ⚠ No action A.M1 / 0');
 run('summary: silent when all agrees', () => JSON.stringify(H.summary(H.find(model([GIVE, TAKE, OFF]), good()))), 'OK ""');
 run('summary: one line', () => H.summary(H.find(model([GIVE, TAKE]), good())),
   'OK Flow Relations: 1 thing to fix in the handshakes of A, B. Open Tools › Flow Relations to see it.');

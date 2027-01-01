@@ -150,8 +150,13 @@ Giao diện:
 - Khối flow: thêm phần "ĐIỂM CHỜ" dưới Start / Interlock, mỗi điểm chờ một chân `S2 Chờ hàng`.
 - Panel phải: Var Wait thì form có ô Step (chọn từ các step của diagram Target); Signal của nguồn là flow thì có thêm các `S<n>.Done` lấy từ diagram nguồn; hiện địa chỉ đã đổi.
 - LOGIC: thêm dòng `T3.Wait[S2] = ...`.
-- **Canvas GRAFCET** (thêm 2026-12-09 sau khi người dùng hỏi, chọn "cả hai phía", nhãn ngay dưới step): chỉ để xem, không sửa diagram, không vào file xuất SVG/PDF, không ảnh hưởng sinh code.
-  - Diagram của flow chờ (T3): vạch tím ngắn trên đường nối ngay dưới step 2, kèm `wait T2.S2.Done` (dài quá 44 ký tự thì cắt, di chuột xem đủ). Đặt trước chỗ rẽ nhánh nên áp dụng cho mọi nhánh ra.
+- **Canvas GRAFCET** (thêm 2026-12-09, đổi 2027-01-01): chỉ để xem, không sửa diagram, không vào file xuất SVG/PDF, không ảnh hưởng sinh code.
+  - Diagram của flow chờ (T3): dấu nằm **sau điều kiện của transition**, vì transition mới là chỗ làm flow chờ. Trước đây là một vạch tím kèm `wait …` dưới step; người dùng thấy trùng với điều kiện và trông như transition thứ hai (`flow-waits.ts`).
+    - Transition có xét tín hiệu: dấu tím nhỏ, `⇄` cho cặp bắt tay, `←` cho điểm chờ thường. Di chuột xem nội dung.
+    - Không nhánh nào xét: chữ vàng `⚠ Excel: wait !A.M1`, viết như trong điều kiện. Di chuột xem phải gõ gì (`S<n>.Done` đổi ra địa chỉ).
+    - Nhánh này không xét nhưng nhánh khác của cùng step có (ví dụ nhánh timeout): chữ tím `no wait A.M1`, không tính là lỗi.
+    - Điều kiện không đọc được, hoặc flow nguồn không có diagram: chữ tím `wait A.M1` để tự so.
+    - Step chưa có transition: chữ vàng dưới step.
   - Diagram của flow nguồn (T2): viền tím nét đứt quanh step 2, kèm `T3 waits for this step`; di chuột xem T3 chờ ở step nào.
   - Dữ liệu: app tự đọc ngầm Relations của file Excel đã liên kết (khi mở project, khi liên kết, khi file được lưu, khi đọc / ghi trong cửa sổ Flow Relations). Bản nháp chưa ghi không hiện. Chưa liên kết file thì không có dấu.
 
@@ -181,7 +186,7 @@ App nhận ra cặp bắt tay (`flow-handshake.ts`, chỉ TypeScript vì cần d
 Kiểm tra (đều là cảnh báo, hiện trong Flow Relations, và trả cho AI qua MCP):
 - **20**: thiếu một trong ba dòng. Panel có nút thêm dòng thiếu khi biết được step.
 - **21**: step đang chờ không có action giữ M của chính flow đó. Qualifier R, P0 và phép gán (`A.M1 := 1`) không tính là giữ.
-- **22**: dòng Wait ghi một tín hiệu mà không transition nào sau step đó xét tới (nhiều nhánh thì một nhánh là đủ; điều kiện không đọc được thì bỏ qua). Tín hiệu đã gán địa chỉ (MR500) được hiểu là `A.M1`.
+- **22**: dòng Wait ghi một tín hiệu mà không transition nào sau step đó xét tới (nhiều nhánh thì một nhánh là đủ; điều kiện không đọc được thì bỏ qua). Tín hiệu đã gán địa chỉ (MR500) được hiểu là `A.M1`. Từ 2027-01-01 áp dụng cho **mọi** dòng Wait, không chỉ dòng của cặp bắt tay (`flow-waits.ts`).
 - **23**: step giữ M mà transition lại chờ Start của chính flow đó.
 - **24**: hai flow chờ nhau mãi: một flow chỉ Start được sau khi flow kia Done (ở mọi Case), hoặc Interlock đòi flow kia không chạy / đã xong, trong khi flow kia đứng chờ nó giữa chừng. Panel có nút xóa dòng gây lỗi.
 
@@ -189,13 +194,16 @@ Giao diện:
 - Cột NEEDS: dải `HANDSHAKE ⇄ B` (giao: một điểm chờ; nhận: hai điểm chờ), kèm `✓ complete` hoặc `⚠ n to fix`. Cột bên phải: một thẻ, một dây cho mỗi cặp.
 - Panel phải: trình tự 5 bước, mỗi bước ghi dòng Excel và diagram có khớp không.
 - `+ handshake`: chọn hai flow và ba step, app lấy M còn trống đầu tiên của mỗi flow và thêm ba dòng. Diagram không tự đổi.
-- Canvas: chữ vàng sau dấu chờ tím khi diagram đang mở chưa làm đúng phần của nó (theo file Excel đã lưu). Generate Code thêm một dòng tóm tắt, vẫn sinh code.
+- Canvas: chữ vàng dưới step khi step chưa giữ M hoặc còn chờ Start (21, 23), sau điều kiện của transition khi thiếu tín hiệu (22), theo file Excel đã lưu. Generate Code thêm một dòng tóm tắt, vẫn sinh code.
 
 Code: `flow-handshake.ts` (logic), `flow-handshake-ui.ts` (giao diện), test `tests/web/flow-handshake.test.js`, `tests/e2e/flow-handshake.spec.js`.
 
 ## 7. Cải thiện giao diện (chốt và code 2027-01-01)
 
 - **Whole machine** (`flow-overview-ui.ts`): mỗi nhóm một khung có cột riêng, nên trang rộng bằng nhóm dài nhất, không bằng cả máy nối đuôi. Dây giữa hai khung chạy trong khe giữa các khung. Bắt tay là một dây tím liền có nút ⇄, bấm để mở.
+  - Mở trước tiên khi máy có từ hai flow; mở lại trong cùng phiên thì về trang đang xem dở.
+  - Cạnh dấu ⇄ ghi step mà mỗi flow đứng chờ (`S3 ⇄ S2, S4`), mỗi bên đúng phía flow của nó.
+  - Tín hiệu ngoài (`HMI_Auto`) là một cột ô nét đứt ở đầu mỗi khung, dây chạy dọc mép trên của khung. Nút **External** ẩn/hiện; tự ẩn khi có quá 12 dây, và nhớ lựa chọn của người dùng.
 - **Trang một flow**: cột trái, khối flow và cột phải chung một đường tâm ngang; tiêu đề cột nằm trên, nút thêm nằm dưới phần nội dung. LOGIC (mỗi AND một dòng) và IN WORDS nằm trong panel phải.
 - **Một ô cho cùng một tín hiệu của nhiều flow** (`T1 T2 T3 T4 · Done`): chỉ gộp các dòng đứng riêng (AND). Dòng có OrGroup và tín hiệu ngoài không gộp. Bấm vào ô để xem và sửa từng dòng.
 - **Ô lọc** (theo mã, tên, nhóm; không cần dấu; Enter mở flow đầu tiên) và **nút quay lại** trang trước.
