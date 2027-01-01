@@ -58,7 +58,7 @@ test('names used as constants are added from Sync, the unticked one is not', asy
   await page.getByRole('button', { name: 'Next: Scope' }).click();
   await expect(page.locator('#cg-names')).toContainText('2 tên không phải biến');
   await expect(page.locator('#cg-names')).toContainText('Tools › Sync from Excel');
-  await expect(page.locator('#cg-names button')).toHaveCount(0);
+  await expect(page.locator('#cg-names button:not(.cg-note-close)')).toHaveCount(0);
 });
 
 test('an empty Constants sheet can be made before any flow uses a constant', async ({ app }) => {

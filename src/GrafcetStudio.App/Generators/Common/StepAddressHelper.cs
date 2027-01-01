@@ -74,6 +74,35 @@ public static class StepAddressHelper
         return FormatAddressBase(parsedBase.Prefix, nextNumber, parsedBase.Width);
     }
 
+    /// <summary>
+    /// Bool mode: the bit after the flow's last step. A step takes two bits there (active, done), so the active bit + 1 is
+    /// the last step's own Done bit. Null in the other modes, and for an address typed by hand that leaves + 1 free.
+    /// </summary>
+    public static string? ResolveBoolEndAddress(Step lastStep, FlowInfo flow)
+    {
+        var diagram = flow.Diagram;
+        if (string.Equals(diagram?.AddressMode, "word", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(diagram?.AddressMode, "numeric", StringComparison.OrdinalIgnoreCase)) return null;
+
+        var exec = lastStep.ExecAddress?.Trim();
+        if (string.IsNullOrEmpty(exec)) return null;
+
+        if (lastStep.Number >= 1 && TryParseAddressBase(diagram?.BaseMr, out var address))
+        {
+            string At(int offset) => FormatAddressBase(address.Prefix, ResolveBoolMr(address.Number, offset, diagram?.BoolAddressMode), address.Width);
+            if (string.Equals(exec, At((lastStep.Number - 1) * 2), StringComparison.OrdinalIgnoreCase))
+            {
+                // After the highest step number: the last step in the generated order need not have it.
+                return At(flow.Steps.Max(step => step.Number) * 2);
+            }
+        }
+
+        var next = ResolvedStep.IncrementExecAddress(exec);
+        return next is not null && string.Equals(next, lastStep.DoneAddress?.Trim(), StringComparison.OrdinalIgnoreCase)
+            ? ResolvedStep.IncrementExecAddress(next)
+            : null;
+    }
+
     public static ParsedBoolBase ResolveBoolBase(StepExecAddress parsedAddress, int stepNumber, string? boolAddressMode)
     {
         var offset = Math.Max(0, (stepNumber - 1) * 2);

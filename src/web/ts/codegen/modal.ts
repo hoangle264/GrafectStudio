@@ -44,7 +44,7 @@ function showGenerateCodeModal(): void {
 function codegenTabShown(): void {
   const panel = document.getElementById('codegen-main-panel');
   if (panel && !document.getElementById('cg-root')) cgBuildWizard(panel);
-  else { cgShowUndeclaredNames(); cgShowChecks(); }
+  else cgRefreshNotes();
 }
 
 function cgBuildWizard(panel: HTMLElement): void {
@@ -144,12 +144,14 @@ function cgBuildWizard(panel: HTMLElement): void {
       </div>
       <div class="cg-foot" data-step="2">
         <button class="btn" onclick="cgGoStep(1)">Back</button>
+        <button class="cg-link-btn cg-hidden-notes" onclick="cgShowHiddenNotes()" title="Hiện lại các cảnh báo đã ẩn" hidden></button>
         <span class="cg-foot-spacer"></span>
         <button class="btn" onclick="cgGenerateAllUnits(); cgGoStep(3)">Generate all units</button>
         <button class="btn a" onclick="cgGenerateSelectedUnit(); cgGoStep(3)">Generate selected unit</button>
       </div>
       <div class="cg-foot" data-step="3">
         <button class="btn" onclick="cgGoStep(2)">Back</button>
+        <button class="cg-link-btn cg-hidden-notes" onclick="cgShowHiddenNotes()" title="Hiện lại các cảnh báo đã ẩn" hidden></button>
         <span id="cg-stat" class="cg-stat"></span>
         <button class="btn" onclick="openTemplateEditor()" title="Open the Template Editor tab (this tab stays open)">Template Editor</button>
         <button class="btn" id="cg-mark-loaded" onclick="cgMarkLoaded()" title="Lưu các file đang tích làm mốc: lần sau chỉ hiện các rung thay đổi so với bản này">Đánh dấu đã nạp</button>
@@ -178,12 +180,51 @@ function cgGoStep(step: number): void {
     el.classList.toggle('active', n === cgStep);
     el.classList.toggle('done', n < cgStep);
   });
-  cgShowUndeclaredNames();
-  cgShowChecks();
+  cgRefreshNotes();
 }
 
 /** What the host warned about in the last generation: listed in the Result step, the toast is gone too soon to act on it. */
 let cgChecks: string[] = [];
+
+/**
+ * The warnings the user closed with ×, until the app is closed. Kept by text: a box stays away over the next
+ * generations while it has nothing new to say, and comes back whole as soon as it has.
+ */
+const cgHiddenNotes = { names: new Set<string>(), checks: new Set<string>() };
+type CgNoteKind = keyof typeof cgHiddenNotes;
+
+function cgNotesHidden(kind: CgNoteKind, notes: string[]): boolean {
+  return notes.length > 0 && notes.every(note => cgHiddenNotes[kind].has(note));
+}
+
+function cgNoteCloseButton(kind: CgNoteKind): string {
+  return `<button class="cg-note-close" onclick="cgHideNotes('${kind}')" title="Ẩn, chỉ hiện lại khi có cảnh báo mới" aria-label="Ẩn cảnh báo">×</button>`;
+}
+
+function cgHideNotes(kind: CgNoteKind): void {
+  cgHiddenNotes[kind] = new Set(kind === 'checks' ? cgChecks : cgUndeclaredNames().map(n => n.name));
+  cgRefreshNotes();
+}
+
+function cgShowHiddenNotes(): void {
+  cgHiddenNotes.names.clear();
+  cgHiddenNotes.checks.clear();
+  cgRefreshNotes();
+}
+
+function cgRefreshNotes(): void {
+  cgShowUndeclaredNames();
+  cgShowChecks();
+}
+
+/** The button in the footer that brings the closed warnings of this step back. */
+function cgUpdateHiddenNotesButton(): void {
+  const count = ['cg-names', 'cg-checks'].reduce((sum, id) => sum + Number(document.getElementById(id)?.dataset.hiddenNotes || 0), 0);
+  document.querySelectorAll<HTMLElement>('.cg-hidden-notes').forEach(button => {
+    button.hidden = !count;
+    button.textContent = count ? `⚠ ${count} cảnh báo đã ẩn` : '';
+  });
+}
 
 function cgSetChecks(warnings: string[]): void {
   cgChecks = warnings;
@@ -193,8 +234,11 @@ function cgSetChecks(warnings: string[]): void {
 function cgShowChecks(): void {
   const box = document.getElementById('cg-checks');
   if (!box) return;
-  box.hidden = cgStep !== 3 || !cgChecks.length;
-  box.innerHTML = box.hidden ? '' : `<strong>${cgChecks.length} cảnh báo</strong> (code vẫn được sinh)<ul>${cgChecks.map(text => `<li>${esc2(text)}</li>`).join('')}</ul>`;
+  const closed = cgStep === 3 && cgNotesHidden('checks', cgChecks);
+  box.dataset.hiddenNotes = String(closed ? cgChecks.length : 0);
+  cgUpdateHiddenNotesButton();
+  box.hidden = cgStep !== 3 || !cgChecks.length || closed;
+  box.innerHTML = box.hidden ? '' : `${cgNoteCloseButton('checks')}<strong>${cgChecks.length} cảnh báo</strong> (code vẫn được sinh)<ul>${cgChecks.map(text => `<li>${esc2(text)}</li>`).join('')}</ul>`;
 }
 
 /** Names in the flows (all but those left out of codegen) that are neither a variable nor a constant of the project, nor in `alsoKnown`. */
@@ -215,12 +259,13 @@ function cgUndeclaredNames(alsoKnown: string[] = []): GrafcetStudioConstants.Und
 function cgShowUndeclaredNames(): void {
   const box = document.getElementById('cg-names');
   if (!box) return;
-  box.hidden = true;
-  if (cgStep === 1) return;
-  const names = cgUndeclaredNames();
-  if (!names.length) return;
-  box.hidden = false;
-  box.innerHTML = `<strong>${names.length} tên không phải biến, cũng không phải hằng số</strong> (mọi flow của project). Vẫn sinh code được, tên được giữ nguyên. Khai báo ở sheet Constants (Tools › Sync from Excel có nút thêm), hoặc sửa lại nếu gõ sai.<ul>`
+  const names = cgStep === 1 ? [] : cgUndeclaredNames();
+  const closed = cgNotesHidden('names', names.map(n => n.name));
+  box.dataset.hiddenNotes = String(closed ? names.length : 0);
+  cgUpdateHiddenNotesButton();
+  box.hidden = !names.length || closed;
+  if (box.hidden) return;
+  box.innerHTML = `${cgNoteCloseButton('names')}<strong>${names.length} tên không phải biến, cũng không phải hằng số</strong> (mọi flow của project). Vẫn sinh code được, tên được giữ nguyên. Khai báo ở sheet Constants (Tools › Sync from Excel có nút thêm), hoặc sửa lại nếu gõ sai.<ul>`
     + names.map(n => `<li><code>${esc2(n.name)}</code> ${esc2(n.where.slice(0, 3).join('; '))}${n.where.length > 3 ? ` và ${n.where.length - 3} chỗ nữa` : ''}</li>`).join('') + '</ul>';
 }
 
