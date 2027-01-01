@@ -1,0 +1,15 @@
+{{!--
+  Milestones M1-M5 of a flow variable (Keyence mnemonic), in block form: open it with Template Editor > Blocks.
+  A step action "A.M1" holds A.M1 ON while the step is the current one; it goes OFF by itself when the flow leaves the step.
+  Both template sets use the steps' Done bits (CompleteWord): the Execute bit is only the request to enter a step and is
+  already OFF while the flow waits there, so M driven by it would be a pulse and the other flow could miss it.
+  One rung per milestone: the OR of
+    - each FlowGroup (bit-mode flow): (DoneCondition)
+    - each CASE (numeric-step) flow command: CMP(StepVar, #StepValue, =)
+--}}
+;{{DeviceLabel}}
+{{#each Commands}}
+{{#if FlowCommands}}
+({{#each FlowGroups}} | ({{DoneCondition}}){{/each}}{{#each FlowCommands}}{{#if IsNumericStep}} | CMP({{StepVar}}, #{{StepValue}}, =){{/if}}{{/each}}) -> OUT {{PhysicalOutputRef}}
+{{/if}}
+{{/each}}

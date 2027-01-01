@@ -1,0 +1,25 @@
+# Sinh lệnh M1–M5 của flow (bắt tay giữa hai flow)
+
+Action `A.M1` trong một step của flow A bật `A.M1` suốt lúc A đứng ở step đó, và tự tắt khi A rời step:
+
+```
+LD   A.CompleteWord.1
+OUT  A.M1
+```
+
+`config/` và `templates/` không nằm trong git, nên mỗi máy phải chép tay hai phần này một lần:
+
+1. **Thư viện thiết bị** (file `Devices.json` mà hộp thoại Generate Code đang trỏ tới): thêm mục `Flow` trong [Devices.flow.json](Devices.flow.json) vào danh sách `devices`.
+2. **Template**: chép [flow.hbs](flow.hbs) vào thư mục `devices` của bộ template đang dùng (`templates` hoặc `templates-done`). File giống nhau cho cả hai bộ.
+
+Thiếu mục 1 thì Generate Code báo `action(s) use a type that is not in the device library and produce no output: 'A.M1' (Flow: …)`.
+Thiếu mục 2 thì trong code có dòng `; WARNING: no template for flow device A`.
+
+## Vì sao dùng bit Done (CompleteWord)
+
+`ActiveWord` chỉ là yêu cầu vào step, và đã tắt trong lúc flow đứng chờ. Nếu M đi theo `ActiveWord` thì M chỉ là một xung, flow kia có thể bỏ lỡ và hai flow chờ nhau mãi.
+Cách này cần `CompleteWord` chỉ giữ bit của step hiện tại (đứng ở step 3 thì bằng 4). Nếu FB cộng dồn bit (bằng 7) thì M không tự tắt: **cần kiểm tra trên PLC**.
+
+Chế độ Numeric: M bật khi `StepNo` bằng giá trị của step. Hai step cùng giữ một M thì gộp vào một cuộn OUT.
+
+Kiểm tra: `FlowMilestoneTests`, `DeviceActionCheckerTests`.

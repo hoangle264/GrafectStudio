@@ -1,0 +1,30 @@
+{
+  "devices": [
+    {
+      "deviceId": "Flow",
+      "name": "Flow",
+      "commands": {
+        "M1": {
+          "actionLabel": "Flow Milestone 1",
+          "driveSignal": "M1"
+        },
+        "M2": {
+          "actionLabel": "Flow Milestone 2",
+          "driveSignal": "M2"
+        },
+        "M3": {
+          "actionLabel": "Flow Milestone 3",
+          "driveSignal": "M3"
+        },
+        "M4": {
+          "actionLabel": "Flow Milestone 4",
+          "driveSignal": "M4"
+        },
+        "M5": {
+          "actionLabel": "Flow Milestone 5",
+          "driveSignal": "M5"
+        }
+      }
+    }
+  ]
+}

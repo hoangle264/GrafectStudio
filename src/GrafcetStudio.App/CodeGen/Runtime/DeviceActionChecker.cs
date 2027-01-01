@@ -1,5 +1,6 @@
 using System.IO;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using GrafcetStudio.CodeGen.Runtime.Models;
 using GrafcetStudio.Domain.Models;
 
@@ -7,29 +8,43 @@ namespace GrafcetStudio.CodeGen.Runtime;
 
 /// <summary>
 /// Finds step actions that silently produce no device output: the device library file is missing or
-/// unreadable, or an action names a command its device type does not define (e.g. a typo like
-/// "CY101.Cmd.CtrHome"). The generator itself skips such actions without a trace.
+/// unreadable, an action names a command its device type does not define (e.g. a typo like
+/// "CY101.Cmd.CtrHome"), its type is not in the library (e.g. "A.M1" without a Flow device), or its
+/// variable does not exist. The generator itself skips such actions without a trace.
+/// A name without a dot ("MR100", a note) is left alone.
 /// </summary>
 public static class DeviceActionChecker
 {
     private const int MaxListed = 10;
 
+    // "A.M1", "CY101.Cmd.CtrlWork": a member of a variable, not a plain signal or a note.
+    private static readonly Regex MemberPattern = new(@"^\s*[^\s.:=]+(\.[^\s.:=]+)+\s*$", RegexOptions.CultureInvariant);
+
     public static IList<string> Check(CodegenPayload payload)
     {
         var warnings = new List<string>();
         var variables = payload.Variables ?? new List<DeviceVariable>();
-        var deviceActions = (payload.Flows ?? new List<FlowInfo>())
+        var actions = (payload.Flows ?? new List<FlowInfo>())
             .SelectMany(flow => (flow.Steps ?? new List<Step>()).SelectMany(step => (step.Actions ?? new List<StepAction>())
                 .Select(action => (Flow: flow, Step: step, Action: action, Device: FindDevice(action.Variable, variables)))))
-            .Where(item => item.Device is not null)
             .ToList();
+        // The Siemens LAD template writes every BOOL action itself, without the device library.
+        var needsDevice = !string.Equals(payload.Platform, "siemens-lad", StringComparison.OrdinalIgnoreCase);
+        if (needsDevice)
+        {
+            Report(warnings, actions.Where(item => item.Device is null && !item.Action.IsAssignment && MemberPattern.IsMatch(item.Action.Variable ?? string.Empty))
+                    .Select(item => (item.Flow, item.Step, item.Action, item.Device, (DeviceCommand?)null)),
+                "action(s) name a variable the project does not have and produce no output");
+        }
+
+        var deviceActions = actions.Where(item => item.Device is not null).ToList();
         if (deviceActions.Count == 0) return warnings;
 
         var library = LoadLibrary(payload.DeviceLibraryPath, warnings);
         if (library is null) return warnings;
 
         var resolved = deviceActions
-            .Where(item => library.ById.ContainsKey(item.Device!.Value.Variable.Format))
+            .Where(item => library.ById.ContainsKey(item.Device!.Value.Variable.Format ?? string.Empty))
             .Select(item =>
             {
                 var entry = library.ById[item.Device!.Value.Variable.Format];
@@ -38,6 +53,12 @@ public static class DeviceActionChecker
             })
             .ToList();
 
+        if (needsDevice)
+        {
+            Report(warnings, deviceActions.Where(item => !library.ById.ContainsKey(item.Device!.Value.Variable.Format ?? string.Empty) && !item.Action.IsAssignment)
+                    .Select(item => (item.Flow, item.Step, item.Action, item.Device, (DeviceCommand?)null)),
+                "action(s) use a type that is not in the device library and produce no output");
+        }
         // An assignment that matches no command is a plain assignment to a device member: no warning.
         Report(warnings, resolved.Where(item => item.Command is null && !item.Action.IsAssignment),
             "action(s) match no command in the device library and produce no output");
@@ -58,9 +79,9 @@ public static class DeviceActionChecker
 
         var listed = groups.Take(MaxListed).Select(group =>
         {
-            var format = group.First().Device!.Value.Variable.Format;
+            var format = group.First().Device?.Variable.Format;
             var places = string.Join(", ", group.Select(item => $"{FlowName(item.Flow)}/S{item.Step.Number}").Distinct());
-            return $"'{group.Key}' ({format}: {places})";
+            return string.IsNullOrWhiteSpace(format) ? $"'{group.Key}' ({places})" : $"'{group.Key}' ({format}: {places})";
         });
         var more = groups.Count > MaxListed ? $" and {groups.Count - MaxListed} more" : string.Empty;
         warnings.Add($"{groups.Count} {message}: {string.Join("; ", listed)}{more}.");
