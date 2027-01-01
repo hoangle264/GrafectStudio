@@ -257,6 +257,24 @@ const flowScreen = id => M.normalizeScreens([{ id, name: 'Toàn máy', items: [{
 
   run('import, Merge: constants not there yet, one here keeps its value', () => merged.project.constants.map(c => c.name + '=' + c.value).join(), 'OK P_P3=2,C_MAX=P3,P_P1=2');
 
+  // Word and Numeric step addresses come from the flow variable, so the link must travel with the project.
+  const linked = app(Object.assign(base('L1', []), { flowLinks: [{ code: 'FlowA', diagram: 'Auto_L1' }] }));
+  await linked.save();
+  const withLinks = () => JSON.parse(linked.saved);
+  const links = box => box.project.flowLinks.map(l => l.code + '>' + l.diagram).join();
+  const taker = app(base('L2', []));
+  await taker.load(withLinks());
+  run('import, Replace: each diagram keeps its flow variable', () => links(taker), 'OK FlowA>Auto_L1');
+  const mergeLinks = async own => { const box = app(Object.assign(base('L3', []), { flowLinks: own })); box.choice = 'merge'; await box.load(withLinks()); return links(box); };
+  const added = await mergeLinks([{ code: 'FlowX', diagram: 'Auto_L3' }]), kept = await mergeLinks([{ code: 'flowa', diagram: 'Auto_L3' }]), twice = await mergeLinks([{ code: 'FlowX', diagram: 'auto_l1' }]);
+  run('import, Merge: added, unless the variable or the diagram is linked here already', () => [added, kept, twice].join(' | '), 'OK FlowX>Auto_L3,FlowA>Auto_L1 | flowa>Auto_L3 | FlowX>auto_l1');
+  const unlinked = withLinks(), none = app(base('L4', []));
+  delete unlinked.flowLinks;
+  await none.load(unlinked);
+  const broken = app(base('L5', []));
+  await broken.load(Object.assign(withLinks(), { flowLinks: [null, { code: ' ' }, 7, { code: 'FlowB', diagram: ' Auto_B ' }] }));
+  run('a file from before has none, and a damaged list is cleaned', () => links(none) + '|' + links(broken), 'OK |FlowB>Auto_B');
+
   const old = file();
   delete old.monitorScreens;
   const before = app(base('P4', flowScreen('s1')));

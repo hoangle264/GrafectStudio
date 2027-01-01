@@ -1,0 +1,950 @@
+{
+  "project": {
+    "id": "proj-handshake-demo",
+    "name": "Handshake_Demo",
+    "machineName": "Handshake_Demo"
+  },
+  "units": [
+    {
+      "id": "unit-demo",
+      "name": "Demo",
+      "open": true
+    }
+  ],
+  "devCategories": [],
+  "devices": [
+    {
+      "id": "dev-cylcmd",
+      "name": "ST_CylCmd",
+      "categoryId": "cat-cylinder",
+      "open": false,
+      "signals": [
+        {
+          "id": "Enable",
+          "name": "Enable",
+          "dataType": "Bool",
+          "varType": "Var",
+          "address": "",
+          "comment": ""
+        },
+        {
+          "id": "CtrlWork",
+          "name": "CtrlWork",
+          "dataType": "Bool",
+          "varType": "Var",
+          "address": "",
+          "comment": ""
+        },
+        {
+          "id": "CtrlHome",
+          "name": "CtrlHome",
+          "dataType": "Bool",
+          "varType": "Var",
+          "address": "",
+          "comment": ""
+        },
+        {
+          "id": "CoilOff",
+          "name": "CoilOff",
+          "dataType": "Bool",
+          "varType": "Var",
+          "address": "",
+          "comment": ""
+        },
+        {
+          "id": "ILockA",
+          "name": "ILockA",
+          "dataType": "Bool",
+          "varType": "Var",
+          "address": "",
+          "comment": ""
+        },
+        {
+          "id": "ILockB",
+          "name": "ILockB",
+          "dataType": "Bool",
+          "varType": "Var",
+          "address": "",
+          "comment": ""
+        },
+        {
+          "id": "Reset",
+          "name": "Reset",
+          "dataType": "Bool",
+          "varType": "Var",
+          "address": "",
+          "comment": ""
+        }
+      ]
+    },
+    {
+      "id": "dev-cylsts",
+      "name": "ST_CylSts",
+      "categoryId": "cat-cylinder",
+      "open": false,
+      "signals": [
+        {
+          "id": "inCoilA",
+          "name": "inCoilA",
+          "dataType": "Bool",
+          "varType": "Var",
+          "address": "",
+          "comment": ""
+        },
+        {
+          "id": "inCoilB",
+          "name": "inCoilB",
+          "dataType": "Bool",
+          "varType": "Var",
+          "address": "",
+          "comment": ""
+        },
+        {
+          "id": "Done",
+          "name": "Done",
+          "dataType": "Bool",
+          "varType": "Var",
+          "address": "",
+          "comment": ""
+        },
+        {
+          "id": "Busy",
+          "name": "Busy",
+          "dataType": "Bool",
+          "varType": "Var",
+          "address": "",
+          "comment": ""
+        },
+        {
+          "id": "Blocked",
+          "name": "Blocked",
+          "dataType": "Bool",
+          "varType": "Var",
+          "address": "",
+          "comment": ""
+        },
+        {
+          "id": "Error",
+          "name": "Error",
+          "dataType": "Bool",
+          "varType": "Var",
+          "address": "",
+          "comment": ""
+        },
+        {
+          "id": "Target",
+          "name": "Target",
+          "dataType": "UInt",
+          "varType": "Var",
+          "address": "",
+          "comment": ""
+        },
+        {
+          "id": "ErrorID",
+          "name": "ErrorID",
+          "dataType": "UInt",
+          "varType": "Var",
+          "address": "",
+          "comment": ""
+        }
+      ]
+    },
+    {
+      "id": "dev-cylinder",
+      "name": "Cylinder",
+      "categoryId": "cat-cylinder",
+      "open": false,
+      "signals": [
+        {
+          "id": "LSL",
+          "name": "LSL",
+          "dataType": "Bool",
+          "varType": "Input",
+          "address": "",
+          "comment": "Home sensor"
+        },
+        {
+          "id": "LSH",
+          "name": "LSH",
+          "dataType": "Bool",
+          "varType": "Input",
+          "address": "",
+          "comment": "Work sensor"
+        },
+        {
+          "id": "Cmd",
+          "name": "Cmd",
+          "dataType": "ST_CylCmd",
+          "varType": "Var",
+          "address": "",
+          "comment": "",
+          "nestedTypeId": "dev-cylcmd"
+        },
+        {
+          "id": "CoilA",
+          "name": "CoilA",
+          "dataType": "Bool",
+          "varType": "Output",
+          "address": "",
+          "comment": "Valve to work"
+        },
+        {
+          "id": "CoilB",
+          "name": "CoilB",
+          "dataType": "Bool",
+          "varType": "Output",
+          "address": "",
+          "comment": "Valve to home"
+        },
+        {
+          "id": "Status",
+          "name": "Status",
+          "dataType": "ST_CylSts",
+          "varType": "Var",
+          "address": "",
+          "comment": "",
+          "nestedTypeId": "dev-cylsts"
+        }
+      ]
+    },
+    {
+      "id": "dev-flow",
+      "name": "Flow",
+      "categoryId": "cat-other",
+      "open": false,
+      "signals": [
+        {
+          "id": "Start",
+          "name": "Start",
+          "dataType": "Bool",
+          "varType": "Input",
+          "address": "",
+          "comment": "Allowed to start"
+        },
+        {
+          "id": "Interlock",
+          "name": "Interlock",
+          "dataType": "Bool",
+          "varType": "Input",
+          "address": "",
+          "comment": "Allowed to run"
+        },
+        {
+          "id": "Skip",
+          "name": "Skip",
+          "dataType": "Bool",
+          "varType": "Input",
+          "address": "",
+          "comment": "Skip: report Done at once"
+        },
+        {
+          "id": "Busy",
+          "name": "Busy",
+          "dataType": "Bool",
+          "varType": "Output",
+          "address": "",
+          "comment": "Running"
+        },
+        {
+          "id": "Done",
+          "name": "Done",
+          "dataType": "Bool",
+          "varType": "Output",
+          "address": "",
+          "comment": "Finished"
+        },
+        {
+          "id": "M1",
+          "name": "M1",
+          "dataType": "Bool",
+          "varType": "Output",
+          "address": "",
+          "comment": "Milestone 1"
+        },
+        {
+          "id": "M2",
+          "name": "M2",
+          "dataType": "Bool",
+          "varType": "Output",
+          "address": "",
+          "comment": "Milestone 2"
+        },
+        {
+          "id": "ActiveWord",
+          "name": "ActiveWord",
+          "dataType": "DWord",
+          "varType": "Var",
+          "address": "",
+          "comment": "Active step bits (bit n-1 = step n), Word step mode"
+        },
+        {
+          "id": "CompleteWord",
+          "name": "CompleteWord",
+          "dataType": "DWord",
+          "varType": "Var",
+          "address": "",
+          "comment": "Done step bits (bit n-1 = step n), Word step mode"
+        },
+        {
+          "id": "StepNo",
+          "name": "StepNo",
+          "dataType": "DInt",
+          "varType": "Var",
+          "address": "",
+          "comment": "Step register (10, 20, ...), Numeric step mode"
+        },
+        {
+          "id": "DelayStep",
+          "name": "DelayStep",
+          "dataType": "Time",
+          "varType": "Var",
+          "address": "",
+          "comment": "Delay of the current step"
+        }
+      ]
+    }
+  ],
+  "variables": {
+    "user": [],
+    "imported": [
+      {
+        "id": "var-CylA",
+        "label": "CylA",
+        "format": "Cylinder",
+        "dataType": "Cylinder",
+        "kind": "struct",
+        "address": "",
+        "comment": "Pusher",
+        "source": "excel",
+        "signalAddresses": {
+          "LSL": "CylA.LSL",
+          "LSH": "CylA.LSH",
+          "Cmd.Enable": "CylA.Cmd.Enable",
+          "Cmd.CtrlWork": "CylA.Cmd.CtrlWork",
+          "Cmd.CtrlHome": "CylA.Cmd.CtrlHome",
+          "Cmd.CoilOff": "CylA.Cmd.CoilOff",
+          "Cmd.ILockA": "CylA.Cmd.ILockA",
+          "Cmd.ILockB": "CylA.Cmd.ILockB",
+          "Cmd.Reset": "CylA.Cmd.Reset",
+          "CoilA": "CylA.CoilA",
+          "CoilB": "CylA.CoilB",
+          "Status.inCoilA": "CylA.Status.inCoilA",
+          "Status.inCoilB": "CylA.Status.inCoilB",
+          "Status.Done": "CylA.Status.Done",
+          "Status.Busy": "CylA.Status.Busy",
+          "Status.Blocked": "CylA.Status.Blocked",
+          "Status.Error": "CylA.Status.Error",
+          "Status.Target": "CylA.Status.Target",
+          "Status.ErrorID": "CylA.Status.ErrorID"
+        }
+      },
+      {
+        "id": "var-CylB",
+        "label": "CylB",
+        "format": "Cylinder",
+        "dataType": "Cylinder",
+        "kind": "struct",
+        "address": "",
+        "comment": "Gripper",
+        "source": "excel",
+        "signalAddresses": {
+          "LSL": "CylB.LSL",
+          "LSH": "CylB.LSH",
+          "Cmd.Enable": "CylB.Cmd.Enable",
+          "Cmd.CtrlWork": "CylB.Cmd.CtrlWork",
+          "Cmd.CtrlHome": "CylB.Cmd.CtrlHome",
+          "Cmd.CoilOff": "CylB.Cmd.CoilOff",
+          "Cmd.ILockA": "CylB.Cmd.ILockA",
+          "Cmd.ILockB": "CylB.Cmd.ILockB",
+          "Cmd.Reset": "CylB.Cmd.Reset",
+          "CoilA": "CylB.CoilA",
+          "CoilB": "CylB.CoilB",
+          "Status.inCoilA": "CylB.Status.inCoilA",
+          "Status.inCoilB": "CylB.Status.inCoilB",
+          "Status.Done": "CylB.Status.Done",
+          "Status.Busy": "CylB.Status.Busy",
+          "Status.Blocked": "CylB.Status.Blocked",
+          "Status.Error": "CylB.Status.Error",
+          "Status.Target": "CylB.Status.Target",
+          "Status.ErrorID": "CylB.Status.ErrorID"
+        }
+      },
+      {
+        "id": "var-FlowA",
+        "label": "FlowA",
+        "format": "Flow",
+        "dataType": "Flow",
+        "kind": "struct",
+        "address": "",
+        "comment": "Gives the part",
+        "source": "excel",
+        "signalAddresses": {
+          "Start": "FlowA.Start",
+          "Interlock": "FlowA.Interlock",
+          "Skip": "FlowA.Skip",
+          "Busy": "FlowA.Busy",
+          "Done": "FlowA.Done",
+          "M1": "FlowA.M1",
+          "M2": "FlowA.M2",
+          "ActiveWord": "FlowA.ActiveWord",
+          "CompleteWord": "FlowA.CompleteWord",
+          "StepNo": "FlowA.StepNo",
+          "DelayStep": "FlowA.DelayStep"
+        }
+      },
+      {
+        "id": "var-FlowB",
+        "label": "FlowB",
+        "format": "Flow",
+        "dataType": "Flow",
+        "kind": "struct",
+        "address": "",
+        "comment": "Takes the part",
+        "source": "excel",
+        "signalAddresses": {
+          "Start": "FlowB.Start",
+          "Interlock": "FlowB.Interlock",
+          "Skip": "FlowB.Skip",
+          "Busy": "FlowB.Busy",
+          "Done": "FlowB.Done",
+          "M1": "FlowB.M1",
+          "M2": "FlowB.M2",
+          "ActiveWord": "FlowB.ActiveWord",
+          "CompleteWord": "FlowB.CompleteWord",
+          "StepNo": "FlowB.StepNo",
+          "DelayStep": "FlowB.DelayStep"
+        }
+      },
+      {
+        "id": "var-HMI_Auto",
+        "label": "HMI_Auto",
+        "format": "Bool",
+        "dataType": "Bool",
+        "kind": "primitive",
+        "address": "MR2000",
+        "comment": "Auto run from the HMI",
+        "source": "excel"
+      }
+    ]
+  },
+  "ioMapping": {
+    "physicalIOs": [
+      {
+        "id": "pio-1",
+        "deviceTag": "CylA.LSL",
+        "plcAddress": "R1000",
+        "direction": "Input",
+        "description": "Pusher home"
+      },
+      {
+        "id": "pio-2",
+        "deviceTag": "CylA.LSH",
+        "plcAddress": "R1001",
+        "direction": "Input",
+        "description": "Pusher out"
+      },
+      {
+        "id": "pio-3",
+        "deviceTag": "CylB.LSL",
+        "plcAddress": "R1002",
+        "direction": "Input",
+        "description": "Gripper open"
+      },
+      {
+        "id": "pio-4",
+        "deviceTag": "CylB.LSH",
+        "plcAddress": "R1003",
+        "direction": "Input",
+        "description": "Gripper closed"
+      },
+      {
+        "id": "pio-5",
+        "deviceTag": "CylA.CoilA",
+        "plcAddress": "R2000",
+        "direction": "Output",
+        "description": "Pusher out"
+      },
+      {
+        "id": "pio-6",
+        "deviceTag": "CylA.CoilB",
+        "plcAddress": "R2001",
+        "direction": "Output",
+        "description": "Pusher home"
+      },
+      {
+        "id": "pio-7",
+        "deviceTag": "CylB.CoilA",
+        "plcAddress": "R2002",
+        "direction": "Output",
+        "description": "Gripper close"
+      },
+      {
+        "id": "pio-8",
+        "deviceTag": "CylB.CoilB",
+        "plcAddress": "R2003",
+        "direction": "Output",
+        "description": "Gripper open"
+      }
+    ],
+    "entries": [
+      {
+        "physicalIOId": "pio-1",
+        "appVariable": "CylA.LSL",
+        "status": "matched",
+        "matchScore": 1
+      },
+      {
+        "physicalIOId": "pio-2",
+        "appVariable": "CylA.LSH",
+        "status": "matched",
+        "matchScore": 1
+      },
+      {
+        "physicalIOId": "pio-3",
+        "appVariable": "CylB.LSL",
+        "status": "matched",
+        "matchScore": 1
+      },
+      {
+        "physicalIOId": "pio-4",
+        "appVariable": "CylB.LSH",
+        "status": "matched",
+        "matchScore": 1
+      },
+      {
+        "physicalIOId": "pio-5",
+        "appVariable": "CylA.CoilA",
+        "status": "matched",
+        "matchScore": 1
+      },
+      {
+        "physicalIOId": "pio-6",
+        "appVariable": "CylA.CoilB",
+        "status": "matched",
+        "matchScore": 1
+      },
+      {
+        "physicalIOId": "pio-7",
+        "appVariable": "CylB.CoilA",
+        "status": "matched",
+        "matchScore": 1
+      },
+      {
+        "physicalIOId": "pio-8",
+        "appVariable": "CylB.CoilB",
+        "status": "matched",
+        "matchScore": 1
+      }
+    ]
+  },
+  "unitConfig": {},
+  "plcConfig": {
+    "name": "KV_8000",
+    "type": "KV-8000",
+    "deviceCode": "57"
+  },
+  "plcName": "KV_8000",
+  "monitorScreens": [],
+  "servoPoints": [],
+  "constants": [],
+  "flowLinks": [
+    {
+      "code": "FlowA",
+      "diagram": "FlowA"
+    },
+    {
+      "code": "FlowB",
+      "diagram": "FlowB"
+    }
+  ],
+  "diagrams": [
+    {
+      "id": "diag-FlowA",
+      "name": "FlowA",
+      "unitId": "unit-demo",
+      "mode": "Auto",
+      "diagramType": "Macro",
+      "machine": "Handshake_Demo",
+      "unit": "Demo",
+      "description": "Pusher",
+      "addressMode": "word",
+      "boolAddressMode": "linear",
+      "baseMr": "MR100",
+      "activeWord": "DM0",
+      "completeWord": "DM100",
+      "activeWordTag": "",
+      "completeWordTag": "",
+      "data": {
+        "state": {
+          "steps": [
+            {
+              "id": "S1",
+              "x": 420,
+              "y": 60,
+              "number": 1,
+              "label": "Wait Start",
+              "actions": [],
+              "initial": true,
+              "kind": "normal",
+              "macroFlowId": null
+            },
+            {
+              "id": "S4",
+              "x": 420,
+              "y": 180,
+              "number": 2,
+              "label": "Push part out",
+              "actions": [
+                {
+                  "qualifier": "N",
+                  "variable": "CylA.Cmd.CtrlWork",
+                  "address": "",
+                  "time": ""
+                }
+              ],
+              "initial": false,
+              "kind": "normal",
+              "macroFlowId": null
+            },
+            {
+              "id": "S8",
+              "x": 420,
+              "y": 300,
+              "number": 3,
+              "label": "Wait FlowB",
+              "actions": [
+                {
+                  "qualifier": "N",
+                  "variable": "FlowA.M1",
+                  "address": "",
+                  "time": ""
+                }
+              ],
+              "initial": false,
+              "kind": "normal",
+              "macroFlowId": null
+            },
+            {
+              "id": "S12",
+              "x": 420,
+              "y": 420,
+              "number": 4,
+              "label": "Pusher back",
+              "actions": [
+                {
+                  "qualifier": "N",
+                  "variable": "CylA.Cmd.CtrlHome",
+                  "address": "",
+                  "time": ""
+                }
+              ],
+              "initial": false,
+              "kind": "normal",
+              "macroFlowId": null,
+              "last": true
+            }
+          ],
+          "transitions": [
+            {
+              "id": "T2",
+              "x": 465,
+              "y": 140,
+              "condition": "FlowA.Start",
+              "label": ""
+            },
+            {
+              "id": "T5",
+              "x": 465,
+              "y": 260,
+              "condition": "",
+              "label": ""
+            },
+            {
+              "id": "T9",
+              "x": 465,
+              "y": 380,
+              "condition": "FlowB.M1",
+              "label": ""
+            },
+            {
+              "id": "T13",
+              "x": 465,
+              "y": 500,
+              "condition": "",
+              "label": ""
+            }
+          ],
+          "parallels": [],
+          "connections": [
+            {
+              "id": "C3",
+              "from": "S1",
+              "fromPort": "bottom",
+              "to": "T2",
+              "toPort": "top"
+            },
+            {
+              "id": "C6",
+              "from": "T2",
+              "fromPort": "bottom",
+              "to": "S4",
+              "toPort": "top"
+            },
+            {
+              "id": "C7",
+              "from": "S4",
+              "fromPort": "bottom",
+              "to": "T5",
+              "toPort": "top"
+            },
+            {
+              "id": "C10",
+              "from": "T5",
+              "fromPort": "bottom",
+              "to": "S8",
+              "toPort": "top"
+            },
+            {
+              "id": "C11",
+              "from": "S8",
+              "fromPort": "bottom",
+              "to": "T9",
+              "toPort": "top"
+            },
+            {
+              "id": "C14",
+              "from": "T9",
+              "fromPort": "bottom",
+              "to": "S12",
+              "toPort": "top"
+            },
+            {
+              "id": "C15",
+              "from": "S12",
+              "fromPort": "bottom",
+              "to": "T13",
+              "toPort": "top"
+            }
+          ],
+          "vars": []
+        },
+        "nextId": 16,
+        "nextStepNum": 5,
+        "viewX": 60,
+        "viewY": 30,
+        "viewScale": 0.85
+      }
+    },
+    {
+      "id": "diag-FlowB",
+      "name": "FlowB",
+      "unitId": "unit-demo",
+      "mode": "Auto",
+      "diagramType": "Macro",
+      "machine": "Handshake_Demo",
+      "unit": "Demo",
+      "description": "Gripper",
+      "addressMode": "word",
+      "boolAddressMode": "linear",
+      "baseMr": "MR300",
+      "activeWord": "DM0",
+      "completeWord": "DM100",
+      "activeWordTag": "",
+      "completeWordTag": "",
+      "data": {
+        "state": {
+          "steps": [
+            {
+              "id": "S1",
+              "x": 420,
+              "y": 60,
+              "number": 1,
+              "label": "Wait Start",
+              "actions": [],
+              "initial": true,
+              "kind": "normal",
+              "macroFlowId": null
+            },
+            {
+              "id": "S4",
+              "x": 420,
+              "y": 180,
+              "number": 2,
+              "label": "Wait part ready",
+              "actions": [],
+              "initial": false,
+              "kind": "normal",
+              "macroFlowId": null
+            },
+            {
+              "id": "S8",
+              "x": 420,
+              "y": 300,
+              "number": 3,
+              "label": "Grip part",
+              "actions": [
+                {
+                  "qualifier": "N",
+                  "variable": "CylB.Cmd.CtrlWork",
+                  "address": "",
+                  "time": ""
+                }
+              ],
+              "initial": false,
+              "kind": "normal",
+              "macroFlowId": null
+            },
+            {
+              "id": "S12",
+              "x": 420,
+              "y": 420,
+              "number": 4,
+              "label": "Part taken",
+              "actions": [
+                {
+                  "qualifier": "N",
+                  "variable": "FlowB.M1",
+                  "address": "",
+                  "time": ""
+                }
+              ],
+              "initial": false,
+              "kind": "normal",
+              "macroFlowId": null
+            },
+            {
+              "id": "S16",
+              "x": 420,
+              "y": 540,
+              "number": 5,
+              "label": "Release part",
+              "actions": [
+                {
+                  "qualifier": "N",
+                  "variable": "CylB.Cmd.CtrlHome",
+                  "address": "",
+                  "time": ""
+                }
+              ],
+              "initial": false,
+              "kind": "normal",
+              "macroFlowId": null,
+              "last": true
+            }
+          ],
+          "transitions": [
+            {
+              "id": "T2",
+              "x": 465,
+              "y": 140,
+              "condition": "FlowB.Start",
+              "label": ""
+            },
+            {
+              "id": "T5",
+              "x": 465,
+              "y": 260,
+              "condition": "FlowA.M1",
+              "label": ""
+            },
+            {
+              "id": "T9",
+              "x": 465,
+              "y": 380,
+              "condition": "",
+              "label": ""
+            },
+            {
+              "id": "T13",
+              "x": 465,
+              "y": 500,
+              "condition": "!FlowA.M1",
+              "label": ""
+            },
+            {
+              "id": "T17",
+              "x": 465,
+              "y": 620,
+              "condition": "",
+              "label": ""
+            }
+          ],
+          "parallels": [],
+          "connections": [
+            {
+              "id": "C3",
+              "from": "S1",
+              "fromPort": "bottom",
+              "to": "T2",
+              "toPort": "top"
+            },
+            {
+              "id": "C6",
+              "from": "T2",
+              "fromPort": "bottom",
+              "to": "S4",
+              "toPort": "top"
+            },
+            {
+              "id": "C7",
+              "from": "S4",
+              "fromPort": "bottom",
+              "to": "T5",
+              "toPort": "top"
+            },
+            {
+              "id": "C10",
+              "from": "T5",
+              "fromPort": "bottom",
+              "to": "S8",
+              "toPort": "top"
+            },
+            {
+              "id": "C11",
+              "from": "S8",
+              "fromPort": "bottom",
+              "to": "T9",
+              "toPort": "top"
+            },
+            {
+              "id": "C14",
+              "from": "T9",
+              "fromPort": "bottom",
+              "to": "S12",
+              "toPort": "top"
+            },
+            {
+              "id": "C15",
+              "from": "S12",
+              "fromPort": "bottom",
+              "to": "T13",
+              "toPort": "top"
+            },
+            {
+              "id": "C18",
+              "from": "T13",
+              "fromPort": "bottom",
+              "to": "S16",
+              "toPort": "top"
+            },
+            {
+              "id": "C19",
+              "from": "S16",
+              "fromPort": "bottom",
+              "to": "T17",
+              "toPort": "top"
+            }
+          ],
+          "vars": []
+        },
+        "nextId": 20,
+        "nextStepNum": 6,
+        "viewX": 60,
+        "viewY": 30,
+        "viewScale": 0.85
+      }
+    }
+  ],
+  "version": "3.0",
+  "exported": "2027-01-01T13:17:38.430Z"
+}

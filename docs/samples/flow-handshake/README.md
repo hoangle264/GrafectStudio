@@ -27,3 +27,12 @@ Chế độ Numeric: M bật khi `StepNo` bằng giá trị của step. Hai step
 Kiểm tra: `FlowMilestoneTests`, `DeviceActionCheckerTests`.
 
 Khai báo và kiểm tra cặp bắt tay trong Flow Relations: xem [DESIGN_FLOW_RELATIONS_V2.md](../../DESIGN_FLOW_RELATIONS_V2.md), mục 6.
+
+## Project demo
+
+[Handshake_Demo.grafcet2](Handshake_Demo.grafcet2) là project có hai flow bắt tay nhau: FlowA đẩy hàng ra rồi chờ, FlowB kẹp hàng. [Handshake_Demo.xlsx](Handshake_Demo.xlsx) là file Excel đi kèm.
+
+1. **File › Import**, chọn file `.grafcet2`, bấm **Replace** (export project đang làm trước, vì bước này thay thế nó). Generate Code dùng được ngay.
+2. Để xem Flow Relations: **Tools › Sync from Excel**, chọn file `.xlsx`, bấm **Link**.
+
+Trong demo, `FlowA.Start` và `FlowB.Start` chưa có lệnh nào bật: Flow Relations chỉ là thiết kế, phải tự viết trong KV STUDIO. Không khai báo Alarm nên `Error.mnm` có một cảnh báo; không có nút Start/Stop nên `System.mnm` thiếu địa chỉ, đừng nạp file này vào PLC.

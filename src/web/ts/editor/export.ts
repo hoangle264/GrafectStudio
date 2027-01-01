@@ -90,6 +90,8 @@ interface ImportRawProjectPayload {
   monitorPictures?: unknown;
   servoPoints?: GrafcetStudioProject.ServoPoint[];
   constants?: GrafcetStudioProject.Constant[];
+  /** Which flow variable drives which diagram; files saved before 2027-01 do not have it. */
+  flowLinks?: unknown;
   diagrams?: ImportRawDiagramEntry[];
 }
 
@@ -192,6 +194,13 @@ async function importProjectFile(raw: ImportProjectFile): Promise<void> {
   });
 }
 
+/** The flow variable of each diagram, by diagram name: Word and Numeric step addresses come from it. */
+function importedFlowLinks(raw: ImportProjectFile): GrafcetStudioProject.FlowLink[] {
+  return (Array.isArray(raw.flowLinks) ? raw.flowLinks as Array<Partial<GrafcetStudioProject.FlowLink> | null> : [])
+    .map(l => ({ code: String((l && l.code) || '').trim(), diagram: String((l && l.diagram) || '').trim() }))
+    .filter(l => l.code && l.diagram);
+}
+
 // Clears the current project, diagrams and open tabs, then takes everything from the file except its diagrams.
 function replaceProjectWithImport(raw: ImportProjectFile): void {
   historyReset();
@@ -216,6 +225,7 @@ function replaceProjectWithImport(raw: ImportProjectFile): void {
     monitorScreens: GrafcetStudioMonitorScreen.normalizeScreens(raw.monitorScreens),
     servoPoints: JSON.parse(JSON.stringify(raw.servoPoints || [])),
     constants: JSON.parse(JSON.stringify(raw.constants || [])),
+    flowLinks: importedFlowLinks(raw),
     diagrams: []
   };
   if (raw.devCategories) (project as unknown as { devCategories?: unknown[] }).devCategories = raw.devCategories.map(c => ({ ...c }));
@@ -259,6 +269,10 @@ function mergeImportIntoProject(raw: ImportProjectFile): void {
   project.servoPoints = (project.servoPoints || []).concat((raw.servoPoints || []).filter(p => p && !pointed.has(String(p.variable).toLowerCase())));
   const named = new Set((project.constants || []).map(c => c.name.toLowerCase()));
   project.constants = (project.constants || []).concat((raw.constants || []).filter(c => c && !named.has(String(c.name).toLowerCase())));
+  // A flow variable drives one diagram and a diagram has one: those linked here already stay as they are.
+  const links = project.flowLinks || [];
+  const taken = (key: 'code' | 'diagram', value: string) => links.some(l => String(l[key] || '').trim().toLowerCase() === value.toLowerCase());
+  project.flowLinks = links.concat(importedFlowLinks(raw).filter(l => !taken('code', l.code) && !taken('diagram', l.diagram)));
   if (raw.ioMapping) {
     if (typeof ensureProjectIOMapping === 'function') ensureProjectIOMapping();
     project.ioMapping = JSON.parse(JSON.stringify(raw.ioMapping || { physicalIOs: [], entries: [] }));
@@ -352,6 +366,7 @@ async function exportProject(): Promise<void> {
     monitorScreens: JSON.parse(JSON.stringify(project.monitorScreens || [])),
     servoPoints: JSON.parse(JSON.stringify(project.servoPoints || [])),
     constants: JSON.parse(JSON.stringify(project.constants || [])),
+    flowLinks: JSON.parse(JSON.stringify(project.flowLinks || [])),
     diagrams,
     version: '3.0',
     exported: new Date().toISOString()
