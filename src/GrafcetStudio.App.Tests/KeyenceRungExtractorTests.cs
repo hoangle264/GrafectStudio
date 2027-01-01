@@ -182,6 +182,61 @@ public class KeyenceRungExtractorTests
         Assert.NotEqual(old[0].Code, renumbered[0].Code);
     }
 
+    /// <summary>The last step's rung writes the bit after the steps: no step's bit, but it is the flow's, and it moves when a step is added.</summary>
+    [Fact]
+    public void RungAfterTheLastStep_BelongsToTheFlow_AndKeepsItsKeyWhenTheFlowGrows()
+    {
+        static string Text(int last) => $"LD F1.ActiveWord.{last}\nAND CR2003\nSET F1.Skip\nLD F1.CompleteWord.{last}\nAND X1\nOUT F1.ActiveWord.{last + 1}\nLD X9\nOUT R600";
+        var before = KeyenceRungExtractor.Extract("LD CR2002\nSET F1.ActiveWord.0\n" + Text(1), Symbols(("a", 0), ("c", 1)));
+        var after = KeyenceRungExtractor.Extract("LD CR2002\nSET F1.ActiveWord.0\n" + Text(2), Symbols(("a", 0), ("b", 1), ("c", 2)));
+
+        var oldEnd = before.Single(rung => rung.Key == "step:f1/END.exec");
+        var newEnd = after.Single(rung => rung.Key == "step:f1/END.exec");
+        Assert.Equal("LD step:f1/c.done\nAND X1\nOUT step:f1/END.exec", oldEnd.Symbolic);
+        Assert.Equal(oldEnd.Symbolic, newEnd.Symbolic);
+        Assert.NotEqual(oldEnd.Code, newEnd.Code);
+        Assert.Equal("f1", newEnd.FlowId);
+        // The Skip rung of the last step is between two rungs of the flow now; the output after it is not.
+        Assert.Equal(new[] { "f1", "f1", "f1", null }, after.Select(rung => rung.FlowId));
+    }
+
+    [Fact]
+    public void BitAfterTheLastStep_StaysAnotherFlowsStep()
+    {
+        static FlowInfo Bool(string id, params int[] bits) => new()
+        {
+            Id = id,
+            Name = id,
+            Steps = bits.Select((bit, i) => new Step { Id = $"s{i + 1}", Number = i + 1, ExecAddress = $"MR{bit}", DoneAddress = $"MR{bit + 1}" }).ToList()
+        };
+
+        // f1 ends at MR104, which is the first step of f2; f2 ends at MR106, which nobody uses.
+        var symbols = RungSymbolTable.Build(new CodegenPayload { Flows = new List<FlowInfo> { Bool("f1", 100, 102), Bool("f2", 104) } });
+
+        Assert.Equal("step:f2/s1.exec", symbols.Find("MR104")!.Name);
+        Assert.Equal("step:f2/END.exec", symbols.Find("MR106")!.Name);
+    }
+
+    [Fact]
+    public void NumericStepMode_ValueAfterTheLastStep_IsNamed()
+    {
+        var symbols = RungSymbolTable.Build(new CodegenPayload
+        {
+            Flows = new List<FlowInfo>
+            {
+                new()
+                {
+                    Id = "f1",
+                    Diagram = new DiagramInfo { AddressMode = "numeric", ActiveWordTag = "Feed.StepNo" },
+                    Steps = new List<Step> { new() { Id = "a", Number = 1, StepValue = 10 }, new() { Id = "b", Number = 2, StepValue = 20 } }
+                }
+            }
+        });
+
+        Assert.Equal("LD= flow:f1.stepNo step:f1/b\nMOV step:f1/END flow:f1.stepNo",
+            KeyenceRungExtractor.Extract("LD= Feed.StepNo #20\nMOV #30 Feed.StepNo", symbols).Single().Symbolic);
+    }
+
     [Fact]
     public void CodeGeneratorService_FormatsAndAttachesRungsToKeyenceMnmFilesOnly()
     {

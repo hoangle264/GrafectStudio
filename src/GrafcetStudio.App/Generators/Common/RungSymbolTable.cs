@@ -1,4 +1,5 @@
 using GrafcetStudio.Domain.Models;
+using GrafcetStudio.Domain.Resolution;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -11,11 +12,15 @@ namespace GrafcetStudio.App.Generators.Common;
 /// <list type="bullet">
 /// <item>step exec / done bits → <c>step:&lt;flowId&gt;/&lt;stepId&gt;.exec</c> / <c>.done</c> (survives step reordering)</item>
 /// <item>numeric step register → <c>flow:&lt;flowId&gt;.stepNo</c>, and its CASE values → <c>step:&lt;flowId&gt;/&lt;stepId&gt;</c></item>
+/// <item>the bit (or CASE value) after the last step → <c>step:&lt;flowId&gt;/END</c>: it moves when a step is added, and its rung belongs to the flow</item>
 /// <item>device signal addresses → <c>&lt;Device&gt;.&lt;Signal&gt;</c> (survives re-addressing in the workbook)</item>
 /// </list>
 /// </summary>
 public sealed class RungSymbolTable
 {
+    /// <summary>Stands for the step ID in the name of the bit after the last step.</summary>
+    public const string EndStepId = "END";
+
     private readonly Dictionary<string, Symbol> _symbols = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, Dictionary<int, string>> _stepValuesByFlow = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, string> _flowNames = new(StringComparer.OrdinalIgnoreCase);
@@ -64,7 +69,26 @@ public sealed class RungSymbolTable
                 .ToDictionary(group => group.Key, group => $"step:{flowId}/{group.First().Id}");
         }
 
+        // After every step of every flow: a bit that is a step's own stays that step's.
+        foreach (var flow in payload.Flows ?? new List<FlowInfo>())
+        {
+            if (!string.IsNullOrWhiteSpace(flow.Id)) table.AddEnd(flow, flow.Id!, payload.Variables ?? new List<DeviceVariable>());
+        }
+
         return table;
+    }
+
+    /// <summary>What the last step's rung writes when it leaves the flow, as GeneratorContextBuilder gives it to the templates.</summary>
+    private void AddEnd(FlowInfo flow, string flowId, IList<DeviceVariable> variables)
+    {
+        var last = new SequenceResolver().Resolve(flow.ToDiagramState(variables)).LastOrDefault()?.Step;
+        if (last is null) return;
+
+        AddIfFree(StepAddressHelper.ResolveEndAddress(last, flow), new Symbol($"step:{flowId}/{EndStepId}.exec", flowId));
+        if (last.StepValue > 0 && _stepValuesByFlow.TryGetValue(flowId, out var values))
+        {
+            values.TryAdd(last.StepValue + 10, $"step:{flowId}/{EndStepId}");
+        }
     }
 
     public Symbol? Find(string operand)

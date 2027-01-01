@@ -1,0 +1,6 @@
+;{{DeviceLabel}}
+{{#each Commands}}
+{{#if FlowCommands}}
+({{#each FlowGroups}} | ({{StepCondition}}){{/each}}) -> SET {{PhysicalOutputRef}}
+{{/if}}
+{{/each}}

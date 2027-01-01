@@ -47,6 +47,8 @@ test('tên kịch bản', async ({ app }) => {
 });
 ```
 
+Kịch bản cần sinh code thật thì dùng bộ template nhỏ trong `tests/e2e/hbs` (xem `output-diff.spec.js`): template thật không nằm trong git.
+
 Test cũng tự báo hỏng khi trang phát sinh lỗi JavaScript.
 
 ## Chưa làm được

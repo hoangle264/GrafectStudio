@@ -247,6 +247,11 @@ public class FlowInfo
     [JsonPropertyName("diagram")] public DiagramInfo? Diagram { get; set; }
     [JsonPropertyName("steps")] public List<Step> Steps { get; set; } = new();
     [JsonPropertyName("transitions")] public List<Transition> Transitions { get; set; } = new();
+    /// <summary>
+    /// Steps where the diagram branches (several ways out, or an AND bar). Found by the web side, which has the bars;
+    /// <see cref="Transitions"/> only links steps.
+    /// </summary>
+    [JsonPropertyName("branchStepIds")] public List<string> BranchStepIds { get; set; } = new();
     [JsonPropertyName("macroPortVariable")] public DeviceVariable? MacroPortVariable { get; set; }
     /// <summary>The flow variable (struct Flow) the workbook's Flows sheet links to this diagram, if any.</summary>
     [JsonPropertyName("flowVariable")] public DeviceVariable? FlowVariable { get; set; }

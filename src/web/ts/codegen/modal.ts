@@ -506,7 +506,7 @@ const CG_STATUS_LABEL: Record<GrafcetStudioOutputDiff.Status, string> = {
 const CG_STATUS_HINT: Record<GrafcetStudioOutputDiff.Status, string> = {
   new: 'Chưa có trong bản đã nạp: dán thêm vào PLC',
   logic: 'Điều kiện thay đổi: dán đè, nên kiểm tra kỹ',
-  address: 'Logic y cũ, chỉ dồn bit: dán đè, không cần kiểm tra',
+  address: 'Logic y cũ, chỉ dồn bit: vẫn phải dán đè, không cần kiểm tra',
   deleted: 'Không còn trong bản mới: tự xoá trong PLC',
   same: 'Giống bản đã nạp'
 };
@@ -529,29 +529,48 @@ function cgRenderDiff(diff: GrafcetStudioOutputDiff.FileDiff, groups: GrafcetStu
   const mark = diff.markedAt
     ? `So với bản đã nạp lúc ${esc2(cgFormatTime(diff.markedAt))}`
     : 'File này chưa có mốc "đã nạp": mọi rung đều là Mới';
-  let html = `<div class="od-summary"><span>${mark}</span>${counts}${diff.changed ? '' : '<span class="od-none">Không có thay đổi</span>'}</div>`;
-
-  // Deleted rungs come first and always show: they are the one thing the app cannot paste for the user.
-  if (diff.deleted.length) {
-    html += `<div class="od-group od-group-deleted"><div class="od-group-head"><span class="od-group-title">Phải tự xoá trong PLC</span><span class="od-group-count">${diff.deleted.length} rung</span></div>`
-      + diff.deleted.map((rung, index) => cgRenderRung(rung, `deleted-${index}`)).join('') + '</div>';
-  }
+  let html = `<div class="od-summary"><span>${mark}</span>${counts}${diff.changed ? '' : '<span class="od-none">Không có thay đổi</span>'}`
+    // The one thing the app cannot paste for the user, so it is said here too.
+    + (diff.deleted.length ? '<span class="od-todelete">phải tự xoá trong PLC</span>' : '') + '</div>';
 
   groups.forEach((group, groupIndex) => {
     if (!group.changed) return;
     const title = group.flowId ? `Flow ${group.flowName}` : 'Output và phần khác';
-    const unchanged = group.rungs.length - group.changed;
-    const copyFlow = group.flowId
-      ? `<button class="btn" onclick="cgOdCopyFlow(${groupIndex})" title="Copy cả ${group.rungs.length} rung của flow theo thứ tự, dán đè một lần">Copy cả flow</button>`
+    const shown = (['new', 'logic', 'address', 'deleted', 'same'] as GrafcetStudioOutputDiff.Status[])
+      .filter(status => group.counts[status] > 0)
+      .map(status => `${group.counts[status]} ${CG_STATUS_LABEL[status].toLowerCase()}`).join(' · ');
+    const current = group.rungs.length - group.counts.deleted;
+    const block = group.block;
+    const copyBlock = block
+      ? `<button class="btn" onclick="cgOdCopyBlock(${groupIndex})" title="Copy ${block.count} rung liền nhau, từ chỗ thay đổi đầu đến chỗ cuối">Copy đoạn thay đổi</button>`
+      : '';
+    const copyFlow = group.flowId && current
+      ? `<button class="btn" onclick="cgOdCopyFlow(${groupIndex})" title="Copy cả ${current} rung của flow theo thứ tự, dán đè một lần">Copy cả flow</button>`
       : '';
     html += `<div class="od-group"><div class="od-group-head"><span class="od-group-title">${esc2(title)}</span>`
-      + `<span class="od-group-count">${group.changed} thay đổi${unchanged ? ` · ${unchanged} không đổi` : ''}</span><span class="cg-foot-spacer"></span>${copyFlow}</div>`;
+      + `<span class="od-group-count">${shown}</span><span class="cg-foot-spacer"></span>${copyBlock}${copyFlow}</div>`;
+    if (block) html += `<div class="od-block-note">${cgBlockNote(block)}</div>`;
+    const moved: string[] = [];
     group.rungs.forEach((rung, rungIndex) => {
-      if (rung.status !== 'same') html += cgRenderRung(rung, `${groupIndex}-${rungIndex}`);
+      const id = `${groupIndex}-${rungIndex}`;
+      if (rung.status === 'address') moved.push(cgRenderRung(rung, id));
+      else if (rung.status !== 'same') html += cgRenderRung(rung, id);
     });
+    // Nothing to check in these, so they do not push the real changes off the screen.
+    if (moved.length) {
+      html += `<details class="od-moved"><summary>${badge('address', `${moved.length} rung chỉ đổi địa chỉ`)} vẫn phải dán, không cần kiểm tra</summary>${moved.join('')}</details>`;
+    }
     html += '</div>';
   });
   return html;
+}
+
+/** Where "Copy đoạn thay đổi" goes in the PLC. */
+function cgBlockNote(block: GrafcetStudioOutputDiff.ChangedBlock): string {
+  const name = (text: string) => `<b>${esc2(text)}</b>`;
+  if (!block.replaces) return `Đoạn thay đổi: ${block.count} rung, chèn sau rung ${name(block.after)}`;
+  const range = block.replaces === 1 ? name(block.from) : `từ ${name(block.from)} đến ${name(block.to)}`;
+  return `Đoạn thay đổi: ${block.count} rung, dán thay ${block.replaces} rung trong PLC${block.deletes ? ' (gồm cả rung đỏ)' : ''}: ${range}`;
 }
 
 /**
@@ -567,8 +586,11 @@ function cgRenderRung(rung: GrafcetStudioOutputDiff.RungChange, id: string): str
   const old = rung.status === 'logic' || rung.status === 'address'
     ? `<details class="od-old"><summary>Bản đã nạp</summary>${drawing.old ? `<div class="od-ladder">${drawing.old}</div>` : ''}<pre>${esc2(rung.oldText)}</pre></details>`
     : '';
+  const hint = rung.status === 'deleted' ? '<span class="od-where">tự xoá trong PLC</span>'
+    : rung.status === 'new' ? `<span class="od-where">${rung.after ? `chèn sau rung: ${esc2(rung.after)}` : 'ở đầu file'}</span>`
+    : '';
   return `<div class="od-rung od-rung-${rung.status}"><div class="od-rung-head"><span class="od-badge od-${rung.status}" title="${esc2(CG_STATUS_HINT[rung.status])}">${esc2(CG_STATUS_LABEL[rung.status])}</span>`
-    + `<span class="od-key">${esc2(rung.key)}</span><span class="cg-foot-spacer"></span>${copy}</div>${body}${old}</div>`;
+    + `<span class="od-name" title="${esc2(rung.key)}">${esc2(rung.title)}</span>${hint}<span class="cg-foot-spacer"></span>${copy}</div>${body}${old}</div>`;
 }
 
 /** The ladder drawings share one stylesheet from kvladder, added to the page the first time a diff is shown. */
@@ -585,7 +607,6 @@ function cgEnsureLadderStyle(): void {
 function cgOdFindRung(id: string): GrafcetStudioOutputDiff.RungChange | null {
   if (!cgCurrentDiff) return null;
   const parts = String(id).split('-');
-  if (parts[0] === 'deleted') return cgCurrentDiff.deleted[Number(parts[1])] || null;
   const group = cgCurrentGroups[Number(parts[0])];
   return group ? group.rungs[Number(parts[1])] || null : null;
 }
@@ -599,6 +620,11 @@ function cgOdCopyFlow(groupIndex: number): void {
   const group = cgCurrentGroups[groupIndex];
   if (!cgCurrentDiff || !group || !group.flowId) return;
   cgCopyText(GrafcetStudioOutputDiff.api.flowText(cgCurrentDiff, group.flowId));
+}
+
+function cgOdCopyBlock(groupIndex: number): void {
+  const group = cgCurrentGroups[groupIndex];
+  if (group && group.block) cgCopyText(group.block.text);
 }
 
 function cgUpdateMarkLoadedButton(): void {

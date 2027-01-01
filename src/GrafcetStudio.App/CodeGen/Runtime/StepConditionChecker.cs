@@ -68,7 +68,7 @@ public static class StepConditionChecker
         }
     }
 
-    private static string Place(FlowInfo flow, Step step)
+    internal static string Place(FlowInfo flow, Step step)
     {
         var name = !string.IsNullOrWhiteSpace(flow.Name) ? flow.Name! : flow.Diagram?.Name ?? flow.Id ?? "?";
         return $"{name}/S{step.Number}" + (string.IsNullOrWhiteSpace(step.Label) ? string.Empty : $" ({step.Label.Trim()})");

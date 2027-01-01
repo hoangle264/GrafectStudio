@@ -87,6 +87,8 @@ public class CodegenRunner
         // Error.mnm is generated only for Keyence (MultiFileGenerator).
         if (string.Equals(platform, "Keyence", StringComparison.OrdinalIgnoreCase))
         {
+            // First in the list: it is the one that makes the code unfit to load.
+            warnings.InsertRange(0, GrafcetStudio.CodeGen.Runtime.FlowBranchChecker.Check(payload));
             warnings.AddRange(ErrorGenerator.CollectWarnings(payload));
         }
         return warnings;

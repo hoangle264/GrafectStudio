@@ -104,3 +104,17 @@ run('flowVariable finds the variable without case and reads its mapping', () => 
   const ref = P.flowVariable(context('word', linked, null, mapped).project, { name: 'TRANSFER SHAFT' });
   return [ref.name, P.flowMemberTag(ref, 'ActiveWord'), P.flowMemberTag(ref, 'StepNo'), P.flowVariable({ flowLinks: [] }, { name: 'x' })].join('|');
 }, 'OK TransferShaft|st_alg.SqIn.StepIN|TransferShaft.StepNo|');
+
+// Steps where the diagram branches (the Keyence step code cannot follow them yet, FlowBranchChecker warns).
+const branches = (links, bars) => {
+  const ids = [...new Set(links.flatMap(l => l.split('>')))];
+  const c = context('word', linked);
+  c.loadDiagramData = () => ({ state: {
+    steps: ids.filter(id => id[0] === 'S').map((id, i) => step(id, i + 1)), transitions: ids.filter(id => id[0] === 'T').map(id => ({ id, condition: '' })),
+    parallels: (bars || []).map(id => ({ id })), connections: links.map(l => ({ from: l.split('>')[0], to: l.split('>')[1] })) } });
+  return P.buildCSharpUnitPayload(c, 'Keyence', 'u1').flows[0].branchStepIds.join(' ');
+};
+run('a straight flow with a loop back has no branch', () => branches(['S1>T1', 'T1>S2', 'S2>T2', 'T2>S1']), 'OK ');
+run('OR: the step with two ways out', () => branches(['S1>T1', 'T1>S2', 'S2>T2', 'S2>T3', 'T2>S3', 'T3>S4', 'S3>T4', 'S4>T5', 'T4>S5', 'T5>S5']), 'OK S2');
+run('AND: the steps before the split and before the join', () => branches(['S1>T1', 'T1>B1', 'B1>S2', 'B1>S3', 'S2>B2', 'S3>B2', 'B2>T2', 'T2>S4'], ['B1', 'B2']), 'OK S1 S2 S3');
+run('AND drawn without bars', () => branches(['S1>T1', 'T1>S2', 'T1>S3', 'S2>T2', 'S3>T2', 'T2>S4']), 'OK S1 S2 S3');

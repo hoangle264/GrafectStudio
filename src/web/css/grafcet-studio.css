@@ -1108,10 +1108,8 @@ textarea.prop-input{resize:vertical;min-height:70px;height:auto;padding:6px 8px;
 .od-badge.od-address{color:#4fb3ff;background:var(--blue3);border-color:var(--blue2);}
 .od-badge.od-deleted{color:var(--red);background:var(--red2);border-color:var(--red);}
 .od-group{border:1px solid var(--border);background:var(--s1);}
-.od-group-deleted{border-color:var(--red);}
 .od-group-head{display:flex;align-items:center;gap:8px;padding:6px 10px;background:var(--s2);border-bottom:1px solid var(--border);}
 .od-group-title{font-weight:600;color:var(--text);font-size:var(--fs-sm);}
-.od-group-deleted .od-group-title{color:var(--red);}
 .od-group-count{font-size:var(--fs-xs);color:var(--text2);}
 .od-rung{border-left:3px solid var(--border2);margin:8px 10px;background:var(--bg);}
 .od-rung-new{border-left-color:var(--green);}
@@ -1119,7 +1117,12 @@ textarea.prop-input{resize:vertical;min-height:70px;height:auto;padding:6px 8px;
 .od-rung-address{border-left-color:var(--blue);}
 .od-rung-deleted{border-left-color:var(--red);}
 .od-rung-head{display:flex;align-items:center;gap:8px;padding:4px 8px;}
-.od-key{font-family:var(--font-mono);font-size:var(--fs-xs);color:var(--text3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.od-name{font-size:var(--fs-sm);color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.od-where{font-size:var(--fs-xs);color:var(--text3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.od-todelete{color:var(--red);}
+.od-block-note{padding:5px 10px;font-size:var(--fs-xs);color:var(--text2);border-bottom:1px solid var(--border);}
+.od-block-note b{color:var(--text);font-weight:600;}
+.od-moved summary{cursor:pointer;padding:6px 10px;font-size:var(--fs-xs);color:var(--text2);}
 .od-text,.od-old pre{margin:0;padding:4px 10px 8px;font-family:var(--font-mono);font-size:var(--fs-xs);line-height:1.6;color:var(--text2);white-space:pre;overflow:auto;tab-size:4;}
 .od-rung-deleted .od-text{text-decoration:line-through;text-decoration-color:var(--red);}
 .od-old{padding:0 8px 6px;}

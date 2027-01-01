@@ -139,6 +139,34 @@ Danh sách PLC trong hộp cấu hình chưa có KV-X (có KV-8000 với DEVICE:
 
 ---
 
+## [TD-009] Flow có nhánh (OR / AND) sinh code step sai, mới chỉ có cảnh báo
+
+| Trường | Nội dung |
+|---|---|
+| **Ngày ghi nhận** | 2027-01-02 |
+| **Mức độ** | 🔴 Cao khi vẽ flow có nhánh (code chạy sai thứ tự); hiện chưa project nào dùng |
+| **Module liên quan** | `GeneratorContextBuilder.cs` (`NextStep`), `SequenceResolver.cs`, `payload.ts` (`fromStepIds` / `toStepIds` bỏ qua thanh song song), `templates/unit.hbs` (gitignore), `FlowBranchChecker.cs` |
+
+### Vấn đề
+
+Code step của Keyence nối mỗi step với step kế tiếp theo thứ tự, không theo nhánh đã vẽ:
+
+- **Rẽ nhánh OR**: chỉ lấy transition đầu tiên, mất điều kiện của nhánh còn lại; step sau chỗ gộp bật step của nhánh kia; hai rung cùng OUT một bit.
+- **Song song AND**: hai bên chạy lần lượt, mất điều kiện sau chỗ gộp.
+
+Generate Code đã cảnh báo `DO NOT LOAD ...`. Siemens dùng template khác, chưa kiểm tra.
+
+### Phương án đề xuất khi xử lý
+
+- Sửa context (mỗi transition của một step, step đích thật, các step nguồn của chỗ gộp) rồi sửa `unit.hbs`; bàn cách viết rung với người dùng trước.
+- Phần so sánh với bản đã nạp (`output-diff.ts`) đã cho phép nhiều rung rời một step.
+
+### Điều kiện để ưu tiên xử lý
+
+- Khi cần vẽ flow có nhánh trong project thật
+
+---
+
 *File này được duy trì thủ công. Khi một mục được xử lý xong, chuyển nó sang mục `## Đã Xử Lý` bên dưới và ghi ngày hoàn thành.*
 
 ## Đã Xử Lý
