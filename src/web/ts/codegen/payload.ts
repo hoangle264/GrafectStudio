@@ -415,6 +415,26 @@ namespace GrafcetStudioCodegenPayload {
     return vars;
   }
 
+  /**
+   * Steps where the drawing branches: more than one way out, an AND bar before or after the step's transition, or a
+   * transition that joins / splits steps without a bar. The generated step code cannot follow these yet.
+   */
+  export function findBranchSteps(
+    state: { steps?: Step[]; connections?: Connection[]; parallels?: Array<{ id: string }> },
+    transitions: Array<{ id: string; fromStepIds: string[]; toStepIds: string[] }>
+  ): string[] {
+    const bars = new Set((state.parallels || []).map(bar => bar.id));
+    const ways = (id: string): string[] => (state.connections || []).filter(c => c.from === id && !!c.to).map(c => c.to || '');
+    const byId = new Map(transitions.map(t => [t.id, t] as [string, typeof transitions[number]]));
+    return (state.steps || []).filter(step => {
+      const outs = ways(step.id);
+      return outs.length > 1 || outs.some(out => {
+        const transition = byId.get(out);
+        return bars.has(out) || (!!transition && (transition.fromStepIds.length > 1 || transition.toStepIds.length > 1 || ways(out).some(to => bars.has(to))));
+      });
+    }).map(step => step.id);
+  }
+
   export function buildCSharpFlow(context: PayloadContext, diagramId: string, platform?: string): FlowBuildResult {
     const diagram = (context.project.diagrams || []).find(item => item.id === diagramId) || ({ id: diagramId, name: diagramId, mode: '' } as DiagramMeta);
     const data = context.loadDiagramData(diagramId);
@@ -468,6 +488,8 @@ namespace GrafcetStudioCodegenPayload {
         .map((connection: Connection) => connection.to || '')
     }));
 
+    const branchStepIds = findBranchSteps(state, transitions);
+
     const variables = getCSharpVariables(context, state);
     const macroPortVariable = String(diagram.diagramType || 'Macro').toLowerCase() === 'macrostep'
       ? findMacroPortVariable(diagram.name || diagramId, variables)
@@ -494,6 +516,7 @@ namespace GrafcetStudioCodegenPayload {
       },
       steps,
       transitions,
+      branchStepIds,
       macroPortVariable,
       variables,
       flowVariableName: flowRef ? flowRef.name : ''
@@ -573,6 +596,7 @@ namespace GrafcetStudioCodegenPayload {
         diagram: flow.diagram,
         steps: flow.steps,
         transitions: flow.transitions,
+        branchStepIds: flow.branchStepIds,
         macroPortVariable: (flow as any).macroPortVariable || null,
         flowVariable: flowVar
       };

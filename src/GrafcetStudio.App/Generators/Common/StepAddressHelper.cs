@@ -74,6 +74,10 @@ public static class StepAddressHelper
         return FormatAddressBase(parsedBase.Prefix, nextNumber, parsedBase.Width);
     }
 
+    /// <summary>The bit the last step's rung writes when it leaves the flow: the one after the steps. Null when the step has no address.</summary>
+    public static string? ResolveEndAddress(Step lastStep, FlowInfo flow)
+        => ResolveBoolEndAddress(lastStep, flow) ?? ResolvedStep.IncrementExecAddress(lastStep.ExecAddress);
+
     /// <summary>
     /// Bool mode: the bit after the flow's last step. A step takes two bits there (active, done), so the active bit + 1 is
     /// the last step's own Done bit. Null in the other modes, and for an address typed by hand that leaves + 1 free.

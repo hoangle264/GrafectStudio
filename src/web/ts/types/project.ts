@@ -308,6 +308,8 @@ namespace GrafcetStudioProject {
     diagram?: DiagramInfo;
     steps: Step[];
     transitions: Transition[];
+    /** Steps where the diagram branches: several ways out, or an AND bar on the way. */
+    branchStepIds?: string[];
     macroPortVariable?: DeviceVariable | null;
     /** The flow variable (struct Flow) the Flows sheet links to this diagram, if any. */
     flowVariable?: DeviceVariable | null;
@@ -354,6 +356,8 @@ namespace GrafcetStudioProject {
   export interface GeneratedRung {
     /** Symbolic coil: step ID for step rungs, device signal name for output rungs. */
     key: string;
+    /** What the rung does, for the user (output-diff.ts addTitles); missing in baselines marked before 2027-01. */
+    title?: string;
     flowId?: string | null;
     flowName?: string | null;
     /** Text to paste, comment lines included. */

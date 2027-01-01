@@ -1,0 +1,18 @@
+{{!-- Templates of the E2E tests only. Step rungs like the real ones: Done(step) & complete & condition -> OUT Exec(next step). --}}
+;DEVICE:57
+;MODULE:{{unit.label}}
+;MODULE_TYPE:0
+{{#each autoFlows}}
+;{{name}}
+{{#each steps}}
+{{#if IsFirst}}
+!{{../flowVariable.signalAddresses.Busy}} -> OUT {{ExecAddress}}
+{{/if}}
+; {{StepLabel}}
+{{DoneAddress}}{{#each Actions}}{{#if Complete.Address}} & {{Complete.Address}}{{/if}}{{/each}}{{#if OutTransitionCondition}} & ({{OutTransitionCondition}}){{/if}} -> OUT {{NextExecAddress}}
+{{/each}}
+{{/each}}
+;<h1/>OUTPUT
+{{#each deviceOutputGroups}}
+{{renderDevice this}}
+{{/each}}

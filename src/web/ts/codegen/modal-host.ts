@@ -96,6 +96,9 @@ function cgGenerateAllUnits(): boolean {
   const platform = cgResolveHostPlatform(target);
   return cgGenerateViaHost(platform, '__all__');
 }
+/** Steps of the payload last sent to the host: the diagram may change before its code is shown. */
+let cgStepNames: Record<string, string> = {};
+
 function cgGenerateViaHost(platform: string, diagId: string): boolean {
   const chromeHost = (window as Window & { chrome?: { webview?: { postMessage?: (message: unknown) => void } } }).chrome;
   const stat = document.getElementById('cg-stat');
@@ -171,6 +174,7 @@ function cgGenerateViaHost(platform: string, diagId: string): boolean {
     setTimeout(function() {
       try {
         const payload = cgBuildCSharpPayload(platform, diagId);
+        cgStepNames = GrafcetStudioOutputDiff.api.stepNames(payload.flows || []);
         chromeHost.webview!.postMessage!({ type: 'GENERATE_CODE', payload });
       } catch (err) {
         cgHideBusy();
@@ -211,6 +215,9 @@ function cgShowGeneratedCode(output: { files?: GrafcetStudioProject.CodegenFile[
   const pre = document.getElementById('cg-files');
   const stat = document.getElementById('cg-stat');
   const files = output && typeof output === 'object' && Array.isArray(output.files) ? output.files : null;
+
+  // Before anything is shown or marked loaded: the titles are stored with the baseline.
+  if (files) GrafcetStudioOutputDiff.api.addTitles(files, cgStepNames);
 
   if (!files) {
     if (pre) pre.textContent = (typeof output === 'string' ? output : '') || '';

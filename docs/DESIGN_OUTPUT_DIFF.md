@@ -1,6 +1,6 @@
 # Đánh dấu thay đổi trong code sinh ra (Output diff)
 
-Trạng thái: đã chốt thiết kế (2026-12-05). Đã code cả 3 giai đoạn (2026-12-06), chỉ Keyence; chưa thử với KV Studio thật.
+Trạng thái: đã chốt thiết kế (2026-12-05). Đã code cả 3 giai đoạn (2026-12-06), chỉ Keyence; chưa thử với KV Studio thật. Cách ghép rung và màn hình đổi ngày 2027-01-02, xem [Ghép rung theo step rời đi](#ghép-rung-theo-step-rời-đi-2027-01-02); chỗ nào ở dưới khác với mục đó thì mục đó đúng.
 
 ## Vấn đề thật
 
@@ -88,6 +88,21 @@ Cùng hướng với **phát hiện lệch so với PLC thật** (đã chốt 10
 
 **Khoá** = toán hạng đích của lệnh ghi đầu tiên (toán hạng cuối với lệnh `*MOV*`, toán hạng đầu với lệnh khác), đổi sang tên qua `RungSymbolTable`. Bảng này dựng trong C# từ payload (step ID, địa chỉ step, tín hiệu thiết bị), không lấy từ comment. Nhiều rung cùng ghi một coil (double coil, thanh ghi step số) thì **tất cả** rung đó được thêm dòng điều kiện đầu dạng ký hiệu vào khoá (`Cyl1.CoilA @ LD step:f1/s1.exec`); nếu vẫn trùng thì thêm `#1`, `#2`.
 
+### Ghép rung theo step rời đi (2027-01-02)
+
+Rung chuyển step trong template là `Done(A) & điều kiện → OUT Exec(B)`. Trước đây rung này được so theo B (coil), nên chèn hoặc xoá một step thì nhãn bị lệch sang step bên cạnh: xoá "Push" mà app bảo xoá rung "Wait Start", rung giống hệt bản đã nạp vẫn báo Mới.
+
+- **Nhóm để ghép** (`groupOf` trong `output-diff.ts`, tính từ `key` và `symbolic`): rung bật một step thì theo **step mà nó rời đi** (A); rung khởi động flow (`!Busy → OUT step 1`) là nhóm riêng; mọi rung khác theo coil. Một nhóm có thể có nhiều rung (Skip ở hai step, sau này là nhiều nhánh rời một step).
+- **Trong nhóm**, ghép cặp giống nhất trước: cùng `symbolic`, cùng `code`, cùng coil và dòng đầu, cùng dòng đầu, rồi theo thứ tự. Cuối cùng, rung còn lẻ ở hai bên mà `code` giống hệt thì cũng ghép với nhau.
+- **Nhãn**: `code` giống hệt → luôn là "Không đổi" (PLC không có gì để dán), dù step đứng sau bit đó đã đổi tên hay đổi ID. `symbolic` giống → chỉ đổi địa chỉ. Còn lại → đổi logic.
+- **Bit sau step cuối** có tên `step:<flowId>/END.exec` (`RungSymbolTable.AddEnd`; Numeric: `step:<flowId>/END` cho giá trị CASE kế tiếp). Nhờ vậy rung cuối thuộc về flow: nó nằm trong "Copy cả flow", và không còn bị báo một Xoá một Mới mỗi khi flow dài ra. Bit đó là step của flow khác thì vẫn giữ tên của step kia.
+- **Mốc cũ** chưa có tên này và chưa có tên rung: `nameEndRungs` đặt lại lúc so, nên không phải đánh dấu lại. Trừ flow Numeric: rung cuối có thể báo "Đổi logic" một lần.
+- **Tên rung** (`title`, lưu cả trong mốc): `Step 3 NEW → Step 4 Wait FlowB`, `Step 5 Back → hết flow`, `FlowA.Skip · Step 2 Push`. Lấy từ payload lúc sinh code, nên rung của step đã xoá vẫn có tên.
+
+**Màn hình**: mỗi flow có dòng đếm theo nhãn. Rung Mới ghi "chèn sau rung …". Rung Xoá nằm đúng chỗ của nó trong flow. Rung chỉ đổi địa chỉ gom vào một dòng, mở ra thì mỗi rung có nút Copy riêng. Có ba cách copy: từng rung; **"Copy đoạn thay đổi"** (từ rung thay đổi đầu đến rung cuối của flow, có ghi dán thay những rung nào trong PLC); "Copy cả flow". Nút đoạn chỉ hiện khi đoạn đó liền nhau ở cả hai bản, có từ hai rung trở lên và ngắn hơn cả flow.
+
+**Flow có nhánh**: code step của Keyence đi theo thứ tự step, không theo nhánh đã vẽ (`NextStep` trong `GeneratorContextBuilder`), nên mất điều kiện và chạy sai thứ tự. Generate Code cảnh báo `DO NOT LOAD …` (`FlowBranchChecker`; web gửi `branchStepIds`). Sinh code đúng cho nhánh chưa làm.
+
 **Rung thuộc flow nào** (dùng cho "Copy cả flow"): coil là bit step / thanh ghi step của flow đó. Rung OUT thiết bị nằm giữa hai rung của cùng một flow cũng tính vào flow đó, để copy ra một khối liền; rung ở phần OUTPUT riêng thì không thuộc flow nào.
 
 | Phần | File |
@@ -99,7 +114,7 @@ Cùng hướng với **phát hiện lệch so với PLC thật** (đã chốt 10
 | So sánh, nhóm theo flow, lưu mốc (không có DOM) | `src/web/ts/codegen/output-diff.ts` |
 | Vẽ rung thành ladder bằng kvladder, tô chỗ khác bản đã nạp (không có DOM) | `src/web/ts/codegen/output-ladder.ts` |
 | UI: nút "Đánh dấu đã nạp", xem "Thay đổi / Toàn bộ file", Copy từng rung, "Copy cả flow" | `src/web/ts/codegen/modal.ts` |
-| Test | `KeyenceRungExtractorTests.cs`, `tests/web/output-diff.test.js`, `tests/web/output-ladder.test.js` |
+| Test | `KeyenceRungExtractorTests.cs`, `FlowBranchCheckerTests.cs`, `tests/web/output-diff.test.js`, `tests/web/output-ladder.test.js`, `tests/e2e/output-diff.spec.js` |
 
 **Mốc "đã nạp"** lưu trong project: `project.loadedBaseline = { markedAt, files: [{ path, markedAt, rungs }] }`. Mốc được lưu cùng project trong localStorage, và được đưa vào khi Export / Import (replace) `.grafcet2`. Đánh dấu chỉ thay mốc của những file vừa sinh; file của unit không sinh lần này giữ mốc cũ. File chưa từng đánh dấu thì mọi rung là 🟢 Mới.
 
@@ -117,5 +132,5 @@ Cùng hướng với **phát hiện lệch so với PLC thật** (đã chốt 10
 - Chưa thử dán đè từng rung trên KV Studio thật. Text copy gồm cả các dòng comment ngay trước rung, nên rung đầu của một phần có thể mang theo dòng tiêu đề `;<h1/>...`.
 - Comment chỉ thay đổi (đổi nhãn step) không tính là thay đổi.
 - Khoá phụ thuộc đường dẫn file (`Units/Unit_<tên unit>.mnm`): đổi tên unit thì file đó coi như chưa có mốc.
-- Rung có coil trùng nhau và trùng cả dòng điều kiện đầu thì phân biệt bằng thứ tự (`#n`); đảo thứ tự những rung này sẽ báo đổi.
+- Rung có coil trùng nhau và trùng cả dòng điều kiện đầu thì phân biệt bằng nội dung, rồi mới đến thứ tự.
 - Hash phiên bản chương trình (ghi vào ô DM) chưa làm.

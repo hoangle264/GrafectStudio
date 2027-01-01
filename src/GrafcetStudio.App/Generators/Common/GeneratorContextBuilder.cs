@@ -263,7 +263,7 @@ public static class GeneratorContextBuilder
 
     private static Step? BuildSyntheticNextStep(Step lastStep, FlowInfo flow)
     {
-        var nextAddress = StepAddressHelper.ResolveBoolEndAddress(lastStep, flow) ?? ResolvedStep.IncrementExecAddress(lastStep.ExecAddress);
+        var nextAddress = StepAddressHelper.ResolveEndAddress(lastStep, flow);
         if (nextAddress is null)
         {
             // Numeric step mode has no exec address; the synthetic step still carries the next CASE value.
