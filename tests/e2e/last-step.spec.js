@@ -92,3 +92,47 @@ test('Generate Code lists the warnings in the Result step', async ({ app }) => {
   await page.evaluate(() => cgGoStep(2));
   await expect(page.locator('#cg-checks')).toBeHidden();
 });
+
+test('Generate Code: closed warnings stay away until there is a new one', async ({ app }) => {
+  const page = app.page;
+  await addFlow(page, 2);
+  const generate = warnings => page.evaluate(w => receiveGeneratedCode({ files: [], warnings: w }), warnings);
+  const checks = page.locator('#cg-checks'), names = page.locator('#cg-names');
+  const back = page.locator('.cg-foot.active .cg-hidden-notes');
+  await page.evaluate(() => { state.steps[0].actions = [{ variable: 'A', value: 'NoSuchName', qualifier: 'N' }]; showGenerateCodeModal(); cgGoStep(3); });
+  await generate(['warning A', 'warning B']);
+  await expect(checks).toContainText('warning A');
+  await expect(names).toContainText('NoSuchName');
+  await expect(back).toBeHidden();
+
+  // × hides one box; the footer says what is hidden.
+  await checks.getByRole('button', { name: 'Ẩn cảnh báo' }).click();
+  await expect(checks).toBeHidden();
+  await expect(names).toBeVisible();
+  await expect(back).toHaveText('⚠ 2 cảnh báo đã ẩn');
+  await names.getByRole('button', { name: 'Ẩn cảnh báo' }).click();
+  await expect(names).toBeHidden();
+  await expect(back).toHaveText('⚠ 3 cảnh báo đã ẩn');
+
+  // The same or fewer warnings: still closed, no toast. The other step keeps its own box closed too.
+  await page.evaluate(() => document.querySelector('.toast')?.remove());
+  await generate(['warning B']);
+  await expect(checks).toBeHidden();
+  await expect(page.locator('.toast')).toHaveCount(0);
+  await page.evaluate(() => cgGoStep(2));
+  await expect(names).toBeHidden();
+  await expect(back).toHaveText('⚠ 1 cảnh báo đã ẩn');
+  await page.evaluate(() => cgGoStep(3));
+
+  // A new one brings the whole list back.
+  await generate(['warning B', 'warning C']);
+  await expect(checks).toContainText('warning B');
+  await expect(checks).toContainText('warning C');
+  await expect(names).toBeHidden();
+
+  // The footer button brings back the rest.
+  await back.click();
+  await expect(names).toContainText('NoSuchName');
+  await expect(back).toBeHidden();
+  expect(app.errors).toEqual([]);
+});

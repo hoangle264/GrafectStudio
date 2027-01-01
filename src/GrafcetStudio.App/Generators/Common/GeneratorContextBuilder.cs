@@ -151,7 +151,7 @@ public static class GeneratorContextBuilder
             var previousStep = index > 0 ? sequence[index - 1].Step : null;
             var isLastStep = index == sequence.Count - 1;
             var nextStep = isLastStep
-                ? BuildSyntheticNextStep(step)
+                ? BuildSyntheticNextStep(step, flow)
                 : sequence[index + 1].Step;
             var macroBinding = callerBindings.FirstOrDefault(binding => string.Equals(binding.callerStepId, step.Id, StringComparison.OrdinalIgnoreCase));
 
@@ -261,9 +261,9 @@ public static class GeneratorContextBuilder
             .ToList();
     }
 
-    private static Step? BuildSyntheticNextStep(Step lastStep)
+    private static Step? BuildSyntheticNextStep(Step lastStep, FlowInfo flow)
     {
-        var nextAddress = ResolvedStep.IncrementExecAddress(lastStep.ExecAddress);
+        var nextAddress = StepAddressHelper.ResolveBoolEndAddress(lastStep, flow) ?? ResolvedStep.IncrementExecAddress(lastStep.ExecAddress);
         if (nextAddress is null)
         {
             // Numeric step mode has no exec address; the synthetic step still carries the next CASE value.

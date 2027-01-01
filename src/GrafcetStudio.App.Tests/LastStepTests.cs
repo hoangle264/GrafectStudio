@@ -102,6 +102,69 @@ public class LastStepTests
     public void WordMode_EndConditionGoesIntoTheLastRungOnly()
         => Assert.Equal(OldRungs.Take(9).Concat(new[] { "AND ServerOK", "OUT F1.ActiveWord.3" }), Rungs(Payload("ServerOK", marked: true)));
 
+    // ---- Bool mode: two bits per step (active, done) ----
+
+    /// <summary>The flow of <see cref="Payload"/> with <paramref name="count"/> steps addressed as payload.ts does it.</summary>
+    private static CodegenPayload BoolPayload(string packing, int count, string? end, string baseMr = "MR100")
+    {
+        var payload = Payload(null, marked: false);
+        var flow = payload.Flows[0];
+        flow.Diagram = new DiagramInfo { Id = "f1", UnitId = "u1", Unit = "U", AddressMode = "bool", BoolAddressMode = packing, BaseMr = baseMr };
+        StepAddressHelper.TryParseAddressBase(baseMr, out var start);
+        string At(int offset) => StepAddressHelper.FormatAddressBase(start.Prefix, StepAddressHelper.ResolveBoolMr(start.Number, offset, packing), start.Width);
+        flow.Steps = Enumerable.Range(1, count).Select(n => new Step
+        {
+            Id = "s" + n, Number = n, Label = "Step " + n, IsInitial = n == 1, IsMarkedLast = n == count,
+            ExecAddress = At((n - 1) * 2), DoneAddress = At((n - 1) * 2 + 1)
+        }).ToList();
+        flow.Transitions = Enumerable.Range(1, count).Where(n => n < count || end is not null).Select(n => new Transition
+        {
+            Id = "t" + n, Condition = n < count ? "X" + n : end!, FromStepIds = new List<string> { "s" + n },
+            ToStepIds = n < count ? new List<string> { "s" + (n + 1) } : new List<string>()
+        }).ToList();
+        return payload;
+    }
+
+    [Theory]
+    [InlineData("linear", 1, "MR100", "MR101", "MR102")]
+    [InlineData("linear", 3, "MR100", "MR105", "MR106")]
+    [InlineData("linear", 3, "MR0100", "MR0105", "MR0106")]
+    [InlineData("block", 3, "MR100", "MR105", "MR106")]
+    [InlineData("block", 4, "MR100", "MR107", "MR200")]   // 4 steps fill a block: the end is in the next one
+    [InlineData("block", 5, "MR100", "MR201", "MR202")]
+    public void BoolMode_LastRungDrivesTheBitAfterItsDoneBit(string packing, int count, string baseMr, string done, string endBit)
+    {
+        Assert.Equal(new[] { "LD " + done, "OUT " + endBit }, Rungs(BoolPayload(packing, count, null, baseMr)).TakeLast(2));
+        Assert.Equal(new[] { "LD " + done, "AND ServerOK", "OUT " + endBit }, Rungs(BoolPayload(packing, count, "ServerOK", baseMr)).TakeLast(3));
+    }
+
+    [Theory]
+    [InlineData("linear", 3)]
+    [InlineData("block", 4)]
+    [InlineData("block", 9)]
+    public void BoolMode_EndIsTheSequenceEndOfTheFlowAndNoRungDrivesADoneBit(string packing, int count)
+    {
+        var payload = BoolPayload(packing, count, "ServerOK");
+        var flow = Assert.Single(GeneratorContextBuilder.Build(payload, new SequenceResolver()).autoFlows);
+        Assert.Equal(flow.sequenceEnd, flow.steps[^1].NextExecAddress);
+
+        var driven = Rungs(payload).Where(line => line.StartsWith("OUT ")).Select(line => line[4..]).ToList();
+        Assert.Equal(driven.Count, driven.Distinct().Count());
+        Assert.Empty(driven.Intersect(payload.Flows[0].Steps.Select(step => step.DoneAddress!)));
+    }
+
+    [Theory]
+    [InlineData("MR500", "MR501", "MR502")]   // typed by hand as a pair
+    [InlineData("MR500", "MR600", "MR501")]   // + 1 is free
+    [InlineData("Auto_Step3", "Auto_Done3", "Auto_Step4")]
+    public void BoolMode_AddressTypedByHand(string exec, string done, string expected)
+    {
+        var payload = BoolPayload("linear", 3, null);
+        payload.Flows[0].Steps[2] = new Step { Id = "s3", Number = 3, Label = "Step 3", ExecAddress = exec, DoneAddress = done };
+        var flow = Assert.Single(GeneratorContextBuilder.Build(payload, new SequenceResolver()).autoFlows);
+        Assert.Equal(expected, flow.steps[^1].NextExecAddress);
+    }
+
     [Theory]
     [InlineData(false, null, 40)]   // old diagram: last + 10, as before
     [InlineData(true, null, 0)]     // marked: no step active
