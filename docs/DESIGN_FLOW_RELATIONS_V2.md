@@ -102,6 +102,8 @@ Bố cục 1 flow, từ trái sang phải:
 
 Phía trên: tiêu đề flow + **nút gạt Case** đặt ngay cạnh tiêu đề (`Normal | First run`…). Đây là nơi duy nhất chọn Case. Bỏ chọn Case ở sidebar. Dải START hiện nhóm của Case đang chọn. Khi đang xem Case khác Normal, có một dòng nhắc "Case Normal still applies too (see LOGIC)".
 
+> Cập nhật 2027-01-01: LOGIC và IN WORDS chuyển sang panel phải, điều kiện giống nhau gộp thành một ô, các cột căn theo tâm khối flow. Xem mục 7.
+
 Phía dưới, ghim ở đáy và thu gọn được: **LOGIC · ALL CASES** (luôn hiện đủ mọi Case, ví dụ `T3.Start = [Normal] (…) AND (…) AND X OR [First run] Auto_First`), rồi **IN WORDS**.
 
 Bên phải, **panel 300px**:
@@ -140,7 +142,7 @@ Kiểm tra (mới). 16 và 19 chạy ở host (C#, đọc Excel); 17 và 18 cầ
 - **16** (lỗi): `Var = Wait` mà Step trống / không phải số nguyên dương (dòng bị bỏ); Step có giá trị ở dòng không phải Wait; `S<n>.Done` ở dòng Start / Interlock.
 - **17**: diagram nguồn không có step n của `S<n>.Done`, hoặc diagram của Target không có step ghi ở cột Step → lỗi. Flow không có diagram (không kiểm được step) → cảnh báo, mỗi flow một lần, ở sheet Flows.
 - **18** (cảnh báo): `S<n>.Done` của flow chế độ Numeric (quay vòng thì sai).
-- **19** (cảnh báo): các flow chờ nhau qua Wait (T3 chờ T2, T2 chờ T3); chưa báo lỗi vì app chưa biết thứ tự thời gian của các step. Wait không ảnh hưởng check 6 (flow có chạy được không).
+- **19** (cảnh báo): các flow chờ nhau qua Wait (T3 chờ T2, T2 chờ T3); chưa báo lỗi vì app chưa biết thứ tự thời gian của các step. Wait không ảnh hưởng check 6 (flow có chạy được không). Hai flow cùng chờ mốc M của nhau (`A.M1` ON và `B.M1` ON) là một cặp bắt tay nên **không báo** (mục 6).
 - Check 14 / 15 (OrGroup) tính trong từng điểm chờ; thông báo ghi `T3.Wait[S2]`.
 
 Giao diện:
@@ -159,7 +161,46 @@ Tự quyết, cần xem lại khi code:
 - ~~Flow chế độ Bool: cảnh báo.~~ Khi code thấy chế độ Bool có sẵn bit "đã xong" của từng step (cặp MR exec/done), nên `S<n>.Done` dùng bit đó, không cảnh báo.
 - Địa chỉ hiện trong app tính như phần sinh code (`resolveStepAddress`, platform để trống như canvas): Word `F.CompleteWord.1` (hoặc label đã gán cho member), Numeric `F.StepNo > 20`. Step lấy từ diagram đã lưu.
 
-## 6. Thứ tự làm
+## 6. Bắt tay giữa hai flow (chốt và code 2027-01-01)
+
+Hai flow giao nhận một chi tiết: A (giao) giữ `A.M1` và đứng chờ, B (nhận) lấy hàng rồi giữ `B.M1` cho tới khi A rời đi. **Không thêm sheet hay cột**: một cặp bắt tay là ba dòng Wait.
+
+| Vai trò | Source | Signal | OnOff | Targets | Var | Step |
+|---|---|---|---|---|---|---|
+| give: A chờ B lấy xong | B | M1 | ON | A | Wait | 11 |
+| take: B chờ A có hàng | A | M1 | ON | B | Wait | 20 |
+| off: B giữ M1 tới khi A rời đi | A | M1 | OFF | B | Wait | 22 |
+
+Người dùng chốt:
+- M đi theo **CompleteWord** (flow đứng ở step nào thì bit CompleteWord của step đó ON), không theo ActiveWord. Lệnh bật M sinh từ action `A.M1` trong diagram (xem `docs/samples/flow-handshake`), Flow Relations vẫn **không sinh code**.
+- Chờ Start ở step đầu, không chờ ở step đang giữ M. Khi reset thì reset cả hai flow.
+- Giao diện phần này tiếng Anh.
+
+App nhận ra cặp bắt tay (`flow-handshake.ts`, chỉ TypeScript vì cần diagram; C# chỉ bỏ check 19 cho cặp này). Khi một dòng có thể thuộc nhiều cặp: ưu tiên cặp đủ ba dòng, rồi cặp khớp với M mà diagram đang giữ, rồi các dòng gần nhau. Thiếu dòng give vẫn nhận ra nếu diagram cho thấy cả hai flow đang giữ M. Chưa vẽ diagram thì không nói gì về diagram.
+
+Kiểm tra (đều là cảnh báo, hiện trong Flow Relations, và trả cho AI qua MCP):
+- **20**: thiếu một trong ba dòng. Panel có nút thêm dòng thiếu khi biết được step.
+- **21**: step đang chờ không có action giữ M của chính flow đó. Qualifier R, P0 và phép gán (`A.M1 := 1`) không tính là giữ.
+- **22**: dòng Wait ghi một tín hiệu mà không transition nào sau step đó xét tới (nhiều nhánh thì một nhánh là đủ; điều kiện không đọc được thì bỏ qua). Tín hiệu đã gán địa chỉ (MR500) được hiểu là `A.M1`.
+- **23**: step giữ M mà transition lại chờ Start của chính flow đó.
+- **24**: hai flow chờ nhau mãi: một flow chỉ Start được sau khi flow kia Done (ở mọi Case), hoặc Interlock đòi flow kia không chạy / đã xong, trong khi flow kia đứng chờ nó giữa chừng. Panel có nút xóa dòng gây lỗi.
+
+Giao diện:
+- Cột NEEDS: dải `HANDSHAKE ⇄ B` (giao: một điểm chờ; nhận: hai điểm chờ), kèm `✓ complete` hoặc `⚠ n to fix`. Cột bên phải: một thẻ, một dây cho mỗi cặp.
+- Panel phải: trình tự 5 bước, mỗi bước ghi dòng Excel và diagram có khớp không.
+- `+ handshake`: chọn hai flow và ba step, app lấy M còn trống đầu tiên của mỗi flow và thêm ba dòng. Diagram không tự đổi.
+- Canvas: chữ vàng sau dấu chờ tím khi diagram đang mở chưa làm đúng phần của nó (theo file Excel đã lưu). Generate Code thêm một dòng tóm tắt, vẫn sinh code.
+
+Code: `flow-handshake.ts` (logic), `flow-handshake-ui.ts` (giao diện), test `tests/web/flow-handshake.test.js`, `tests/e2e/flow-handshake.spec.js`.
+
+## 7. Cải thiện giao diện (chốt và code 2027-01-01)
+
+- **Whole machine** (`flow-overview-ui.ts`): mỗi nhóm một khung có cột riêng, nên trang rộng bằng nhóm dài nhất, không bằng cả máy nối đuôi. Dây giữa hai khung chạy trong khe giữa các khung. Bắt tay là một dây tím liền có nút ⇄, bấm để mở.
+- **Trang một flow**: cột trái, khối flow và cột phải chung một đường tâm ngang; tiêu đề cột nằm trên, nút thêm nằm dưới phần nội dung. LOGIC (mỗi AND một dòng) và IN WORDS nằm trong panel phải.
+- **Một ô cho cùng một tín hiệu của nhiều flow** (`T1 T2 T3 T4 · Done`): chỉ gộp các dòng đứng riêng (AND). Dòng có OrGroup và tín hiệu ngoài không gộp. Bấm vào ô để xem và sửa từng dòng.
+- **Ô lọc** (theo mã, tên, nhóm; không cần dấu; Enter mở flow đầu tiên) và **nút quay lại** trang trước.
+
+## 8. Thứ tự làm
 
 1. **Dữ liệu và kiểm tra**: cột OrGroup (đọc, ghi, giữ khi Save), bỏ Skip, sửa check 2/6/9, thêm check 14/15, model TS `sets`, logic line có ngoặc, test C# và web. UI cũ chỉ cần không vỡ: tạm hiện mỗi nhóm như một khung OR.
 2. **Giao diện kiểu node** theo mục 4.

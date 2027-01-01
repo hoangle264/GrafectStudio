@@ -630,18 +630,23 @@ public static class FlowRelationsReader
         /// <summary>
         /// Check 19. Flows whose wait points wait for each other (T3 waits at a step for T2, T2 waits at a step for T3)
         /// may hang, each at its wait point. Only a warning: the app does not know when each step runs.
+        /// Two flows that wait for a milestone of each other (M1…M5) are a handshake, made to wait both ways: those rows
+        /// are left to the app, which knows the diagrams (flow-handshake.ts, checks 20 to 24).
         /// </summary>
         private void CheckWaitPointCycles()
         {
+            bool Milestone(string code, string source) => Into(code, FlowRelationsFormat.WaitVar)
+                .Any(r => Waits(r) && FlowRelationsFormat.IsMilestone(r.Signal) && string.Equals(r.Source, source, StringComparison.OrdinalIgnoreCase));
+            bool Handshake(FlowRelation r, string code) => FlowRelationsFormat.IsMilestone(r.Signal) && Milestone(r.Source, code);
             var codes = flowOrder.Select(f => f.Code).ToList();
             var waitsFor = codes.ToDictionary(code => code, code =>
-                Into(code, FlowRelationsFormat.WaitVar).Where(r => Waits(r) && !string.Equals(r.Source, code, StringComparison.OrdinalIgnoreCase))
+                Into(code, FlowRelationsFormat.WaitVar).Where(r => Waits(r) && !string.Equals(r.Source, code, StringComparison.OrdinalIgnoreCase) && !Handshake(r, code))
                     .Select(r => r.Source).Distinct(StringComparer.OrdinalIgnoreCase).ToList(), StringComparer.OrdinalIgnoreCase);
             foreach (var component in StronglyConnected(codes, waitsFor).Where(c => c.Count > 1))
             {
                 var path = CyclePath(component, waitsFor);
                 var row = relations.Where(r => r.Var == FlowRelationsFormat.WaitVar && Waits(r) && component.Contains(r.Source, StringComparer.OrdinalIgnoreCase)
-                                               && r.Targets.Any(t => component.Contains(t, StringComparer.OrdinalIgnoreCase)))
+                                               && r.Targets.Any(t => component.Contains(t, StringComparer.OrdinalIgnoreCase) && !Handshake(r, t)))
                     .Select(r => r.Row).DefaultIfEmpty(0).Min();
                 Add(R, row, Warn, 19,
                     $"Wait points wait for each other: {string.Join(" waits for ", path)}. Make sure they never wait at the same time, or both flows hang.",

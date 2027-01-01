@@ -107,6 +107,9 @@ src/web/js/editor/workbook-sync-ui.js
 src/web/js/editor/workbook-link-ui.js
 src/web/js/editor/flow-relations.js
 src/web/js/editor/flow-relations-ui.js
+src/web/js/editor/flow-handshake.js
+src/web/js/editor/flow-handshake-ui.js
+src/web/js/editor/flow-overview-ui.js
 src/web/js/codegen/output-diff.js
 src/web/js/codegen/output-ladder.js
 src/web/js/codegen/export-select.js

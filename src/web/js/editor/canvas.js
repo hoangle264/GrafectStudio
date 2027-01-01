@@ -140,13 +140,16 @@ function renderEl() {
 // Wait points of Tools › Flow Relations (docs/DESIGN_FLOW_RELATIONS_V2.md, section 5), drawn by the steps; read
 // only, never part of the diagram or of an export.
 //  - a step this flow waits at: a violet tick under it and "wait T2.S2.Done" (before any branch: every way out waits);
-//  - a step another flow waits for: a dashed violet outline and "T3 waits for this step".
+//  - a step another flow waits for: a dashed violet outline and "T3 waits for this step";
+//  - a step that does not do its part of a handshake: in amber after the wait ("⚠ No action A.M1").
 const REL_MARK_MAX = 44;
 function buildRelationMarks(layer){
   if(typeof frCanvasMarks!=='function') return;
   let marks=null;
   try { marks=frCanvasMarks(activeDiagramId); } catch(e) { marks=null; }
-  if(!marks || (!marks.waits.length && !marks.waitedOn.length)) return;
+  if(!marks) return;
+  const problems=marks.problems||[];
+  if(!marks.waits.length && !marks.waitedOn.length && !problems.length) return;
   const stepOf=n=>state.steps.find(s=>Number(s.number)===n);
   const text=(cls,x,y,anchor,m)=>{
     const t=svgE('text'); t.setAttribute('class','rel-mark-txt'+(cls?' '+cls:''));
@@ -156,6 +159,7 @@ function buildRelationMarks(layer){
     return t;
   };
   const g=svgE('g'); g.setAttribute('class','rel-marks');
+  const waitTexts={};
   marks.waitedOn.forEach(m=>{
     const s=stepOf(m.step); if(!s) return;
     const box=svgE('rect'); box.setAttribute('class','rel-mark-src');
@@ -169,7 +173,15 @@ function buildRelationMarks(layer){
     const bar=svgE('rect'); bar.setAttribute('class','rel-mark-bar');
     bar.setAttribute('x',cx-9); bar.setAttribute('y',y-2); bar.setAttribute('width',18); bar.setAttribute('height',4); bar.setAttribute('rx','1');
     g.appendChild(bar);
-    g.appendChild(text('', cx+14, y+4, 'start', m));
+    g.appendChild(waitTexts[m.step]=text('', cx+14, y+4, 'start', m));
+  });
+  problems.forEach(m=>{
+    const s=stepOf(m.step); if(!s) return;
+    const wait=waitTexts[m.step];
+    if(!wait){ g.appendChild(text('bad', s.x+SW/2+14, s.y+SH+16, 'start', m)); return; }
+    const part=svgE('tspan'); part.setAttribute('class','bad'); part.setAttribute('dx','10'); part.textContent=m.text;
+    wait.insertBefore(part, wait.lastChild);
+    wait.lastChild.textContent+='\n'+m.title;
   });
   layer.appendChild(g);
 }

@@ -2,6 +2,7 @@ using System.IO;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using GrafcetStudio.CodeGen.Runtime.Models;
+using GrafcetStudio.Domain.Enums;
 using GrafcetStudio.Domain.Models;
 
 namespace GrafcetStudio.CodeGen.Runtime;
@@ -66,6 +67,11 @@ public static class DeviceActionChecker
             "action(s) name a value command (valueSignal) without ':= value' and produce no output");
         Report(warnings, resolved.Where(item => item.Command is { IsValueCommand: false } && item.Action.IsAssignment),
             "assignment(s) name a command without valueSignal, so they are written as plain assignments and skip the device template");
+        // A milestone is held ON for as long as its step is the current one: R would turn it ON, S would not keep it.
+        Report(warnings, resolved.Where(item => item.Command is not null && !item.Action.IsAssignment
+                && string.Equals(item.Device!.Value.Variable.Format, "Flow", StringComparison.OrdinalIgnoreCase)
+                && item.Action.Qualifier is ActionQualifier.S or ActionQualifier.R or ActionQualifier.P or ActionQualifier.P0),
+            "flow signal action(s) use S, R, P or P0, which is ignored: the signal is ON exactly while the step is the current one. Use N");
         return warnings;
     }
 

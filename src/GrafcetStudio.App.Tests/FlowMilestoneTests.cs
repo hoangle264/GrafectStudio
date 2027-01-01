@@ -111,4 +111,16 @@ public class FlowMilestoneTests
         var payload = Payload("word", new Dictionary<string, string>(), Step(1, "A.M9"), Step(2));
         Assert.Contains("'A.M9' (Flow: A/S1)", Assert.Single(DeviceActionChecker.Check(payload)));
     }
+
+    /// <summary>The template holds the signal while the step is the current one, whatever the qualifier says.</summary>
+    [Theory]
+    [InlineData(ActionQualifier.R)]
+    [InlineData(ActionQualifier.S)]
+    public void QualifierOtherThanN_IsReported(ActionQualifier qualifier)
+    {
+        var payload = Payload("word", new Dictionary<string, string>(), Step(1), Step(2, "A.M1"));
+        payload.Flows[0].Steps[1].Actions[0] = new StepAction { Variable = "A.M1", Qualifier = qualifier };
+        Assert.Equal(";A\nLD A.CompleteWord.1\nOUT A.M1", Generate(payload));
+        Assert.Contains("Use N: 'A.M1' (Flow: A/S2)", Assert.Single(DeviceActionChecker.Check(payload)));
+    }
 }

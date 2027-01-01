@@ -377,6 +377,37 @@ public class FlowRelationsReaderTests
         Assert.DoesNotContain(result.Issues, i => i.Check == 6);
     }
 
+    [Fact]
+    public void Check19_AHandshakeOfMilestonesIsNotReported()
+    {
+        // T2 holds M1 until T3 has taken the part, T3 waits for it and holds its own M1 until T2 left: the intended pattern.
+        var handshake = new[]
+        {
+            new[] { "", "T3", "M1", "ON", "T2", "Wait", "", "", "3" },    // 19
+            new[] { "", "T2", "M1", "ON", "T3", "Wait", "", "", "2" },    // 20
+            new[] { "", "T2", " m1 ", "OFF", "T3", "Wait", "", "", "5" }  // 21
+        };
+        Assert.DoesNotContain(Read(wb => WaitRows(wb, handshake)).Issues, i => i.Check == 19);
+
+        // Without the OFF row it is still a handshake (an incomplete one: the app says which row is missing).
+        Assert.DoesNotContain(Read(wb => WaitRows(wb, handshake[0], handshake[1])).Issues, i => i.Check == 19);
+
+        // A milestone one way and a finished step the other way is not one.
+        var mixed = Read(wb => WaitRows(wb, handshake[0], new[] { "", "T2", "S2.Done", "ON", "T3", "Wait", "", "", "2" }));
+        AssertIssue(mixed, "warning", 19, "Relations", 19, "T2 waits for T3 waits for T2");
+    }
+
+    [Fact]
+    public void Check19_AHandshakeDoesNotHideAnotherCycle()
+    {
+        var result = Read(wb => WaitRows(wb,
+            new[] { "", "T3", "M1", "ON", "T2", "Wait", "", "", "3" },       // 19
+            new[] { "", "T2", "M1", "ON", "T3", "Wait", "", "", "2" },       // 20
+            new[] { "", "T3", "S1.Done", "ON", "T2", "Wait", "", "", "1" },  // 21
+            new[] { "", "T2", "S2.Done", "ON", "T3", "Wait", "", "", "4" })); // 22
+        AssertIssue(result, "warning", 19, "Relations", 21, "T2 waits for T3 waits for T2");
+    }
+
     // ---- OrGroup (docs/DESIGN_FLOW_RELATIONS_V2.md) -------------------------------------------------------
 
     /// <summary>Adds the OrGroup header (column H) and puts each group name on its Relations row.</summary>
