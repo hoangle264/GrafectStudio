@@ -1016,17 +1016,27 @@ namespace GrafcetStudioTemplateEditor {
     closeTab(TEMPLATE_TAB_ID);
   }
 
+  /** The save before this one: two at once would write the same .tmp file. */
+  let lastSave: Promise<void> = Promise.resolve();
+
   async function saveTemplateEditor(): Promise<void> {
     if (loadError) return;
+    if (blocksOn) GrafcetStudioTemplateBlocksUi.api.applyOpenEdit();
     const preset = presetById(activeId);
     const rootPath = templateRootPath();
     if (!rootPath || !canUseHostBridge()) {
       updateStatus('Save needs Template Root and the desktop host');
       return;
     }
+    // What is written is the text of this moment: an edit made while the host writes stays unsaved.
+    const text = currentText || '';
+    const content = text.replace(/\n/g, fileLineBreak);
+    const write = lastSave.then(() => writeTemplateViaHost(rootPath, preset.path, content));
+    lastSave = write.catch(() => undefined);
     try {
-      await writeTemplateViaHost(rootPath, preset.path, (currentText || '').replace(/\n/g, fileLineBreak));
-      loadedText = currentText;
+      await write;
+      if (activeId !== preset.id) return;
+      loadedText = text;
       updateStatus(`Saved ${preset.path} (previous version kept as ${preset.path}.bak)`);
     } catch (error) {
       updateStatus(`Save failed: ${error instanceof Error ? error.message : String(error)}`);
@@ -1189,6 +1199,14 @@ namespace GrafcetStudioTemplateEditor {
     insertSuggestion(index);
   }
 
+  /** Keys of the whole tab, wherever the focus is (events.js). */
+  function templateEditorKey(event: KeyboardEvent): void {
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
+      event.preventDefault();
+      void saveTemplateEditor();
+    } else if (blocksOn) GrafcetStudioTemplateBlocksUi.api.undoKey(event);
+  }
+
   const api: TemplateEditorApi = {
     open: openTemplateEditor,
     close: closeTemplateEditor,
@@ -1230,6 +1248,7 @@ namespace GrafcetStudioTemplateEditor {
   (window as Window & any).openTemplateEditor = openTemplateEditor;
   (window as Window & any).closeTemplateEditor = closeTemplateEditor;
   (window as Window & any).saveTemplateEditor = saveTemplateEditor;
+  (window as Window & any).templateEditorKey = templateEditorKey;
   (window as Window & any).switchTemplateEditorPreset = switchTemplateEditorPreset;
   (window as Window & any).toggleTemplateEditorNewFile = toggleTemplateEditorNewFile;
   (window as Window & any).createTemplateEditorFile = createTemplateEditorFile;

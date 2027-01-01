@@ -684,6 +684,11 @@ namespace GrafcetStudioTemplateBlocksUi {
     propsEdit(box);
   }
 
+  /** Ctrl+S / Ctrl+Z / Ctrl+Y: for the whole tab (templateEditorKey), so a box lets them through. */
+  function isTabKey(event: KeyboardEvent): boolean {
+    return (event.ctrlKey || event.metaKey) && ['s', 'z', 'y'].includes(event.key.toLowerCase());
+  }
+
   function bindProps(panel: HTMLElement): void {
     if (panel.dataset.tbBound) return;
     panel.dataset.tbBound = '1';
@@ -706,7 +711,7 @@ namespace GrafcetStudioTemplateBlocksUi {
       if (event.key === 'Enter' && target.matches('input[data-pk], input[data-act]')) { event.preventDefault(); (target as HTMLInputElement).blur(); }
       else if (event.key === 'Enter' && event.ctrlKey && target.matches('textarea[data-pk]')) { event.preventDefault(); (target as HTMLTextAreaElement).blur(); }
       else if (event.key === 'Escape' && target.matches('[data-pk]')) { event.preventDefault(); drawProps(); }
-      event.stopPropagation();
+      if (!isTabKey(event)) event.stopPropagation();
     });
   }
 
@@ -979,19 +984,22 @@ namespace GrafcetStudioTemplateBlocksUi {
     }).observe(container);
   }
 
-  function draw(): void {
+  function draw(keepProps = false): void {
     if (!root) return;
     rungCtx.clear();
     const canvas = root.querySelector<HTMLElement>('.tb-canvas');
     const scroll = canvas ? canvas.scrollTop : 0;
+    const focused = !!canvas && canvas.contains(document.activeElement);
     if (selected && !T().blockAt(model, T().parseAddr(selected))) selected = '';
     if (picked && !pickedExists()) picked = null;
     root.innerHTML = `<div class="tb-shell"><aside class="tb-palette">${paletteHtml()}</aside>`
       + `<div class="tb-canvas" tabindex="0"><div class="tb-view">${listHtml(model, [], topCtx())}</div></div></div>`;
     const next = root.querySelector<HTMLElement>('.tb-canvas');
     if (next) next.scrollTop = scroll;
+    // The redraw replaced the focused element: without this the next Delete or "/" goes nowhere.
+    if (next && focused) next.focus({ preventScroll: true });
     alignRails();
-    drawProps();
+    if (!keepProps) drawProps();
   }
 
   function pickedExists(): boolean {
@@ -1035,9 +1043,13 @@ namespace GrafcetStudioTemplateBlocksUi {
     if (hooks) hooks.status(message);
   }
 
+  /** True while an edit made here goes through the editor and back into render(). */
+  let committing = false;
+
   function commitText(text: string): void {
     lastText = text;
-    if (hooks) hooks.commit(text);
+    committing = true;
+    try { if (hooks) hooks.commit(text); } finally { committing = false; }
   }
 
   /** Prints the edited blocks and hands the text over; refused (nothing changes) if it would not read back. */
@@ -1070,6 +1082,31 @@ namespace GrafcetStudioTemplateBlocksUi {
     if (text === undefined) { status('Nothing to redo'); return; }
     undoStack.push(lastText);
     commitText(text);
+  }
+
+  /**
+   * Ctrl+Z / Ctrl+Y anywhere in the tab: a button of the Properties panel, or Enter in one of its boxes, leaves the focus
+   * outside the blocks. A box that is being typed in keeps its own undo. True when the key was used.
+   */
+  function undoKey(event: KeyboardEvent): boolean {
+    const key = event.key.toLowerCase();
+    if (!(event.ctrlKey || event.metaKey) || (key !== 'z' && key !== 'y')) return false;
+    if ((event.target as HTMLElement).closest?.('textarea, input:not([type=checkbox])')) return false;
+    event.preventDefault();
+    if (key === 'y' || event.shiftKey) redo(); else undo();
+    return true;
+  }
+
+  /** Applies what is typed in an open box (in the blocks or in Properties), as leaving the box does. */
+  function applyOpenEdit(): void {
+    openBox()?.blur();
+  }
+
+  /** The box being typed in: in the blocks (.tb-edit) or in Properties. */
+  function openBox(): HTMLElement | null {
+    const active = document.activeElement as HTMLElement | null;
+    if (!active || !active.matches('.tb-edit, textarea[data-pk], input[data-pk]:not([type=checkbox])')) return null;
+    return root?.contains(active) || document.getElementById(PROPS_ID)?.contains(active) ? active : null;
   }
 
   /** A field dragged from the palette, written for the place it is dropped (../ for outer scopes); null when out of scope. */
@@ -1124,7 +1161,7 @@ namespace GrafcetStudioTemplateBlocksUi {
     input.addEventListener('keydown', event => {
       if (event.key === 'Escape') { event.preventDefault(); finishEdit(input.value, false); }
       else if (event.key === 'Enter') { event.preventDefault(); finishEdit(input.value, true); }
-      event.stopPropagation();
+      if (!isTabKey(event as KeyboardEvent)) event.stopPropagation();
     });
     input.addEventListener('blur', () => finishEdit(input.value, true));
   }
@@ -1152,7 +1189,7 @@ namespace GrafcetStudioTemplateBlocksUi {
       const key = (event as KeyboardEvent).key;
       if (key === 'Escape') { event.preventDefault(); finishEdit(input.value, false); }
       else if (key === 'Enter' && (what !== 'note' || (event as KeyboardEvent).ctrlKey)) { event.preventDefault(); finishEdit(input.value, true); }
-      event.stopPropagation();
+      if (!isTabKey(event as KeyboardEvent)) event.stopPropagation();
     });
     input.addEventListener('blur', () => finishEdit(input.value, true));
   }
@@ -1628,9 +1665,8 @@ namespace GrafcetStudioTemplateBlocksUi {
       const target = event.target as HTMLElement;
       if (target.closest('input, select, textarea')) return;
       const ctrl = event.ctrlKey || event.metaKey;
-      if (ctrl && event.key.toLowerCase() === 'z' && !event.shiftKey) { event.preventDefault(); undo(); }
-      else if (ctrl && (event.key.toLowerCase() === 'y' || (event.key.toLowerCase() === 'z' && event.shiftKey))) { event.preventDefault(); redo(); }
-      else if (event.key === 'Delete' && picked) {
+      // Undo and redo are not here but in undoKey: they also work when the focus is not in the blocks.
+      if (event.key === 'Delete' && picked) {
         event.preventDefault();
         const host = root ? root.querySelector<HTMLElement>(`.tb-block[data-addr="${picked.block}"]`) : null;
         if (host) rungAct('del', host);
@@ -1708,12 +1744,15 @@ namespace GrafcetStudioTemplateBlocksUi {
       picked = null;
       folded.clear();
     }
+    // The same text again, from outside (the fields came from the host): what is being typed must survive the redraw.
+    const box = text === lastText && !committing ? openBox() : null;
     lastText = text;
     model = blocks;
-    editing = null;
     bind(container);
-    draw();
+    if (box && container.contains(box)) return; // closing the box draws
+    editing = null;
+    draw(!!box);
   }
 
-  export const api = { render, clearProps, align: alignRails };
+  export const api = { render, clearProps, align: alignRails, undoKey, applyOpenEdit };
 }

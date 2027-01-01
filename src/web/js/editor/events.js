@@ -634,12 +634,9 @@ const resetCanvasInteraction = () => {
 const onKey = (e) => {
   const key = e.key.toLowerCase();
   const mod = e.ctrlKey || e.metaKey;
-  // The Template Editor tab has its own keys (text, blocks): no diagram shortcut there, Ctrl+S saves the template.
+  // The Template Editor tab has its own keys (text, blocks): no diagram shortcut there.
   if (activeDiagramId === TEMPLATE_TAB_ID) {
-    if (key === 's' && mod) {
-      e.preventDefault();
-      if (typeof saveTemplateEditor === 'function') saveTemplateEditor();
-    }
+    if (typeof templateEditorKey === 'function') templateEditorKey(e);
     return;
   }
   if (key === 's' && mod) {
