@@ -257,6 +257,66 @@ const flowScreen = id => M.normalizeScreens([{ id, name: 'Toàn máy', items: [{
 
   run('import, Merge: constants not there yet, one here keeps its value', () => merged.project.constants.map(c => c.name + '=' + c.value).join(), 'OK P_P3=2,C_MAX=P3,P_P1=2');
 
+  // Word and Numeric step addresses come from the flow variable, so the link must travel with the project.
+  const linked = app(Object.assign(base('L1', []), { flowLinks: [{ code: 'FlowA', diagram: 'Auto_L1' }] }));
+  await linked.save();
+  const withLinks = () => JSON.parse(linked.saved);
+  const links = box => box.project.flowLinks.map(l => l.code + '>' + l.diagram).join();
+  const taker = app(base('L2', []));
+  await taker.load(withLinks());
+  run('import, Replace: each diagram keeps its flow variable', () => links(taker), 'OK FlowA>Auto_L1');
+  const mergeLinks = async own => { const box = app(Object.assign(base('L3', []), { flowLinks: own })); box.choice = 'merge'; await box.load(withLinks()); return links(box); };
+  const added = await mergeLinks([{ code: 'FlowX', diagram: 'Auto_L3' }]), kept = await mergeLinks([{ code: 'flowa', diagram: 'Auto_L3' }]), twice = await mergeLinks([{ code: 'FlowX', diagram: 'auto_l1' }]);
+  run('import, Merge: added, unless the variable or the diagram is linked here already', () => [added, kept, twice].join(' | '), 'OK FlowX>Auto_L3,FlowA>Auto_L1 | flowa>Auto_L3 | FlowX>auto_l1');
+  const unlinked = withLinks(), none = app(base('L4', []));
+  delete unlinked.flowLinks;
+  await none.load(unlinked);
+  const broken = app(base('L5', []));
+  await broken.load(Object.assign(withLinks(), { flowLinks: [null, { code: ' ' }, 7, { code: 'FlowB', diagram: ' Auto_B ' }] }));
+  run('a file from before has none, and a damaged list is cleaned', () => links(none) + '|' + links(broken), 'OK |FlowB>Auto_B');
+
+  // Every setting of a flow travels, also one this list does not know; folders and macro steps keep pointing at the right thing.
+  const step = (id, macro) => ({ id, number: 1, kind: macro ? 'macro' : 'normal', macroFlowId: macro || null, actions: [] });
+  const full = () => {
+    const p = Object.assign(base('F1', []), {
+      units: [{ id: 'u1', name: 'Unit', folders: [{ id: 'f1', name: 'Kẹp' }, { id: 'f2', name: 'Trả' }] }], structFolders: [{ id: 'sf1', name: 'Xi lanh' }],
+      devices: [{ id: 'dev1', name: 'Cyl2', folderId: 'sf1', signals: [] }]
+    });
+    p.diagrams = [
+      { id: 'd1', name: 'Chính', unitId: 'u1', folderId: 'f1', excludeFromCodegen: true, hideStepAddress: true, actionDisplay: 'chain', controlState: 'Manual', later: 5 },
+      { id: 'd2', name: 'Điều phối', unitId: 'u1', folderId: 'f2', category: 'orchestrator', orchestratorConfig: { elements: [{ type: 'Start', config: {} }] } }
+    ];
+    return p;
+  };
+  const source = app(full());
+  source.data = { d1: { state: { steps: [step('s1', 'd2'), step('s2', 'gone')], transitions: [], connections: [] } }, d2: { state: { steps: [step('s1')], transitions: [], connections: [] } } };
+  await source.save();
+  const whole = () => JSON.parse(source.saved);
+  const KEYS = ['folderId', 'excludeFromCodegen', 'hideStepAddress', 'actionDisplay', 'controlState', 'category', 'orchestratorConfig', 'later'];
+  const settings = d => JSON.stringify(KEYS.map(k => d[k] === undefined ? null : d[k]));
+  const fresh = app(base('F2', []));
+  await fresh.load(whole());
+  run('import, Replace: every setting of every flow', () => fresh.project.diagrams.map((d, i) => settings(d) === settings(full().diagrams[i]) && !('data' in d)).join(), 'OK true,true');
+  run('import, Replace: the struct folders, and macro steps as they were', () => JSON.stringify(fresh.project.structFolders) + ' ' + fresh.data.d1.state.steps.map(s => s.macroFlowId).join(), 'OK [{"id":"sf1","name":"Xi lanh"}] d2,gone');
+
+  const own = Object.assign(base('F3', []), { units: [{ id: 'u1', name: 'Unit', folders: [{ id: 'mine', name: 'kẹp ' }] }], structFolders: [{ id: 'own', name: 'XI LANH' }] });
+  own.diagrams.push({ id: 'd2', name: 'Của tôi' });
+  const joined = app(own);
+  joined.choice = 'merge';
+  await joined.load(whole());
+  const byName = name => joined.project.diagrams.find(d => d.name === name);
+  run('import, Merge: a folder of the same name is used, a new one is added', () => [byName('Chính').folderId, byName('Điều phối').folderId, joined.project.units[0].folders.map(f => f.id).join('+'), joined.project.devices[0].folderId, joined.project.structFolders.length].join(), 'OK mine,f2,mine+f2,own,1');
+  run('import, Merge: a macro step calls the flow it came with, not one here with the same id', () => {
+    const steps = joined.data[byName('Chính').id].state.steps;
+    return [steps[0].macroFlowId === byName('Điều phối').id, steps[0].macroFlowId !== 'd2', steps[1].macroFlowId, byName('Chính').excludeFromCodegen, byName('Điều phối').category].join();
+  }, 'OK true,true,gone,true,orchestrator');
+  const nothing = whole();
+  delete nothing.structFolders;
+  nothing.diagrams = [{ id: 'd1', name: 'Cũ' }];
+  const older = app(base('F4', []));
+  await older.load(nothing);
+  run('a file from before: no exclusion, no folder, no empty keys', () => KEYS.filter(k => k in older.project.diagrams[0]).join() + '|' + older.project.structFolders.length, 'OK |0');
+
   const old = file();
   delete old.monitorScreens;
   const before = app(base('P4', flowScreen('s1')));

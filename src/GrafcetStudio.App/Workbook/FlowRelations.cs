@@ -164,6 +164,10 @@ public static class FlowRelationsFormat
 
     public static string StepDoneSignal(int step) => "S" + step + ".Done";
 
+    /// <summary>Milestone of struct Flow (M1…M5): the flow's own step actions turn it ON, so two flows can hand over with it.</summary>
+    public static bool IsMilestone(string signal) =>
+        System.Text.RegularExpressions.Regex.IsMatch(signal ?? string.Empty, @"^\s*M\d+\s*$", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+
     /// <summary>Key rows of one (Target, Var, Case) share when they OR together; a blank OrGroup gives each row its own key.</summary>
     public static string OrSetKey(FlowRelation relation) =>
         relation.OrGroup.Trim().Length == 0 ? "\u0001" + relation.Row : relation.OrGroup.Trim().ToUpperInvariant();

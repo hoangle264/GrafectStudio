@@ -133,10 +133,10 @@ function mcpFlowRelationsCall(type: string, payload: Record<string, unknown>): P
   });
 }
 
-/** The checks' issues plus the step findings, as the Flow Relations view shows them. */
+/** The checks' issues plus the step and handshake findings, as the Flow Relations view shows them. */
 function mcpFlowRelationsIssues(message: GrafcetStudioFlowRelations.Message): GrafcetStudioFlowRelations.Issue[] {
   const issues = message.issues || [];
-  return message.model ? issues.concat(GrafcetStudioFlowRelations.api.stepFindings(message.model, frCollectSteps(message.model))) : issues;
+  return message.model ? issues.concat(frDiagramFindings(message.model, frCollectSteps(message.model))) : issues;
 }
 
 /** Reads the linked workbook's Flows / Relations / Cases sheets through the host, as the Flow Relations view does. */

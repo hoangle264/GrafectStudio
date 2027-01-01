@@ -69,6 +69,8 @@ interface ImportRawDiagramEntry {
     viewY?: number;
     viewScale?: number;
   };
+  /** Any other setting of the flow (excludeFromCodegen, category, folderId...) goes through as it is. */
+  [key: string]: unknown;
 }
 
 interface ImportRawProjectPayload {
@@ -90,6 +92,9 @@ interface ImportRawProjectPayload {
   monitorPictures?: unknown;
   servoPoints?: GrafcetStudioProject.ServoPoint[];
   constants?: GrafcetStudioProject.Constant[];
+  /** Which flow variable drives which diagram; files saved before 2027-01 do not have it. */
+  flowLinks?: unknown;
+  structFolders?: GrafcetStudioProject.StructFolder[];
   diagrams?: ImportRawDiagramEntry[];
 }
 
@@ -178,8 +183,12 @@ async function importProjectFile(raw: ImportProjectFile): Promise<void> {
 
   if (replace) replaceProjectWithImport(raw);
   else mergeImportIntoProject(raw);
+  // Replace keeps the ids; merge gives new ones so they cannot clash with the current project. All are known before the
+  // first diagram is added: a macro step may call a flow that comes later in the file.
+  const ids = raw.diagrams.map(d => replace && d.id ? d.id : ('diag-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6)));
   const newIds: Record<string, string> = {};
-  raw.diagrams.forEach(d => { const id = addImportedDiagram(d, replace, raw.project.machineName); if (d.id) newIds[d.id] = id; });
+  raw.diagrams.forEach((d, i) => { if (d.id) newIds[d.id] = ids[i]; });
+  raw.diagrams.forEach((d, i) => addImportedDiagram(d, ids[i], newIds, raw.project.machineName));
   if (!replace) project.monitorScreens = GrafcetStudioMonitorScreen.mergeScreens(project.monitorScreens || [], raw.monitorScreens, newIds);
 
   saveProject(); renderTree(); renderTabs();
@@ -190,6 +199,13 @@ async function importProjectFile(raw: ImportProjectFile): Promise<void> {
     kind: pictures.failed ? 'warn' : 'success',
     action: { label: 'Undo', run: () => { restoreProjectSnapshot(beforeImport); toast('Import undone'); } }
   });
+}
+
+/** The flow variable of each diagram, by diagram name: Word and Numeric step addresses come from it. */
+function importedFlowLinks(raw: ImportProjectFile): GrafcetStudioProject.FlowLink[] {
+  return (Array.isArray(raw.flowLinks) ? raw.flowLinks as Array<Partial<GrafcetStudioProject.FlowLink> | null> : [])
+    .map(l => ({ code: String((l && l.code) || '').trim(), diagram: String((l && l.diagram) || '').trim() }))
+    .filter(l => l.code && l.diagram);
 }
 
 // Clears the current project, diagrams and open tabs, then takes everything from the file except its diagrams.
@@ -216,24 +232,45 @@ function replaceProjectWithImport(raw: ImportProjectFile): void {
     monitorScreens: GrafcetStudioMonitorScreen.normalizeScreens(raw.monitorScreens),
     servoPoints: JSON.parse(JSON.stringify(raw.servoPoints || [])),
     constants: JSON.parse(JSON.stringify(raw.constants || [])),
+    flowLinks: importedFlowLinks(raw),
+    structFolders: (raw.structFolders || []).map(f => ({ ...f })),
     diagrams: []
   };
   if (raw.devCategories) (project as unknown as { devCategories?: unknown[] }).devCategories = raw.devCategories.map(c => ({ ...c }));
   openTabs = []; activeDiagramId = null;
 }
 
+/** Adds the folders that are not here yet to `own` (by id or name); returns the id here of each folder of the file. */
+function mergeFolders(own: Array<{ id: string; name: string; open?: boolean }>, added: Array<{ id: string; name: string; open?: boolean }> | undefined): Record<string, string> {
+  const ids: Record<string, string> = {};
+  (added || []).filter(f => f && f.id).forEach(f => {
+    const name = String(f.name || '').trim().toLowerCase();
+    const here = own.find(x => x.id === f.id) || own.find(x => String(x.name || '').trim().toLowerCase() === name);
+    if (!here) own.push({ ...f });
+    ids[f.id] = here ? here.id : f.id;
+  });
+  return ids;
+}
+
 // Adds the file's units, device categories and devices that are not already here (by id; devices also by name),
-// upserts its variables and takes its IO mapping.
+// upserts its variables and takes its IO mapping. Flows and structs keep their folder, which is added when missing.
 function mergeImportIntoProject(raw: ImportProjectFile): void {
   if (!project.units) project.units = [];
   const projectWithCategories = project as unknown as { devCategories?: Array<{ id: string; [key: string]: unknown }> };
   if (!projectWithCategories.devCategories) projectWithCategories.devCategories = [];
   if (!project.devices) project.devices = [];
   (raw.units || []).forEach(u => {
-    if (!project.units.find(x => x.id === u.id)) {
-      project.units.push({ ...u } as GrafcetStudioProject.Unit);
+    const here = project.units.find(x => x.id === u.id);
+    const folders = (u as unknown as GrafcetStudioProject.Unit).folders;
+    if (!here) project.units.push({ ...u } as GrafcetStudioProject.Unit);
+    else if (folders && folders.length) {
+      if (!here.folders) here.folders = [];
+      const ids = mergeFolders(here.folders, folders);
+      raw.diagrams.filter(d => d.unitId === u.id && d.folderId).forEach(d => { d.folderId = ids[String(d.folderId)] || d.folderId; });
     }
   });
+  if (!project.structFolders) project.structFolders = [];
+  const structFolderIds = mergeFolders(project.structFolders, raw.structFolders);
   (raw.devCategories || []).forEach(cat => {
     if (!projectWithCategories.devCategories!.find(x => x.id === cat.id)) {
       projectWithCategories.devCategories!.push({ ...cat });
@@ -244,6 +281,7 @@ function mergeImportIntoProject(raw: ImportProjectFile): void {
     if (!exists) {
       project.devices.push({
         ...dev,
+        ...(dev.folderId ? { folderId: structFolderIds[String(dev.folderId)] || dev.folderId } : {}),
         signals: (dev.signals || []).map(s => ({ ...(s as object) }))
       } as GrafcetStudioProject.DeviceType);
     }
@@ -259,21 +297,26 @@ function mergeImportIntoProject(raw: ImportProjectFile): void {
   project.servoPoints = (project.servoPoints || []).concat((raw.servoPoints || []).filter(p => p && !pointed.has(String(p.variable).toLowerCase())));
   const named = new Set((project.constants || []).map(c => c.name.toLowerCase()));
   project.constants = (project.constants || []).concat((raw.constants || []).filter(c => c && !named.has(String(c.name).toLowerCase())));
+  // A flow variable drives one diagram and a diagram has one: those linked here already stay as they are.
+  const links = project.flowLinks || [];
+  const taken = (key: 'code' | 'diagram', value: string) => links.some(l => String(l[key] || '').trim().toLowerCase() === value.toLowerCase());
+  project.flowLinks = links.concat(importedFlowLinks(raw).filter(l => !taken('code', l.code) && !taken('diagram', l.diagram)));
   if (raw.ioMapping) {
     if (typeof ensureProjectIOMapping === 'function') ensureProjectIOMapping();
     project.ioMapping = JSON.parse(JSON.stringify(raw.ioMapping || { physicalIOs: [], entries: [] }));
   }
 }
 
-// Replace keeps the diagram's id; merge gives it a new one so it cannot clash with the current project. Returns the id.
-function addImportedDiagram(d: ImportRawDiagramEntry, keepId: boolean, machineName: string | undefined): string {
-  const newId = keepId ? d.id! : ('diag-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6));
-
-  const data = d.data || {};
+// Adds one diagram of the file under newId. newIds: the id here of each diagram of the file, for macro steps.
+function addImportedDiagram(d: ImportRawDiagramEntry, newId: string, newIds: Record<string, string>, machineName: string | undefined): void {
+  const { data: stored, ...settings } = d;
+  const data = stored || {};
   if (!data.state) data.state = { steps: [], transitions: [], parallels: [], connections: [], vars: [] };
   if (data.state.connections) data.state.connections = withDefaultPorts(data.state.connections);
+  (data.state.steps || []).forEach(s => { if (s.macroFlowId && newIds[s.macroFlowId]) s.macroFlowId = newIds[s.macroFlowId]; });
 
   project.diagrams.push({
+    ...settings,
     id: newId,
     name: d.name || 'Diagram',
     unitId: d.unitId || undefined,
@@ -301,14 +344,14 @@ function addImportedDiagram(d: ImportRawDiagramEntry, keepId: boolean, machineNa
     Math.max(1, data.nextStepNum || 1),
     data.viewX ?? 60, data.viewY ?? 40, data.viewScale ?? 1
   );
-  return newId;
 }
 
 /** The project is taken as it is now; only its pictures are waited for. */
 async function exportProject(): Promise<void> {
   flushState(); // ensure active diagram is saved first
   const diagrams = project.diagrams.map(d => ({
-    // Full diagram descriptor
+    // Every setting of the flow, so one added later is not forgotten here; below, those that need a default.
+    ...d,
     id: d.id,
     name: d.name,
     unitId: d.unitId || undefined,
@@ -352,6 +395,8 @@ async function exportProject(): Promise<void> {
     monitorScreens: JSON.parse(JSON.stringify(project.monitorScreens || [])),
     servoPoints: JSON.parse(JSON.stringify(project.servoPoints || [])),
     constants: JSON.parse(JSON.stringify(project.constants || [])),
+    flowLinks: JSON.parse(JSON.stringify(project.flowLinks || [])),
+    structFolders: JSON.parse(JSON.stringify(project.structFolders || [])),
     diagrams,
     version: '3.0',
     exported: new Date().toISOString()

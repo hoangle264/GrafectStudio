@@ -466,3 +466,29 @@ run('diagramMarks: the waiting flow marks its steps, the source marks the steps 
   'OK 1:wait T1.S4.Done | 2:wait T2.S2.Done AND (Ready OR T1.S1.Done) # 0'
   + ' # 1:T3 waits for this step / T3 waits at its step 2 until T1 has finished step 1. | 4:T3 waits for this step / T3 waits at its step 1 until T1 has finished step 4. # 0'
   + ' # 2:T3 waits for this step # T3.Wait[S2] = T2.S2.Done AND (Ready OR T1.S1.Done) # {"waits":[],"waitedOn":[]}');
+
+run('boxSets: lone conditions with the same signal and level share one box; OR sets, groups and external signals do not',
+  () => {
+    const set = (signal, on, group, external, n) => ({ group: group || '', conditions: Array.from({ length: n || 1 }, () => ({ signal, on, external: !!external })) });
+    return F.boxSets([
+      set('Done', true), set('Busy', false), set('done', true), set('Done', false), set('Done', true, 'G1'),
+      set('Ready', true, '', true), set('Ready', true, '', true), set('Done', true, '', false, 2), set('Done', true),
+    ]).map(b => (b.key || '-') + ':' + b.sets.length).join(' ');
+  },
+  'OK done|on:3 -:1 -:1 -:1 -:1 -:1 -:1');
+
+run('filterFlows: code, name or group, without letter case or accents; an empty text keeps every flow',
+  () => {
+    const m = { flows: [{ code: 'FL1', name: 'Kẹp phôi', group: 'Trạm Đầu' }, { code: 'FL2', name: 'Drill', group: '' }, { code: 'K3', name: '' }] };
+    return ['kep', 'KẸP', 'tram dau', 'fl', ' k3 ', '', 'zz'].map(t => F.filterFlows(m, t).map(f => f.code).join(',')).join(' | ');
+  },
+  'OK FL1 | FL1 | FL1 | FL1,FL2 | K3 | FL1,FL2,K3 | ');
+
+run('withoutTargets: takes single targets out, drops a row left without one, leaves the model itself alone',
+  () => {
+    const m = model();
+    const before = JSON.stringify(m);
+    const left = F.withoutTargets(m, (row, target) => (row === 2 && target === 'T2') || row === 3);
+    return left.relations.slice(0, 3).map(r => r.row + ':' + r.targets.join(',')).join(' ') + ' ' + left.relations.length + '/' + m.relations.length + ' ' + (JSON.stringify(m) === before);
+  },
+  'OK 2:T1 4:VC 5:T1,T2 7/8 true');

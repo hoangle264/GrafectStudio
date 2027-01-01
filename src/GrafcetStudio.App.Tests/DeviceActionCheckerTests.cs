@@ -16,11 +16,13 @@ public class DeviceActionCheckerTests
 
     private static CodegenPayload Payload(string libraryPath, params string[] actions) => new()
     {
+        Platform = "Keyence",
         DeviceLibraryPath = libraryPath,
         Variables = new List<DeviceVariable>
         {
             new() { Label = "CY01", Format = "Cylinder" },
-            new() { Label = "SV1", Format = "Servo" }
+            new() { Label = "SV1", Format = "Servo" },
+            new() { Label = "A", Format = "Flow" }
         },
         Flows = new List<FlowInfo>
         {
@@ -57,12 +59,52 @@ public class DeviceActionCheckerTests
     }
 
     [Fact]
-    public void Check_IgnoresDevicesWithoutLibraryEntryAndPlainSignals()
+    public void Check_IgnoresPlainSignalsAndNotes()
     {
         var path = WriteLibrary();
         try
         {
-            Assert.Empty(DeviceActionChecker.Check(Payload(path, "SV1.Cmd.Point", "MR100", "CY01.Cmd.CtrlHome")));
+            Assert.Empty(DeviceActionChecker.Check(Payload(path, "MR100", "Lamp", "Open the door.", "Wait 1.5 s", "CY01.Cmd.CtrlHome")));
+        }
+        finally { File.Delete(path); }
+    }
+
+    [Fact]
+    public void Check_ReportsActionWhoseTypeIsNotInTheLibrary()
+    {
+        var path = WriteLibrary();
+        try
+        {
+            var warning = Assert.Single(DeviceActionChecker.Check(Payload(path, "A.M1", "SV1.Cmd.Home", "CY01.Cmd.CtrlHome")));
+            Assert.Contains("2 action(s) use a type that is not in the device library and produce no output", warning);
+            Assert.Contains("'A.M1' (Flow: InFeed/S1)", warning);
+            Assert.Contains("'SV1.Cmd.Home' (Servo: InFeed/S1)", warning);
+        }
+        finally { File.Delete(path); }
+    }
+
+    [Fact]
+    public void Check_ReportsActionWhoseVariableDoesNotExist()
+    {
+        var path = WriteLibrary();
+        try
+        {
+            var warning = Assert.Single(DeviceActionChecker.Check(Payload(path, "AA.M1", "CY01.Cmd.CtrlHome")));
+            Assert.Contains("1 action(s) name a variable the project does not have and produce no output: 'AA.M1' (InFeed/S1).", warning);
+        }
+        finally { File.Delete(path); }
+    }
+
+    /// <summary>The Siemens LAD template writes every BOOL action itself.</summary>
+    [Fact]
+    public void Check_SiemensLadNeedsNoLibraryEntry()
+    {
+        var path = WriteLibrary();
+        try
+        {
+            var payload = Payload(path, "A.M1", "AA.M1", "SV1.Cmd.Home");
+            payload.Platform = "siemens-lad";
+            Assert.Empty(DeviceActionChecker.Check(payload));
         }
         finally { File.Delete(path); }
     }

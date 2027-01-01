@@ -175,6 +175,34 @@ namespace GrafcetStudioFlowRelations {
     return result;
   }
 
+  /** What one box of the flow page shows: an OR set, or several lone conditions that ask the same of different flows. */
+  export interface SetBox { /** '' for a box that shows one set. */ key: string; sets: OrSet[]; }
+
+  /**
+   * "T1.Done", "T2.Done" and "T3.Done", each standing alone (so they AND together), as one box in the place of the first
+   * one. OR sets, rows that name an OrGroup and external signals keep a box of their own.
+   */
+  export function boxSets(sets: OrSet[]): SetBox[] {
+    const result: SetBox[] = [];
+    sets.forEach(function(set) {
+      const c = set.conditions[0];
+      const key = set.conditions.length === 1 && !c.external && !set.group ? (c.signal + '|' + (c.on ? 'on' : 'off')).toLowerCase() : '';
+      const box = key ? result.find(b => b.key === key) : undefined;
+      if (box) box.sets.push(set);
+      else result.push({ key, sets: [set] });
+    });
+    result.forEach(b => { if (b.sets.length < 2) b.key = ''; });
+    return result;
+  }
+
+  const plain = (text: string): string => String(text || '').toLowerCase().normalize('NFD').replace(/\p{M}+/gu, '').replace(/đ/g, 'd');
+
+  /** Flows whose code, name or group holds the text; letter case and accents do not count ("kep" finds "Kẹp phôi"). */
+  export function filterFlows(model: Model, text: string): FlowDefinition[] {
+    const wanted = plain(text).trim();
+    return model.flows.filter(f => [f.code, f.name, f.group || ''].some(t => plain(t).indexOf(wanted) >= 0));
+  }
+
   function joinOr(parts: string[]): string {
     if (parts.length <= 1) return parts.join('');
     return parts.slice(0, -1).join(', ') + ' or ' + parts[parts.length - 1];
@@ -413,7 +441,17 @@ namespace GrafcetStudioFlowRelations {
   }
 
   /** One step of a flow's diagram: its number, label, register value (Numeric) and "has finished" address. */
-  export interface StepInfo { number: number; label: string; value: number; done: string; }
+  export interface StepInfo {
+    number: number; label: string; value: number; done: string;
+    /** Names its actions keep ON while it is the current step ("A.M1"); left out when not read. */
+    holds?: string[];
+    /** What each way out of the step tests, null for a condition that cannot be read; left out when not read. */
+    ways?: Array<SignalTest[] | null>;
+    /** The transitions of `ways`, in the same order. */
+    wayIds?: string[];
+  }
+  /** A signal read by a condition and the level it asks for. */
+  export interface SignalTest { name: string; on: boolean; }
 
   /** The steps of the diagram a flow is drawn in. mode: 'bool' | 'word' | 'numeric'; register: the step register (Numeric). */
   export interface FlowSteps { diagram: string; mode: string; steps: StepInfo[]; register: string; }
@@ -426,7 +464,7 @@ namespace GrafcetStudioFlowRelations {
     return step.done;
   }
 
-  function issue(sheet: string, row: number, severity: Severity, check: number, message: string, flows: string[]): Issue {
+  export function issue(sheet: string, row: number, severity: Severity, check: number, message: string, flows: string[]): Issue {
     const unique = flows.filter((f, i, all) => all.findIndex(o => same(o, f)) === i);
     return { sheet, row, severity, check, message, flows: unique, blocking: false, text: (row > 0 ? sheet + ' row ' + row + ': ' : sheet + ': ') + message };
   }
@@ -480,10 +518,14 @@ namespace GrafcetStudioFlowRelations {
   /** A mark the GRAFCET canvas draws by a step (read only: the diagram itself never changes). */
   export interface StepMark { step: number; text: string; title: string; }
   export interface DiagramMarks {
-    /** Steps this flow stops at: the mark goes under the step, before any branch, so it holds for every way out. */
+    /** Steps this flow stops at, whatever its diagram does (flow-waits.ts compares the two). */
     waits: StepMark[];
     /** Steps of this flow that other flows wait for (S<n>.Done on their Wait rows). */
     waitedOn: StepMark[];
+    /** Steps that do not do their part of a handshake, or end in no transition; added by the canvas's caller. */
+    problems?: StepMark[];
+    /** What the transitions after the wait points test (flow-waits.ts); added by the canvas's caller. */
+    transitions?: GrafcetStudioFlowWaits.TransitionMark[];
   }
 
   /** The wait points of one flow as its own diagram shows them (docs/DESIGN_FLOW_RELATIONS_V2.md, section 5). */
@@ -541,6 +583,33 @@ namespace GrafcetStudioFlowRelations {
     /** Columns from left to right: a flow sits right of every flow its Start waits for (cycles broken in sheet order). */
     layers: string[][];
     edges: OverviewEdge[];
+  }
+
+  /** An external signal and a flow that reads it, whatever the number of rows. */
+  export interface ExternalEdge { signal: string; target: string; vars: Var[]; lines: string[]; }
+
+  export function externalEdges(model: Model): ExternalEdge[] {
+    const edges: ExternalEdge[] = [];
+    model.relations.filter(r => r.external && VARS.indexOf(r.var as Var) >= 0).forEach(r => r.targets.forEach(function(t) {
+      const flow = findFlow(model, t);
+      if (!flow) return;
+      let edge = edges.find(e => same(e.signal, r.signal) && e.target === flow.code);
+      // One spelling for the whole page, so a signal is one box.
+      if (!edge) { edge = { signal: (edges.find(e => same(e.signal, r.signal)) || r).signal, target: flow.code, vars: [], lines: [] }; edges.push(edge); }
+      const v = r.var as Var;
+      if (edge.vars.indexOf(v) < 0) edge.vars.push(v);
+      edge.lines.push((v === 'Wait' ? 'Wait at step ' + (Number(r.step) || 0) : v + (same(r.case, model.normalCase) ? '' : ' (case ' + r.case + ')')) + ': ' + phrase(model, r.source, true, r.signal, r.on));
+    }));
+    edges.forEach(e => e.vars.sort((a, b) => VARS.indexOf(a) - VARS.indexOf(b)));
+    return edges;
+  }
+
+  /** The model without the targets `taken` says yes to (rows left without a target go): what is drawn another way. */
+  export function withoutTargets(model: Model, taken: (row: number, target: string) => boolean): Model {
+    const relations = model.relations
+      .map(r => Object.assign({}, r, { targets: r.targets.filter(t => !taken(r.row, t)) }))
+      .filter(r => r.targets.length > 0);
+    return Object.assign({}, model, { relations });
   }
 
   export function overview(model: Model): Overview {
@@ -949,6 +1018,7 @@ namespace GrafcetStudioFlowRelations {
     stepOfSignal(signal: string): number;
     stepDoneSignal(step: number): string;
     stepDoneAddress(info: FlowSteps | null | undefined, n: number): string;
+    issue(sheet: string, row: number, severity: Severity, check: number, message: string, flows: string[]): Issue;
     stepFindings(model: Model, steps: Record<string, FlowSteps | null>): Issue[];
     diagramMarks(model: Model, code: string): DiagramMarks;
     matchDiagrams(model: Model, diagrams: DiagramRef[]): Record<string, DiagramRef | null>;
@@ -975,12 +1045,16 @@ namespace GrafcetStudioFlowRelations {
     groupLinks(model: Model, group: string): GroupLinks;
     mergeGroupLinks(links: GroupLink[]): MergedGroupLink[];
     overview(model: Model): Overview;
+    externalEdges(model: Model): ExternalEdge[];
+    withoutTargets(model: Model, taken: (row: number, target: string) => boolean): Model;
+    boxSets(sets: OrSet[]): SetBox[];
+    filterFlows(model: Model, text: string): FlowDefinition[];
   }
 
   export const api: FlowRelationsApi = {
     findFlow, flowView, orSets, phrase, predicate, mergeConditions, clause, mergeFollowers, describe, logic, waitName, stepOfSignal, stepDoneSignal,
-    stepDoneAddress, stepFindings, diagramMarks, matchDiagrams, issuesFor, counts, caseUsage,
+    stepDoneAddress, issue, stepFindings, diagramMarks, matchDiagrams, issuesFor, counts, caseUsage,
     emptySheets, codeFromName, addFlows, diagramsToAdd, updateFlow, removeFlow, addRelation, removeTargets, editCondition, setOrGroup, isExternal, addCase, removeCase,
-    renameGroup, setGroups, groupOf, groupList, groupLinks, mergeGroupLinks, overview
+    renameGroup, setGroups, groupOf, groupList, groupLinks, mergeGroupLinks, overview, externalEdges, withoutTargets, boxSets, filterFlows
   };
 }

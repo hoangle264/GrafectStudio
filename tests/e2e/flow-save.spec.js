@@ -44,6 +44,22 @@ test('export, new project, import: the same flow comes back', async ({ app }) =>
   await addFlow(page, 4);
   await expect(page.locator('.gf-step')).toHaveCount(4);
   const before = await drawn(page);
+  // Settings of the flow beside the drawing: it stays out of the generated code and in its folder.
+  const settings = () => page.evaluate(() => {
+    const d = project.diagrams[0], unit = project.units.find(u => u.id === d.unitId);
+    return { excluded: d.excludeFromCodegen, hidden: d.hideStepAddress, folder: ((unit.folders || []).find(f => f.id === d.folderId) || {}).name, structs: (project.structFolders || []).map(f => f.name) };
+  });
+  await page.evaluate(() => {
+    const d = project.diagrams[0];
+    if (!project.units.length) project.units.push({ id: 'u-e2e', name: 'Unit' });
+    d.unitId = project.units[0].id;
+    project.units[0].folders = [{ id: 'f-e2e', name: 'Kẹp phôi' }];
+    Object.assign(d, { folderId: 'f-e2e', excludeFromCodegen: true, hideStepAddress: true });
+    project.structFolders = [{ id: 'sf-e2e', name: 'Xi lanh' }];
+    saveProject();
+  });
+  const set = await settings();
+  expect(set).toEqual({ excluded: true, hidden: true, folder: 'Kẹp phôi', structs: ['Xi lanh'] });
   const file = await exportProject(app, page);
 
   await fileMenu(page, 'New Project');
@@ -55,6 +71,7 @@ test('export, new project, import: the same flow comes back', async ({ app }) =>
   await page.getByRole('button', { name: 'Replace', exact: true }).click();
   await expect(page.locator('.gf-step')).toHaveCount(4);
   expect(await drawn(page)).toEqual(before);
+  expect(await settings()).toEqual(set);
 });
 
 test('full browser storage: the latest flow is kept over a tab switch and in the exported file', async ({ app }) => {

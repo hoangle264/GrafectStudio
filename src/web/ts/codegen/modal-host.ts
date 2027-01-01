@@ -203,7 +203,8 @@ function receiveGeneratedCode(output: { files?: GrafcetStudioProject.CodegenFile
 }
 
 function cgShowGeneratedCode(output: { files?: GrafcetStudioProject.CodegenFile[]; warnings?: string[] } | string): void {
-  const warnings = output && typeof output === 'object' && Array.isArray(output.warnings) ? output.warnings : [];
+  const warnings = (output && typeof output === 'object' && Array.isArray(output.warnings) ? output.warnings : [])
+    .concat(typeof frGenerateNotes === 'function' ? frGenerateNotes() : []);
   cgSetChecks(warnings);
   // Nothing new since the user closed the list: no toast either.
   if (warnings.length && !cgNotesHidden('checks', warnings) && typeof toast === 'function') toast(`Generate Code: ${warnings.length} cảnh báo, xem danh sách ở bước Result`, { kind: 'warn' });
