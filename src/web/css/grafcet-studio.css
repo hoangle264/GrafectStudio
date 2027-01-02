@@ -405,7 +405,7 @@ body.panel-resizing{cursor:col-resize;user-select:none;}
 /* Alignment panel — always visible in tools */
 
 /* ─── Main Area ─── */
-.main-area{flex:1;min-width:0;display:flex;flex-direction:column;overflow:hidden;border:1px solid var(--border);border-radius:var(--radius-lg);background:var(--bg);}
+.main-area{position:relative;flex:1;min-width:0;display:flex;flex-direction:column;overflow:hidden;border:1px solid var(--border);border-radius:var(--radius-lg);background:var(--bg);}
 
 /* ─── Variable Table Panel (bottom) ─── */
 .vartable-panel{
@@ -690,7 +690,8 @@ textarea.prop-input{resize:vertical;min-height:70px;height:auto;padding:6px 8px;
 .modal-select{background:var(--bg);border:1px solid var(--border);color:var(--text);font-family:var(--font-mono);font-size:var(--fs-sm);padding:6px 8px;border-radius:var(--radius);outline:none;}
 
 /* Toast */
-.toast{position:fixed;bottom:36px;right:14px;max-width:460px;display:flex;align-items:center;gap:10px;background:var(--s2);border:1px solid var(--green);border-left-width:4px;color:var(--text);padding:8px 10px 8px 12px;font-size:var(--fs-sm);border-radius:var(--radius);z-index:2000;transition:opacity .3s;box-shadow:var(--shadow-md);}
+/* In .main-area, above the row of buttons at the bottom (.cg-foot, .dlg-foot). No z-index on .main-area or .app: the toast must stay above the dialogs. */
+.toast{position:absolute;bottom:60px;right:14px;max-width:min(460px,calc(100% - 28px));display:flex;align-items:center;gap:10px;background:var(--s2);border:1px solid var(--green);border-left-width:4px;color:var(--text);padding:8px 10px 8px 12px;font-size:var(--fs-sm);border-radius:var(--radius);z-index:2000;transition:opacity .3s;box-shadow:var(--shadow-md);}
 .toast-msg{flex:1;white-space:pre-wrap;word-break:break-word;}
 .toast-success{border-color:var(--green);}
 .toast-info{border-color:var(--blue);}

@@ -73,6 +73,15 @@ function renderTabs(): void {
       bar.appendChild(tab);
       return;
     }
+    if(t.id === VARS_TAB_ID) {
+      const tab = document.createElement('div');
+      tab.className = 'tab' + (activeDiagramId===VARS_TAB_ID?' active':'');
+      tab.dataset.id = VARS_TAB_ID;
+      tab.innerHTML = `<span class="tab-name">Variables</span><button class="tab-close" onclick="closeTab('${VARS_TAB_ID}',event)" title="Close">✕</button>`;
+      tab.addEventListener('click', e=>{ if(!(e.target as HTMLElement).classList.contains('tab-close')) openVarsTab(); });
+      bar.appendChild(tab);
+      return;
+    }
     if(t.id === IO_MAPPING_TAB_ID) {
       const tab = document.createElement('div');
       tab.className = 'tab' + (activeDiagramId===IO_MAPPING_TAB_ID?' active':'');
