@@ -14,6 +14,10 @@ public class PlcMonitorRequestedEvent : PubSubEvent<PlcMonitorPayload>
 {
 }
 
+public class KvStudioRequestedEvent : PubSubEvent<KvStudioPayload>
+{
+}
+
 public class McpSettingsRequestedEvent : PubSubEvent<McpSettingsPayload>
 {
 }

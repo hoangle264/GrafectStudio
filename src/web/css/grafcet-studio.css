@@ -1934,3 +1934,22 @@ button.fr-finding:hover{border-color:var(--text3);}
 /* Connected to a PLC (flow-lock.ts): editing tools look off, but still answer a click with the reason */
 .flow-locked .ft-btn[data-tool]:not([data-tool="select"]),.flow-locked #ft-quick-append,.flow-locked #ft-insert-step,.flow-locked #ft-linear-flow,.flow-locked #ft-align-group .ft-btn,.flow-locked .tab-new{opacity:.35;}
 .flow-locked #step-props :disabled,.flow-locked #trans-props :disabled,.flow-locked #par-props :disabled,.flow-locked #multi-props :disabled{opacity:.6;cursor:not-allowed;}
+
+/* "Nạp vào KV STUDIO" dialogs (codegen/kv-load-ui.ts) */
+.ui-dialog:has(.kv-load){max-width:640px;}
+.ui-dialog:has(.kv-load) .ui-dialog-msg{margin-bottom:12px;overflow-wrap:anywhere;}
+.kv-load{max-height:40vh;overflow:hidden auto;margin-bottom:10px;border-top:1px solid var(--border);font-size:var(--fs-sm);}
+.kv-load-row{display:flex;align-items:baseline;gap:10px;padding:6px 2px;border-bottom:1px solid var(--border);}
+.modal .kv-load-row{margin:0;text-transform:none;letter-spacing:0;font-size:var(--fs-sm);}
+.modal .kv-load-row input,.modal .kv-load-option input{flex:0 0 auto;width:auto;height:auto;margin:0;padding:0;align-self:flex-start;margin-top:2px;}
+.kv-load-name{flex:0 0 170px;overflow-wrap:anywhere;color:var(--text);}
+.kv-load-state{flex:0 0 105px;color:var(--text);}
+.kv-load-row.warn .kv-load-state{color:var(--amber);}
+.kv-load-note{flex:1;min-width:0;color:var(--text2);}
+.kv-load-diff{margin-top:3px;font-family:var(--font-mono);overflow-wrap:anywhere;}
+.kv-load-backup{display:flex;align-items:center;gap:12px;margin-bottom:18px;color:var(--text2);font-size:var(--fs-sm);}
+.kv-load-backup span{flex:1;min-width:0;overflow-wrap:anywhere;}
+.kv-load-backup .btn{flex:0 0 auto;}
+.modal .kv-load-option{display:flex;gap:10px;margin:0 0 18px;text-transform:none;letter-spacing:0;font-size:var(--fs-md);color:var(--text);cursor:pointer;}
+.kv-load-option-note{display:block;margin-top:3px;font-size:var(--fs-sm);color:var(--text2);}
+.kv-load-option.warn .kv-load-option-note,.kv-load-backup.warn{color:var(--amber);}

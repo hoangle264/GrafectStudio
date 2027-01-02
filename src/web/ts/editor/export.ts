@@ -87,6 +87,7 @@ interface ImportRawProjectPayload {
   plcName?: string;
   loadedBaseline?: GrafcetStudioProject.LoadedBaseline;
   codegenExport?: GrafcetStudioProject.CodegenExportSettings;
+  kvStudioProject?: string;
   monitorScreens?: unknown;
   /** Pictures of the monitoring screens (monitor-picture.ts). */
   monitorPictures?: unknown;
@@ -229,6 +230,7 @@ function replaceProjectWithImport(raw: ImportProjectFile): void {
     plcName: raw.plcName || raw.plcConfig?.name || '',
     loadedBaseline: raw.loadedBaseline ? JSON.parse(JSON.stringify(raw.loadedBaseline)) : undefined,
     codegenExport: raw.codegenExport ? JSON.parse(JSON.stringify(raw.codegenExport)) : undefined,
+    kvStudioProject: typeof raw.kvStudioProject === 'string' ? raw.kvStudioProject : undefined,
     monitorScreens: GrafcetStudioMonitorScreen.normalizeScreens(raw.monitorScreens),
     servoPoints: JSON.parse(JSON.stringify(raw.servoPoints || [])),
     constants: JSON.parse(JSON.stringify(raw.constants || [])),
@@ -392,6 +394,7 @@ async function exportProject(): Promise<void> {
     loadedBaseline: project.loadedBaseline ? JSON.parse(JSON.stringify(project.loadedBaseline)) : undefined,
     // Files unticked in the Generate dialog's Result step.
     codegenExport: project.codegenExport ? JSON.parse(JSON.stringify(project.codegenExport)) : undefined,
+    kvStudioProject: project.kvStudioProject,
     monitorScreens: JSON.parse(JSON.stringify(project.monitorScreens || [])),
     servoPoints: JSON.parse(JSON.stringify(project.servoPoints || [])),
     constants: JSON.parse(JSON.stringify(project.constants || [])),

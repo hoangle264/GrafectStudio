@@ -146,6 +146,11 @@ public class WebViewBridgeService : IWebViewBridgeService
         await ExecuteAsync($"receivePlcMonitor({json});");
     }
 
+    public async Task SendKvStudioAsync(string json)
+    {
+        await ExecuteAsync($"receiveKvStudio({json});");
+    }
+
     private async Task ExecuteAsync(string script)
     {
         if (_webView?.CoreWebView2 is null)

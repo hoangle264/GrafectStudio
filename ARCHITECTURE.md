@@ -11,6 +11,7 @@ WPF Window (.NET 8, WebView2)
       ├─ AI: AiPermissionStore, AiAuditLog, Mcp/* (docs/DESIGN_MCP.md)
       ├─ File I/O, ConfigService
       ├─ PLC Monitor: đọc PLC qua OPC UA, chỉ đọc (Services/PlcMonitor, docs/DESIGN_PLC_MONITOR.md)
+      ├─ Nạp vào KV STUDIO: điều khiển cửa sổ KV STUDIO (Services/KvStudio, docs/DESIGN_KV_LOAD.md)
       └─ Siemens TIA push (Bridge / Reflection / Unavailable)
 src/SimaticML                         dựng XML Siemens (FC, FB, DB, UDT)
 src/GrafcetStudio.TiaBridge.Shared    source + MSBuild dùng chung cho mọi bridge TIA
@@ -61,6 +62,7 @@ Template Handlebars nằm ở `templates/`, nạp bởi `TemplateLoader` theo t�
 | `CHECK_FLOW_RELATIONS` / `SAVE_FLOW_RELATIONS` | kiểm / ghi các dòng quan hệ flow sửa trong app |
 | `LOAD_DEVICE_LIBRARY` / `VALIDATE_DEVICE_LIBRARY` / `SAVE_DEVICE_LIBRARY` | Device Library editor: đọc / kiểm / ghi `Devices.json` |
 | `PLC_MONITOR` | PLC Monitor: `connect` / `watch` / `disconnect` / `trust` (chỉ đọc, không có lệnh ghi) |
+| `KV_STUDIO` | Nạp module vào project đang mở ở KV STUDIO: `check` / `prepare` / `write` / `openBackup` (trả về `receiveKvStudio`) |
 
 Lưu và mở project là Export / Import JSON ở phía web (`editor/export.ts`), không qua C#.
 

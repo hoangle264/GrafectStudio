@@ -55,6 +55,8 @@ Exe nằm ở:
 - Bản portable: `<thư mục app>\mcp\GrafcetStudio.Mcp.exe`
 - Bản build từ mã nguồn: `src\GrafcetStudio.App\bin\Debug\net8.0-windows\mcp\GrafcetStudio.Mcp.exe` (cần .NET 8 runtime)
 
+Với bản build từ mã nguồn, không cần tắt client MCP khi build lại. Nếu code MCP có đổi, client vẫn chạy bản cũ cho đến khi khởi động lại; bản cũ nằm tạm trong thư mục `mcp` với đuôi `.old` và tự bị xoá ở lần build sau.
+
 Các ví dụ dưới đây dùng `C:\GrafcetStudio\mcp\GrafcetStudio.Mcp.exe`. Đây chỉ là ví dụ: phải thay bằng đường dẫn vừa copy, nếu không client sẽ không chạy được exe.
 
 Không cần tự chạy exe trong terminal. Chạy tay thì exe chỉ đứng chờ dữ liệu; client MCP sẽ tự khởi động nó.

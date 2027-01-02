@@ -21,6 +21,21 @@ public class AiPermissionsPayload
 }
 
 /// <summary>PLC Monitor request from the page (PLC_MONITOR, docs/DESIGN_PLC_MONITOR.md). Read-only: there is no write action.</summary>
+public class KvStudioPayload
+{
+    /// <summary>"check", "prepare", "write" or "openBackup".</summary>
+    public string Action { get; set; } = string.Empty;
+    /// <summary>For "prepare": the project in KV STUDIO the user confirmed.</summary>
+    public string Project { get; set; } = string.Empty;
+    /// <summary>For "prepare": the ticked files, each with its text at the last "loaded" mark.</summary>
+    public List<Services.KvStudio.KvLoadFile> Files { get; set; } = new();
+    /// <summary>For "prepare": copy the project folder first. Only an explicit false from the page leaves it out.</summary>
+    public bool Backup { get; set; } = true;
+    /// <summary>For "write": the plan the user saw, and the modules to load from it.</summary>
+    public string Id { get; set; } = string.Empty;
+    public List<string> Modules { get; set; } = new();
+}
+
 public class PlcMonitorPayload
 {
     /// <summary>"connect", "watch", "disconnect" or "trust".</summary>

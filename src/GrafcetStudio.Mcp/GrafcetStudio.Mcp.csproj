@@ -8,6 +8,9 @@
     <TargetFramework>net8.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
+    <!-- No commit id inside: it would change this file at every commit, while an MCP client keeps it locked. -->
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+    <EnableSourceLink>false</EnableSourceLink>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\GrafcetStudio.Mcp.Contracts\GrafcetStudio.Mcp.Contracts.csproj" />
