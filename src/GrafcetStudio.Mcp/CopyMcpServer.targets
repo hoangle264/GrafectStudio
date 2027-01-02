@@ -3,6 +3,10 @@
     Copies the GrafcetStudio.Mcp build output into $(OutDir)mcp\ so the app (and the tests) find the MCP server exe
     next to them. Import after a ProjectReference to GrafcetStudio.Mcp.csproj with ReferenceOutputAssembly="false".
     Skipped when the exe was built into the same folder (dotnet build -o <dir>).
+
+    An MCP client (Claude Desktop) keeps the exe of this folder running, and a running file cannot be overwritten, only
+    renamed. So a changed file is first moved aside as <name>.<ticks>.old: the client goes on with the old one until it
+    restarts the server. The .old files are deleted by the first build that finds them free.
   -->
   <Target Name="CopyGrafcetStudioMcpServer" AfterTargets="Build">
     <MSBuild Projects="$(MSBuildThisFileDirectory)GrafcetStudio.Mcp.csproj" Targets="GetTargetPath" Properties="Configuration=$(Configuration)">
@@ -15,6 +19,16 @@
     <ItemGroup Condition="'$(_GrafcetStudioMcpDir)' != '$(_GrafcetStudioMcpOutDir)'">
       <_GrafcetStudioMcpFiles Include="$(_GrafcetStudioMcpDir)**\*" />
     </ItemGroup>
+    <ItemGroup>
+      <_GrafcetStudioMcpFiles>
+        <SourceTime>%(ModifiedTime)</SourceTime>
+      </_GrafcetStudioMcpFiles>
+      <_GrafcetStudioMcpCopied Include="@(_GrafcetStudioMcpFiles->'$(OutDir)mcp\%(RecursiveDir)%(Filename)%(Extension)')" />
+      <_GrafcetStudioMcpReplaced Include="@(_GrafcetStudioMcpCopied)" Condition="Exists('%(FullPath)') and '%(ModifiedTime)' != '%(SourceTime)'" />
+    </ItemGroup>
+    <Move SourceFiles="@(_GrafcetStudioMcpReplaced)" DestinationFiles="@(_GrafcetStudioMcpReplaced->'%(FullPath).$([System.DateTime]::Now.Ticks).old')" Condition="'@(_GrafcetStudioMcpReplaced)' != ''" />
     <Copy SourceFiles="@(_GrafcetStudioMcpFiles)" DestinationFiles="@(_GrafcetStudioMcpFiles->'$(OutDir)mcp\%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="true" />
+    <!-- "del" and not the Delete task, which warns about every file still in use. -->
+    <Exec Command="del /q /s &quot;$(_GrafcetStudioMcpOutDir)mcp\*.old&quot; &gt;nul 2&gt;nul" IgnoreExitCode="true" Condition="Exists('$(_GrafcetStudioMcpOutDir)mcp')" />
   </Target>
 </Project>
