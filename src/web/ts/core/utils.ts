@@ -51,7 +51,8 @@ function toast(msg: string, opts: ToastOptions = {}): void {
     close.onclick=hideToast;
     el.appendChild(close);
   }
-  document.body.appendChild(el);
+  // Inside the workspace: it stays clear of the Properties panel, also when that is opened or resized meanwhile.
+  (document.querySelector('.main-area') || document.body).appendChild(el);
   clearTimeout(toastTimer);
   const duration = opts.duration ?? (kind==='error' ? 8000 : opts.action ? 7000 : 2500);
   toastTimer=setTimeout(hideToast, duration);
