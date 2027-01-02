@@ -63,6 +63,7 @@ App không cần API key. AI ngoài (Claude Desktop, Claude Code, Cursor...) s�
 | [DESIGN_PLC_MONITOR.md](DESIGN_PLC_MONITOR.md) | Theo dõi step trên PLC thật qua OPC UA (chỉ đọc) |
 | [DESIGN_MONITOR_SCREEN.md](DESIGN_MONITOR_SCREEN.md) | Màn hình giám sát do người dùng tự thiết kế (GĐ 1–5 đã code) |
 | [DESIGN_KV_LOAD.md](DESIGN_KV_LOAD.md) | Nút Nạp vào KV STUDIO: thêm / thay module trong project đang mở, sao lưu, đọc lại để kiểm |
+| [TASK_KV12_IMPORT.md](TASK_KV12_IMPORT.md) | Việc cho Claude trên máy có KV STUDIO 12: thử cách nạp mnemonic, kèm script dò |
 | [DESIGN_KV_CLIPBOARD.md](DESIGN_KV_CLIPBOARD.md) | Copy sang KV STUDIO: dán chữ vào Mnemonic list, định dạng clipboard nhị phân (đang tìm hiểu) |
 | [TECH_DEBT.md](../TECH_DEBT.md) | Nợ kỹ thuật |
 | [instruction.md](../instruction.md) | Hướng dẫn phát triển phần web |

@@ -12,7 +12,7 @@ namespace GrafcetStudio.App.Services.KvStudio;
 /// <summary>
 /// The running KV STUDIO (Kvs.exe). It has no interface for other programs, so its window is driven: menus and the
 /// project tree through UI Automation, dialogs through Win32 (<see cref="KvDialog"/>). Everything works behind other
-/// windows except selecting all rungs of a module, which needs the real keyboard focus for a moment. Grown out of the
+/// windows except selecting the rungs of a module, which needs the real keyboard focus for a moment. Grown out of the
 /// exporter in the kvgit repo; menu names are those of the English KV STUDIO 11.
 /// </summary>
 public sealed class KvStudioSession : IKvStudioSession
@@ -22,10 +22,15 @@ public sealed class KvStudioSession : IKvStudioSession
     private static readonly string[] ReadListMenu = ["File(F)", "Mnemonics list(R)", "Read(R)..."];
     private static readonly string[] OpenProgramMenu = ["Program(M)", "Open(E)"];
     private static readonly string[] JumpTopMenu = ["Edit(E)", "Jump(J)", "Top(T)"];
+    private static readonly string[] JumpBottomMenu = ["Edit(E)", "Jump(J)", "Bottom(B)"];
+    private static readonly string[] JumpHomeMenu = ["Edit(E)", "Jump(J)", "Home(H)"];
+    private static readonly string[] JumpRungMenu = ["Edit(E)", "Jump(J)", "Rung/step No.(L)..."];
+    private static readonly string[] DeleteRungMenu = ["Edit(E)", "Delete rung(Y)"];
+    private static readonly string[] UndoMenu = ["Edit(E)", "Undo(U)"];
     private static readonly string[] EditListMenu = ["Edit(E)", "Edit list(L)..."];
 
-    // "Open" file dialog and "List edit".
-    private const int FileNameId = 1148, ListTextId = 1010, ReplaceBlockId = 1370;
+    // "Open" file dialog, "List edit" and "Jump to specified line".
+    private const int FileNameId = 1148, ListTextId = 1010, InsertId = 4, RungNumberId = 1382;
 
     private static readonly TimeSpan Short = TimeSpan.FromSeconds(8);
     private static readonly TimeSpan Long = TimeSpan.FromSeconds(120);
@@ -33,6 +38,7 @@ public sealed class KvStudioSession : IKvStudioSession
     private readonly UIA3Automation automation = new();
     private readonly int processId;
     private readonly IntPtr main;
+    private AutomationElement? menuBar;
 
     private KvStudioSession(int processId, IntPtr main)
     {
@@ -160,24 +166,115 @@ public sealed class KvStudioSession : IKvStudioSession
 
     // ── Replace a module ─────────────────────────────────────
 
+    /// <summary>
+    /// Inserts the new rungs above the old ones, then deletes the old ones. "Replace block" cannot do it: it replaces
+    /// the one rung under the cursor, whatever is selected, and keeps even that one when it is the only rung. The
+    /// rungs are counted before and after: the exported list stops at ENDH and would not show old rungs left below it.
+    /// </summary>
     public void ReplaceModule(string module, string body)
     {
         OpenModule(module);
+        var old = LastRung() ?? throw new KvFailure($"Không đếm được số rung của {module} trong KV STUDIO. Module chưa bị thay đổi.");
+        try { InsertAtTop(module, body); }
+        catch (KvFailure ex) when (!ex.ModuleBroken) { throw new KvFailure($"{ex.Message} Module chưa bị thay đổi."); }
+
+        var steps = 1;
+        try
+        {
+            var total = LastRung(goTo: last => last - old + 1);
+            if (total is null || total <= old) throw new KvFailure($"Không đếm được số rung của {module} sau khi chèn.");
+            // The ladder takes no keys after the jump dialog until a menu command moved its cursor.
+            PressMenu(JumpHomeMenu);
+            Thread.Sleep(300);
+            SelectToEnd();
+            var refused = DeleteSelection(module);
+
+            var left = LastRung();
+            if (left == total - old) return;
+            if (left != total) steps = 2;
+            throw new KvFailure($"KV STUDIO không xoá hết rung cũ của {module}{(refused is null ? "." : $": \"{refused}\"")}");
+        }
+        catch (KvFailure ex) when (!ex.ModuleBroken) { TakeBack(module, old, steps, ex.Message); }
+    }
+
+    /// <summary>Undoes the steps done so far and makes sure the old rungs are all that is there. Always throws.</summary>
+    private void TakeBack(string module, int old, int steps, string reason)
+    {
+        var undone = true;
+        try
+        {
+            for (var step = 0; step < steps && undone; step++)
+            {
+                PressMenu(UndoMenu);
+                undone = Wait(() => Ready, Long);
+            }
+        }
+        catch (KvFailure) { undone = false; }
+        if (undone && LastRung() == old) throw new KvFailure($"{reason} Module chưa bị thay đổi.");
+        throw new KvFailure($"{reason} Không khôi phục được rung cũ: {module} đang dở dang và app chưa lưu project. Bấm Undo (Ctrl+Z) trong KV STUDIO, hoặc đóng project mà không lưu.", moduleBroken: true);
+    }
+
+    /// <summary>Returns what KV STUDIO said when it refused, or null.</summary>
+    private string? DeleteSelection(string module)
+    {
+        var before = Windowed();
+        PressMenu(DeleteRungMenu);
+        string? refused = null;
+        var done = Wait(() =>
+        {
+            if (Dialogs(before).FirstOrDefault(d => d.IsStandard && d.Buttons.Any() && d.Message.Length > 0) is { } message)
+            {
+                refused = message.Message;
+                message.Dismiss();
+                Wait(() => !message.IsOpen, Short);
+            }
+            return Ready;
+        }, Long);
+        return done ? refused : throw new KvFailure($"KV STUDIO chưa xoá xong rung cũ của {module} sau {Long.TotalSeconds:0} giây. Xem cửa sổ KV STUDIO.", moduleBroken: true);
+    }
+
+    /// <summary>
+    /// The number of the last rung, null when it cannot be read: "Jump to specified line" opens with the number of the
+    /// rung under the cursor. With <paramref name="goTo"/> the cursor then goes to the rung it returns for that number.
+    /// </summary>
+    private int? LastRung(Func<int, int>? goTo = null)
+    {
+        try
+        {
+            PressMenu(JumpBottomMenu);
+            Thread.Sleep(300);
+            var before = Windowed();
+            PressMenu(JumpRungMenu);
+            if (WaitDialog(before, d => d.Has(RungNumberId)) is not { } jump) return null;
+            var number = jump.Controls.First(c => c.Id == RungNumberId).Handle;
+            int? last = int.TryParse(KvNative.Text(number), NumberStyles.None, CultureInfo.InvariantCulture, out var read) && read > 0 ? read : null;
+            if (last is { } rung && goTo is not null)
+            {
+                var target = goTo(rung).ToString(CultureInfo.InvariantCulture);
+                if (KvNative.SetText(number, target) && KvNative.Text(number) == target) jump.Press(jump.Button(KvNative.IDOK, "OK")!);
+                else last = null;
+            }
+            if (last is null || goTo is null) jump.Dismiss();
+            return Wait(() => Ready, Short) ? last : null;
+        }
+        catch (KvFailure) { return null; }
+    }
+
+    private void InsertAtTop(string module, string body)
+    {
         PressMenu(JumpTopMenu);
         Thread.Sleep(300);
-        SelectToEnd(module);
-
         var before = Windowed();
         PressMenu(EditListMenu);
-        var list = WaitDialog(before, d => d.Has(ListTextId) && d.Has(ReplaceBlockId))
-            ?? throw new KvFailure($"Hộp Edit list của KV STUDIO không mở ra, {module} chưa bị thay đổi.");
+        var list = WaitDialog(before, d => d.Has(ListTextId) && d.Has(InsertId))
+            ?? throw new KvFailure($"Hộp Edit list của KV STUDIO không mở ra nên chưa thay được {module}.");
         var text = list.Controls.First(c => c.Id == ListTextId).Handle;
         if (!KvNative.SetText(text, body) || KvNative.Text(text) != body)
         {
             list.Dismiss();
-            throw new KvFailure($"KV STUDIO không nhận đủ nội dung của {module}, module chưa bị thay đổi.");
+            throw new KvFailure($"KV STUDIO không nhận đủ nội dung của {module}.");
         }
-        list.Press(list.Controls.First(c => c.Id == ReplaceBlockId));
+        list.Press(list.Controls.First(c => c.Id == InsertId));
 
         // KV STUDIO closes the box when it took the text, or keeps it and says what is wrong.
         var end = DateTime.UtcNow + Long;
@@ -190,27 +287,27 @@ public sealed class KvStudioSession : IKvStudioSession
                 Wait(() => !message.IsOpen, Short);
                 if (list.IsOpen) list.Dismiss();
                 Wait(() => Ready, Short);
-                throw new KvFailure($"KV STUDIO không nhận nội dung của {module}: \"{message.Message}\" Module chưa bị thay đổi.");
+                throw new KvFailure($"KV STUDIO không nhận nội dung của {module}: \"{message.Message}\"");
             }
             if (!list.IsOpen && Ready) return;
             Thread.Sleep(150);
         }
-        throw new KvFailure($"KV STUDIO chưa thay xong {module} sau {Long.TotalSeconds:0} giây. Xem cửa sổ KV STUDIO.");
+        throw new KvFailure($"KV STUDIO chưa thay xong {module} sau {Long.TotalSeconds:0} giây. Xem cửa sổ KV STUDIO.", moduleBroken: true);
     }
 
     /// <summary>
     /// Ctrl+Shift+End with KV STUDIO in front: the one step with no menu item. The keys are only sent while KV STUDIO
     /// has the desktop's focus on the ladder and the user holds no other key.
     /// </summary>
-    private void SelectToEnd(string module)
+    private void SelectToEnd()
     {
         if (!Wait(() => { if (KvNative.GetForegroundWindow() != main) KvNative.SetForegroundWindow(main); return KvNative.GetForegroundWindow() == main; }, Short))
-            throw new KvFailure($"Windows không cho đưa KV STUDIO lên trước, {module} chưa bị thay đổi. Bấm vào cửa sổ KV STUDIO một lần rồi thử lại.");
+            throw new KvFailure("Windows không cho đưa KV STUDIO lên trước. Bấm vào cửa sổ KV STUDIO một lần rồi thử lại.");
         // Mouse buttons, Shift, Ctrl, Alt, the Windows keys.
         int[] held = [0x01, 0x02, 0x10, 0x11, 0x12, 0x5B, 0x5C];
-        if (!Wait(() => !held.Any(KvNative.IsKeyDown), Short)) throw new KvFailure($"Có phím hoặc chuột đang được giữ, {module} chưa bị thay đổi.");
+        if (!Wait(() => !held.Any(KvNative.IsKeyDown), Short)) throw new KvFailure("Có phím hoặc chuột đang được giữ.");
         if (KvNative.GetForegroundWindow() != main || !LadderHasFocus() || !KvNative.PressSelectToEnd())
-            throw new KvFailure($"KV STUDIO mất focus khi đang chọn rung, {module} chưa bị thay đổi.");
+            throw new KvFailure("KV STUDIO mất focus khi đang chọn rung.");
         Thread.Sleep(400);
     }
 
@@ -372,9 +469,7 @@ public sealed class KvStudioSession : IKvStudioSession
         var before = Windowed();
         var label = string.Join(" → ", path);
         // The menu strip is sometimes seen without its items for a moment.
-        AutomationElement? item = WaitFor(() => automation.FromHandle(main)
-            .FindAllDescendants(cf => cf.ByControlType(ControlType.MenuBar))
-            .FirstOrDefault(bar => bar.FindFirstChild(cf => cf.ByControlType(ControlType.MenuItem).And(cf.ByName(path[0]))) is not null), Short);
+        var item = WaitFor(() => FindMenuBar(path[0]), Short);
         if (item is null) throw new KvFailure($"Không thấy menu {path[0]} trong KV STUDIO. Nút này chỉ hỗ trợ KV STUDIO 11 tiếng Anh.");
         for (var i = 0; i < path.Count; i++)
         {
@@ -403,6 +498,15 @@ public sealed class KvStudioSession : IKvStudioSession
             catch (Exception) { /* seen as the dialog or focus that never comes */ }
         }) { IsBackground = true }.Start();
         Thread.Sleep(200);
+    }
+
+    /// <summary>Kept once found: looking through the whole window takes about a second.</summary>
+    private AutomationElement? FindMenuBar(string firstItem)
+    {
+        bool Has(AutomationElement bar) => bar.FindFirstChild(cf => cf.ByControlType(ControlType.MenuItem).And(cf.ByName(firstItem))) is not null;
+        try { if (menuBar is not null && Has(menuBar)) return menuBar; }
+        catch (Exception ex) when (ex is not KvFailure) { /* KV STUDIO made a new one */ }
+        return menuBar = automation.FromHandle(main).FindAllDescendants(cf => cf.ByControlType(ControlType.MenuBar)).FirstOrDefault(Has);
     }
 
     /// <summary>Under the opened item, or in a drop-down window of KV STUDIO.</summary>

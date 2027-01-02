@@ -132,6 +132,7 @@ public sealed class KvStudioLoadTests : IDisposable
         {
             Calls.Add("replace " + module);
             if (body.Contains("ANDX")) throw new KvFailure("Nonexistent instruction.");
+            if (body.Contains("BROKEN")) { Modules[module] = string.Empty; Dirty = true; throw new KvFailure("Half replaced.", moduleBroken: true); }
             Modules[module] = $"DEVICE:57\r\n;MODULE:{module}\r\n;MODULE_TYPE:0\r\n{body}";
             Dirty = true;
             AfterReplace?.Invoke(this);
@@ -207,6 +208,19 @@ public sealed class KvStudioLoadTests : IDisposable
         Assert.Equal("Nonexistent instruction.", result.Modules[0].Error);
         Assert.Contains("LD MR2", kv.Modules["B"]);
         Assert.Empty(result.OthersChanged);
+    }
+
+    [Fact]
+    public void Write_DoesNotSaveAProjectWithAHalfReplacedModule()
+    {
+        var kv = Kv(("A", "LD MR0"), ("B", "LD MR2"), ("C", "LD MR4"));
+        var loader = Loader(kv);
+        var plan = loader.Prepare("Line1", [File_("A", "LD MR10"), File_("B", "BROKEN"), File_("C", "LD MR40")], true, Quiet);
+        var result = loader.Write(plan.Id, ["A", "B", "C"], Quiet);
+        Assert.Equal([(KvLoadAction.Replaced, false), (KvLoadAction.Failed, false), (KvLoadAction.NotReached, false)], result.Modules.Select(m => (m.Action, m.Verified)));
+        Assert.True(result.Unsaved);
+        Assert.Null(result.ExportError);
+        Assert.True(kv.Dirty);
     }
 
     [Fact]
