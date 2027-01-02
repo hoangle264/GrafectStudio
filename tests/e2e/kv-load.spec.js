@@ -38,9 +38,12 @@ test('check, plan, write: asks twice, marks only what was read back', async ({ a
   await answer(page, { kind: 'projects', projects: [{ project: 'Line1', model: 'KV-8000', mode: 'Editor', dirty: true }] });
   await expect(page.locator('#ui-busy')).toHaveCount(0);
   await expect(dialog(page)).toContainText('"Line1" (KV-8000)');
+  await expect(page.locator('#kv-load-backup')).toBeChecked();
+  expect(await page.locator('.kv-load-option').evaluate(o => o.querySelector('input').offsetWidth < 30 && o.querySelector('span').offsetWidth > 250)).toBe(true);
+  if (process.env.KV_SHOT) await page.screenshot({ path: process.env.KV_SHOT.replace('.png', '-ask.png') });
   await page.getByRole('button', { name: 'Lưu và kiểm tra' }).click();
   const prepare = await sent(page);
-  expect(prepare.action + ' ' + prepare.project).toBe('prepare Line1');
+  expect(`${prepare.action} ${prepare.project} ${prepare.backup}`).toBe('prepare Line1 true');
   expect(prepare.files.length).toBeGreaterThan(0);
   expect(prepare.files.every(f => /;MODULE:/.test(f.content) && f.loaded === null)).toBe(true);
 
@@ -49,6 +52,13 @@ test('check, plan, write: asks twice, marks only what was read back', async ({ a
   const item = (module, state, differences = []) => ({ module, path: file, state, differences });
   await answer(page, { kind: 'plan', plan: { id: 'p1', project: 'Line1', backup: 'C:\\Line1_backup\\Line1_1', exportError: null,
     modules: [item('New', 'new'), item('Hand', 'edited', [{ line: 2, wanted: 'OUT MR5', actual: 'AND MR9' }]), item('Same', 'same')] } });
+  // The folder opens while the dialog stays; a folder that is gone is said without closing it.
+  await dialog(page).getByRole('button', { name: 'Mở thư mục sao lưu' }).click();
+  expect(await sent(page)).toEqual({ action: 'openBackup' });
+  await expect(page.locator('#ui-busy')).toHaveCount(0);
+  await answer(page, { kind: 'notice', message: 'Không còn bản sao lưu: C:\\Line1_backup' });
+  await expect(page.locator('.toast').last()).toContainText('Không còn bản sao lưu');
+  await expect(dialog(page)).toHaveCount(1);
   const boxes = dialog(page).locator('input[type=checkbox]');
   expect(await boxes.evaluateAll(list => list.map(b => [b.checked, b.disabled]))).toEqual([[true, false], [false, false], [false, true]]);
   await expect(dialog(page)).toContainText('Dòng 2: lúc nạp OUT MR5 → bây giờ AND MR9');
@@ -67,6 +77,7 @@ test('check, plan, write: asks twice, marks only what was read back', async ({ a
     modules: [{ module: 'Hand', path: file, action: 'replaced', verified: true, differences: [], error: null }] } });
   await expect(dialog(page)).toContainText('đọc lại từ KV STUDIO khớp hết');
   await expect(dialog(page)).toContainText('Chưa Transfer xuống PLC');
+  await expect(dialog(page).getByRole('button', { name: 'Mở thư mục sao lưu' })).toBeVisible();
   await page.getByRole('button', { name: 'Đóng' }).click();
   expect(await page.evaluate(() => [project.kvStudioProject, project.loadedBaseline.files.map(f => f.path)])).toEqual(['Line1', [file]]);
 
@@ -76,6 +87,38 @@ test('check, plan, write: asks twice, marks only what was read back', async ({ a
   await expect(dialog(page)).toContainText('Lần trước code này nạp vào "Line1", giờ KV STUDIO đang mở "Line2"');
   await page.getByRole('button', { name: 'Cancel' }).click();
   expect((await sent(page)).action).toBe('check');
+});
+
+test('without a backup: asked for, said in both dialogs, remembered', async ({ app }) => {
+  const page = app.page;
+  await generateDemo(page);
+  const file = await page.evaluate(() => cgAllFiles().find(f => /\.mnm$/.test(f.path)).path);
+  const ask = async () => {
+    await page.locator('#cg-kv-load').click();
+    await answer(page, { kind: 'projects', projects: [{ project: 'Line1', model: 'KV-8000', mode: 'Editor', dirty: false }] });
+  };
+  await ask();
+  await page.locator('#kv-load-backup').uncheck();
+  await expect(dialog(page)).toContainText('không có bản nào để quay lại');
+  // Cancelled: the choice is not kept.
+  await page.getByRole('button', { name: 'Cancel' }).click();
+  await ask();
+  await expect(page.locator('#kv-load-backup')).toBeChecked();
+  await page.locator('#kv-load-backup').uncheck();
+  await page.getByRole('button', { name: 'Lưu và kiểm tra' }).click();
+  expect((await sent(page)).backup).toBe(false);
+
+  await answer(page, { kind: 'plan', plan: { id: 'p1', project: 'Line1', backup: null, exportError: null, modules: [{ module: 'New', path: file, state: 'new', differences: [] }] } });
+  await expect(dialog(page)).toContainText('Không sao lưu lần này');
+  await expect(dialog(page).getByRole('button', { name: 'Mở thư mục sao lưu' })).toHaveCount(0);
+  if (process.env.KV_SHOT) await page.screenshot({ path: process.env.KV_SHOT.replace('.png', '-none.png') });
+  await dialog(page).getByRole('button', { name: 'Ghi 1 module' }).click();
+  await answer(page, { kind: 'result', result: { project: 'Line1', backup: null, exportError: null, othersChanged: [],
+    modules: [{ module: 'New', path: file, action: 'added', verified: true, differences: [], error: null }] } });
+  await expect(dialog(page)).toContainText('Không sao lưu lần này');
+  await page.getByRole('button', { name: 'Đóng' }).click();
+  await ask();
+  await expect(page.locator('#kv-load-backup')).not.toBeChecked();
 });
 
 test('a failed load marks nothing; branches and no KV STUDIO stop early', async ({ app }) => {

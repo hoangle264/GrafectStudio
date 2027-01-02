@@ -62,7 +62,7 @@ Template Handlebars nằm ở `templates/`, nạp bởi `TemplateLoader` theo t�
 | `CHECK_FLOW_RELATIONS` / `SAVE_FLOW_RELATIONS` | kiểm / ghi các dòng quan hệ flow sửa trong app |
 | `LOAD_DEVICE_LIBRARY` / `VALIDATE_DEVICE_LIBRARY` / `SAVE_DEVICE_LIBRARY` | Device Library editor: đọc / kiểm / ghi `Devices.json` |
 | `PLC_MONITOR` | PLC Monitor: `connect` / `watch` / `disconnect` / `trust` (chỉ đọc, không có lệnh ghi) |
-| `KV_STUDIO` | Nạp module vào project đang mở ở KV STUDIO: `check` / `prepare` / `write` (trả về `receiveKvStudio`) |
+| `KV_STUDIO` | Nạp module vào project đang mở ở KV STUDIO: `check` / `prepare` / `write` / `openBackup` (trả về `receiveKvStudio`) |
 
 Lưu và mở project là Export / Import JSON ở phía web (`editor/export.ts`), không qua C#.
 

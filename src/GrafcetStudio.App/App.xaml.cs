@@ -103,7 +103,9 @@ public partial class App : PrismApplication
             KvStudioSession.OpenProjects,
             new KvStudioLoader(KvStudioSession.Open, () => DateTime.Now, Path.Combine(Path.GetTempPath(), "GrafcetStudio", "kv")),
             PlcMonitorService.PostTo(new System.Windows.Threading.DispatcherSynchronizationContext(Dispatcher)),
-            () => MainWindow?.Activate()));
+            () => MainWindow?.Activate(),
+            // Selected in its parent, so the older copies are in view too.
+            folder => System.Diagnostics.Process.Start("explorer.exe", $"/select,\"{folder}\"")?.Dispose()));
     }
 
     private static void RegisterSiemensTiaServices(IContainerRegistry containerRegistry)

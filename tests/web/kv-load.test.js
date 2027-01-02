@@ -35,4 +35,5 @@ run('one reads back different', () => text(result([mod('A', 'replaced', true), m
 run('not converted: never called loaded', () => text(result([mod('A', 'replaced', false)], { exportError: 'Error 214' })), /^OK false Đã ghi 1 module nhưng chưa kiểm được/);
 run('stopped half way', () => text(result([mod('A', 'replaced', true), mod('B', 'failed', false, 'x'), mod('C', 'notReached', false)])), 'OK false Dừng giữa chừng: đã ghi 1 module, 1 module lỗi, 1 module chưa làm.');
 run('another module changed', () => { const t = K.resultText(result([mod('A', 'replaced', true)], { othersChanged: ['Main'] })); return t.ok + ' ' + /ngoài ý muốn: Main/.test(t.message); }, 'OK false true');
+run('what to go back to, with and without a backup', () => ['B', null].map(backup => /mở bản sao lưu/.test(K.resultText(result([mod('A', 'replaced', true)], { othersChanged: ['Main'], backup })).message)).join(), 'OK true,false');
 run('only verified modules are marked loaded', () => K.verifiedPaths(result([mod('A', 'replaced', true), mod('B', 'added', false), mod('C', 'skipped', true), mod('D', 'skipped', false)])).join(), 'OK A.mnm,C.mnm');

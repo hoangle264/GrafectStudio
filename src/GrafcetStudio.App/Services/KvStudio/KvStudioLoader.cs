@@ -25,20 +25,22 @@ public enum KvModuleState
 public sealed record KvPlannedModule(string Module, string Path, KvModuleState State, IReadOnlyList<KvDifference> Differences);
 
 /// <summary>What the load would do. Nothing was changed yet, apart from saving the project.</summary>
-public sealed record KvLoadPlan(string Id, string Project, string Backup, IReadOnlyList<KvPlannedModule> Modules, string? ExportError);
+/// <param name="Backup">The copy of the project folder; null when the user chose to go without.</param>
+public sealed record KvLoadPlan(string Id, string Project, string? Backup, IReadOnlyList<KvPlannedModule> Modules, string? ExportError);
 
 public enum KvLoadAction { Added, Replaced, Skipped, Failed, NotReached }
 
 /// <summary>Verified: read back from KV STUDIO and equal to the generated file.</summary>
 public sealed record KvLoadedModule(string Module, string Path, KvLoadAction Action, bool Verified, IReadOnlyList<KvDifference> Differences, string? Error);
 
+/// <param name="Backup">The copy made before writing; null when the user chose to go without.</param>
 /// <param name="ExportError">Why the result could not be read back (the conversion has errors); null when it was.</param>
 /// <param name="OthersChanged">Modules that were not loaded (or failed) but are different now: never expected.</param>
-public sealed record KvLoadResult(string Project, string Backup, IReadOnlyList<KvLoadedModule> Modules, string? ExportError, IReadOnlyList<string> OthersChanged);
+public sealed record KvLoadResult(string Project, string? Backup, IReadOnlyList<KvLoadedModule> Modules, string? ExportError, IReadOnlyList<string> OthersChanged);
 
 /// <summary>
 /// Loads generated modules into the open KV STUDIO project in two steps, so the user decides in between:
-/// <see cref="Prepare"/> saves the project, copies its folder and compares each module with what was last loaded;
+/// <see cref="Prepare"/> saves the project, copies its folder if wanted and compares each module with what was last loaded;
 /// <see cref="Write"/> adds or replaces the chosen modules, then reads everything back and compares. It never transfers
 /// anything to the PLC.
 /// </summary>
@@ -48,7 +50,7 @@ public sealed class KvStudioLoader(Func<string?, IKvStudioSession> open, Func<Da
 
     private Prepared? prepared;
 
-    public KvLoadPlan Prepare(string project, IReadOnlyList<KvLoadFile> files, Action<string> progress)
+    public KvLoadPlan Prepare(string project, IReadOnlyList<KvLoadFile> files, bool backup, Action<string> progress)
     {
         prepared = null;
         var modules = Modules(files);
@@ -57,10 +59,7 @@ public sealed class KvStudioLoader(Func<string?, IKvStudioSession> open, Func<Da
 
         progress("Đang lưu project KV STUDIO…");
         kv.Save();
-        progress("Đang sao lưu thư mục project…");
-        var projectFile = kv.ProjectFile
-            ?? throw new KvFailure($"Không tìm được thư mục của project \"{kv.Title.Project}\". Mở lại project trong KV STUDIO (File → Open) rồi thử lại.");
-        var backup = KvProjectBackup.Create(projectFile, now());
+        var copy = backup ? BackUp(kv, progress) : null;
 
         progress("Đang đọc các module hiện có trong KV STUDIO…");
         var names = kv.ModuleNames();
@@ -68,9 +67,17 @@ public sealed class KvStudioLoader(Func<string?, IKvStudioSession> open, Func<Da
         if (before is not null) RequireSamePlc(before, modules);
 
         var planned = modules.Select(m => Plan(m.Module, m.File, names, before)).ToList();
-        var plan = new KvLoadPlan(Guid.NewGuid().ToString("N"), kv.Title.Project, backup, planned, error);
+        var plan = new KvLoadPlan(Guid.NewGuid().ToString("N"), kv.Title.Project, copy, planned, error);
         prepared = new Prepared(plan, files, before);
         return plan;
+    }
+
+    private string BackUp(IKvStudioSession kv, Action<string> progress)
+    {
+        progress("Đang sao lưu thư mục project…");
+        var projectFile = kv.ProjectFile
+            ?? throw new KvFailure($"Không tìm được thư mục của project \"{kv.Title.Project}\" để sao lưu. Mở lại project trong KV STUDIO (File → Open) rồi thử lại.");
+        return KvProjectBackup.Create(projectFile, now());
     }
 
     public KvLoadResult Write(string id, IReadOnlyCollection<string> chosen, Action<string> progress)

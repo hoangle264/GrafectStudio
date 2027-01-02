@@ -7,11 +7,23 @@
 /** The files of the load that is running: the Result step may be drawn again meanwhile. */
 let kvLoadFiles: GrafcetStudioProject.CodegenFile[] = [];
 
+/** '0' = the user chose to load without a backup; kept for the next load. */
+const KV_BACKUP_KEY = 'gf2-kv-backup';
+
+function kvLoadWantsBackup(): boolean {
+  try { return localStorage.getItem(KV_BACKUP_KEY) !== '0'; } catch (_) { return true; }
+}
+
+function kvLoadSaveWantsBackup(wanted: boolean): void {
+  try { localStorage.setItem(KV_BACKUP_KEY, wanted ? '1' : '0'); } catch (_) { /* storage unavailable: asked again next time */ }
+}
+
+/** Without a busy text the page does not wait for an answer. */
 function kvLoadPost(payload: unknown, busy: string): void {
   const host = (window as Window & { chrome?: { webview?: { postMessage?: (message: unknown) => void } } }).chrome?.webview;
   if (!host || typeof host.postMessage !== 'function') { notifyError('Chỉ nạp được khi chạy trong app GrafcetStudio.'); return; }
   // The host limits every step itself; this is only for a host that died.
-  showBusy(busy, { maxMs: 15 * 60 * 1000, onTimeout: () => notifyError('KV STUDIO: app không trả lời.') });
+  if (busy) showBusy(busy, { maxMs: 15 * 60 * 1000, onTimeout: () => notifyError('KV STUDIO: app không trả lời.') });
   host.postMessage({ type: 'KV_STUDIO', payload });
 }
 
@@ -26,6 +38,41 @@ function kvLoadStart(): void {
   if (blocked) { void kvLoadNotice('Không nạp được code này', `Có flow vẽ nhánh OR / AND, code step sinh ra chạy sai thứ tự.\n\n${blocked}`); return; }
   kvLoadFiles = files;
   kvLoadPost({ action: 'check' }, 'Đang tìm KV STUDIO…');
+}
+
+/** The tick box of the first dialog. */
+function kvLoadBackupOption(): HTMLElement {
+  const option = document.createElement('label');
+  option.className = 'kv-load-option';
+  option.innerHTML = '<input type="checkbox" id="kv-load-backup"><span>Sao lưu cả thư mục project trước khi ghi<span class="kv-load-option-note"></span></span>';
+  const box = option.querySelector('input') as HTMLInputElement;
+  const note = option.querySelector('.kv-load-option-note') as HTMLElement;
+  const update = () => {
+    option.classList.toggle('warn', !box.checked);
+    note.textContent = box.checked ? 'Nằm cạnh thư mục project, tên có thêm _backup. Giữ 10 bản mới nhất.' : 'Lần nạp này sẽ không có bản nào để quay lại.';
+  };
+  box.checked = kvLoadWantsBackup();
+  box.addEventListener('change', update);
+  update();
+  return option;
+}
+
+/** Where the backup is, with a button that opens it, or that there is none. */
+function kvLoadBackupLine(backup: string | null): HTMLElement {
+  const line = document.createElement('div');
+  line.className = 'kv-load-backup' + (backup ? '' : ' warn');
+  const text = document.createElement('span');
+  text.textContent = backup ? `Bản sao lưu: ${backup}` : 'Không sao lưu lần này (bạn đã bỏ tích).';
+  line.append(text);
+  if (backup) {
+    const open = document.createElement('button');
+    open.type = 'button';
+    open.className = 'btn';
+    open.textContent = 'Mở thư mục sao lưu';
+    open.onclick = () => kvLoadPost({ action: 'openBackup' }, '');
+    line.append(open);
+  }
+  return line;
 }
 
 async function kvLoadAskProject(projects: GrafcetStudioKvLoad.KvProject[]): Promise<void> {
@@ -45,13 +92,20 @@ async function kvLoadAskProject(projects: GrafcetStudioKvLoad.KvProject[]): Prom
   if (!target) return;
   const last = project.kvStudioProject;
   const other = !!last && last !== target.project;
-  const ok = await confirmDialog('Nạp vào KV STUDIO',
-    (other ? `⚠ Lần trước code này nạp vào "${last}", giờ KV STUDIO đang mở "${target.project}".\n\n` : '')
+  const option = kvLoadBackupOption();
+  const ok = await choiceDialog<boolean>({
+    title: 'Nạp vào KV STUDIO',
+    message: (other ? `⚠ Lần trước code này nạp vào "${last}", giờ KV STUDIO đang mở "${target.project}".\n\n` : '')
     + `Kiểm tra ${kvLoadFiles.length} module với project "${target.project}" (${target.model}) đang mở trong KV STUDIO.\n\n`
-    + 'App sẽ lưu project đó, sao lưu cả thư mục (giữ 10 bản mới nhất), rồi so từng module. Bạn xem kết quả rồi mới quyết định ghi.',
-    'Lưu và kiểm tra', other);
+    + 'App sẽ lưu project đó rồi so từng module. Bạn xem kết quả rồi mới quyết định ghi.',
+    body: option,
+    choices: [{ label: 'Lưu và kiểm tra', value: true, style: other ? 'danger' : 'primary' }],
+    cancelValue: false
+  });
   if (!ok) return;
-  kvLoadPost({ action: 'prepare', project: target.project, files: GrafcetStudioKvLoad.api.requestFiles(kvLoadFiles, project.loadedBaseline) },
+  const backup = (option.querySelector('input') as HTMLInputElement).checked;
+  kvLoadSaveWantsBackup(backup);
+  kvLoadPost({ action: 'prepare', project: target.project, backup, files: GrafcetStudioKvLoad.api.requestFiles(kvLoadFiles, project.loadedBaseline) },
     'Đang kiểm tra project KV STUDIO…');
 }
 
@@ -61,8 +115,10 @@ function kvLoadDifferences(differences: GrafcetStudioKvLoad.Difference[], wanted
 
 async function kvLoadAskPlan(plan: GrafcetStudioKvLoad.Plan): Promise<void> {
   const body = document.createElement('div');
-  body.className = 'kv-load';
-  body.innerHTML = plan.modules.map((item, index) => {
+  const list = document.createElement('div');
+  list.className = 'kv-load';
+  body.append(list, kvLoadBackupLine(plan.backup));
+  list.innerHTML = plan.modules.map((item, index) => {
     const text = GrafcetStudioKvLoad.api.stateText(item.state);
     return `<label class="kv-load-row${text.warn ? ' warn' : ''}"><input type="checkbox" data-index="${index}"${text.ticked ? ' checked' : ''}${item.state === 'same' ? ' disabled' : ''}>`
       + `<span class="kv-load-name">${esc2(item.module)}</span><span class="kv-load-state">${esc2(text.label)}</span>`
@@ -85,8 +141,7 @@ async function kvLoadAskPlan(plan: GrafcetStudioKvLoad.Plan): Promise<void> {
   const answer = choiceDialog<boolean>({
     title: `Ghi vào "${plan.project}"`,
     message: (plan.exportError ? `Không đọc được module hiện có: ${plan.exportError}\n\n` : '')
-      + 'KV STUDIO sẽ hiện lên trước trong lúc ghi: đừng dùng chuột và bàn phím cho đến khi app báo xong. Comment của thiết bị không được nạp theo.'
-      + `\n\nBản sao lưu: ${plan.backup}`,
+      + 'KV STUDIO sẽ hiện lên trước trong lúc ghi: đừng dùng chuột và bàn phím cho đến khi app báo xong. Comment của thiết bị không được nạp theo.',
     body,
     choices: [{ label: 'Ghi', value: true, style: 'primary' }],
     cancelValue: false
@@ -110,12 +165,14 @@ async function kvLoadShowResult(result: GrafcetStudioKvLoad.Result): Promise<voi
   kvLoadRemember(result.project, api.verifiedPaths(result));
   const text = api.resultText(result);
   const body = document.createElement('div');
-  body.className = 'kv-load';
-  body.innerHTML = result.modules.map(item => {
+  const list = document.createElement('div');
+  list.className = 'kv-load';
+  body.append(list, kvLoadBackupLine(result.backup));
+  list.innerHTML = result.modules.map(item => {
     const bad = item.action === 'failed' || ((item.action === 'added' || item.action === 'replaced') && !item.verified);
     return `<div class="kv-load-row${bad ? ' warn' : ''}"><span class="kv-load-name">${esc2(item.module)}</span><span class="kv-load-state">${esc2(api.actionText(item))}</span>`
       + `<span class="kv-load-note">${item.error ? esc2(item.error) : ''}${kvLoadDifferences(item.differences, 'cần', 'KV STUDIO có')}</span></div>`;
-  }).join('') + `<div class="kv-load-backup">Bản sao lưu trước khi ghi: ${esc2(result.backup)}</div>`;
+  }).join('');
   await kvLoadNotice(text.title, text.message, body);
 }
 
@@ -125,6 +182,8 @@ function receiveKvStudio(message: GrafcetStudioKvLoad.Message): void {
     showBusy(message.text, { maxMs: 15 * 60 * 1000 });
     return;
   }
+  // A dialog is open behind this one.
+  if (message.kind === 'notice') { notifyError(message.message); return; }
   hideBusy();
   if (message.kind === 'projects') void kvLoadAskProject(message.projects || []);
   else if (message.kind === 'plan') void kvLoadAskPlan(message.plan);

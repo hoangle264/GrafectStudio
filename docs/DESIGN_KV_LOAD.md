@@ -5,8 +5,8 @@ Trạng thái: đã code (2027-01-02). Thử trên **KV STUDIO 11.0.4 tiếng An
 Nút **Nạp vào KV STUDIO** ở bước Result của Generate Code: thêm hoặc thay các module đang tích trong project **đang mở** ở KV STUDIO. Không bao giờ Transfer xuống PLC.
 
 ## Người dùng thấy gì
-1. Bấm nút. App tìm project đang mở, hỏi trước khi lưu. Nếu khác project lần trước thì cảnh báo.
-2. App lưu project, sao lưu cả thư mục, đọc các module hiện có rồi đưa ra bảng:
+1. Bấm nút. App tìm project đang mở, hỏi trước khi lưu. Nếu khác project lần trước thì cảnh báo. Ở đây có ô **Sao lưu cả thư mục project trước khi ghi**: tích sẵn, bỏ tích thì app nhớ cho lần sau.
+2. App lưu project, sao lưu cả thư mục (nếu để tích), đọc các module hiện có rồi đưa ra bảng:
 
 | Tình trạng | Nghĩa | Tích sẵn |
 |---|---|---|
@@ -37,7 +37,8 @@ KV STUDIO không có API hay dòng lệnh, nên phải điều khiển cửa s�
 - Thư mục project lấy từ `%LOCALAPPDATA%\KEYENCE\<phiên bản>\KVS\RecentFiles.txt` (dòng mới nhất trùng tên).
 
 ## An toàn
-- Không có bản sao lưu thì không ghi. Nằm ở `<thư mục project>_backup\<tên>_yyyyMMdd-HHmmss`, giữ 10 bản; chỉ xoá thư mục do app đặt tên.
+- Mặc định có sao lưu; sao lưu lỗi thì không ghi gì. Người dùng bỏ tích thì cả hai hộp thoại sau đều nói rõ là không có bản sao lưu.
+- Bản sao lưu nằm ở `<thư mục project>_backup\<tên>_yyyyMMdd-HHmmss`, giữ 10 bản; chỉ xoá thư mục do app đặt tên. Nút **Mở thư mục sao lưu** mở Explorer với bản vừa tạo được chọn sẵn; trang không gửi đường dẫn, app chỉ mở bản do chính nó vừa tạo.
 - Dừng nếu: không ở chế độ Editor, đang mở hộp thoại, khác loại PLC (`DEVICE:`), project vừa bị sửa sau khi kiểm tra.
 - Một module bị từ chối thì dừng luôn, các module sau ghi "Chưa làm".
 - Sau khi ghi, app so **cả các module không nạp**: module nào đổi ngoài ý muốn thì báo và chỉ sang bản sao lưu.
@@ -60,6 +61,6 @@ KV STUDIO không có API hay dòng lệnh, nên phải điều khiển cửa s�
 | `KvLoadService.cs` | Nối với trang, mỗi lúc một việc, chạy ngoài luồng giao diện |
 | `codegen/kv-load.ts`, `kv-load-ui.ts` | Lời văn và hộp thoại |
 
-Message: web → host `KV_STUDIO` `{ action: 'check' }`, `{ action: 'prepare', project, files: [{ path, content, loaded }] }`, `{ action: 'write', id, modules }`; host → web `receiveKvStudio` với `kind`: `projects`, `progress`, `plan`, `result`, `error`. Project giữ `kvStudioProject`: tên project KV STUDIO của lần nạp trước.
+Message: web → host `KV_STUDIO` `{ action: 'check' }`, `{ action: 'prepare', project, backup, files: [{ path, content, loaded }] }`, `{ action: 'write', id, modules }`, `{ action: 'openBackup' }`; host → web `receiveKvStudio` với `kind`: `projects`, `progress`, `plan`, `result`, `notice`, `error`. Lựa chọn sao lưu nằm ở localStorage `gf2-kv-backup`. Project giữ `kvStudioProject`: tên project KV STUDIO của lần nạp trước.
 
 Test: `KvStudioLoadTests.cs`, `tests/web/kv-load.test.js`, `tests/e2e/kv-load.spec.js` (KV STUDIO giả, không đụng KV STUDIO trên máy).

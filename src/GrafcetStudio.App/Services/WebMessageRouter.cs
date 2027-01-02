@@ -113,6 +113,7 @@ public sealed class WebMessageRouter
         Project = Str(p, "project"),
         Files = Items(p, "files")
             .Select(f => new KvStudio.KvLoadFile(Str(f, "path"), Str(f, "content"), Str(f, "loaded") is { Length: > 0 } loaded ? loaded : null)).ToList(),
+        Backup = !(p.ValueKind == JsonValueKind.Object && p.TryGetProperty("backup", out var backup) && backup.ValueKind == JsonValueKind.False),
         Id = Str(p, "id"),
         Modules = Items(p, "modules").Where(m => m.ValueKind == JsonValueKind.String).Select(m => m.GetString()!).ToList()
     };

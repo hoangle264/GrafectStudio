@@ -12,15 +12,17 @@ namespace GrafcetStudioKvLoad {
   export interface Difference { line: number; wanted: string | null; actual: string | null; }
   export type ModuleState = 'new' | 'same' | 'unchanged' | 'edited' | 'noBaseline' | 'unknown';
   export interface PlannedModule { module: string; path: string; state: ModuleState; differences: Difference[]; }
-  export interface Plan { id: string; project: string; backup: string; modules: PlannedModule[]; exportError: string | null; }
+  /** backup: the copy of the project folder, null when the user chose to go without. */
+  export interface Plan { id: string; project: string; backup: string | null; modules: PlannedModule[]; exportError: string | null; }
   export type LoadAction = 'added' | 'replaced' | 'skipped' | 'failed' | 'notReached';
   export interface LoadedModule { module: string; path: string; action: LoadAction; verified: boolean; differences: Difference[]; error: string | null; }
-  export interface Result { project: string; backup: string; modules: LoadedModule[]; exportError: string | null; othersChanged: string[]; }
+  export interface Result { project: string; backup: string | null; modules: LoadedModule[]; exportError: string | null; othersChanged: string[]; }
   export type Message =
     | { kind: 'progress'; text: string }
     | { kind: 'projects'; projects: KvProject[] }
     | { kind: 'plan'; plan: Plan }
     | { kind: 'result'; result: Result }
+    | { kind: 'notice'; message: string }
     | { kind: 'error'; message: string };
 
   export interface RequestFile { path: string; content: string; loaded: string | null; }
@@ -74,6 +76,7 @@ namespace GrafcetStudioKvLoad {
     const written = count('added') + count('replaced');
     const failed = count('failed');
     const wrong = result.modules.filter(item => (item.action === 'added' || item.action === 'replaced') && !item.verified);
+    const back = result.backup ? 'mở bản sao lưu để lấy lại' : 'thử Undo trong KV STUDIO, lần này không có bản sao lưu';
     const lines: string[] = [];
     let ok = false;
     if (failed) lines.push(`Dừng giữa chừng: đã ghi ${written} module, ${failed} module lỗi${count('notReached') ? `, ${count('notReached')} module chưa làm` : ''}.`);
@@ -85,9 +88,9 @@ namespace GrafcetStudioKvLoad {
     if (result.exportError) lines.push(`${result.exportError}\nThường là biến chưa khai báo. Sửa xong, Convert sạch rồi bấm Nạp lại để app kiểm và đánh dấu.`);
     if (result.othersChanged.length) {
       ok = false;
-      lines.push(`⚠ Module khác bị đổi ngoài ý muốn: ${result.othersChanged.join(', ')}. Hãy mở bản sao lưu để lấy lại.`);
+      lines.push(`⚠ Module khác bị đổi ngoài ý muốn: ${result.othersChanged.join(', ')}. Hãy ${back}.`);
     }
-    if (wrong.length && !result.exportError) lines.push('Kiểm các dòng khác nhau bên dưới. Nếu sai, mở bản sao lưu để lấy lại.');
+    if (wrong.length && !result.exportError) lines.push(`Kiểm các dòng khác nhau bên dưới. Nếu sai, ${back}.`);
     if (written) lines.push('Chưa Transfer xuống PLC: việc đó bạn tự làm trong KV STUDIO.');
     return { title: ok ? 'Đã nạp vào KV STUDIO' : 'Nạp vào KV STUDIO chưa trọn', message: lines.join('\n\n'), ok };
   }

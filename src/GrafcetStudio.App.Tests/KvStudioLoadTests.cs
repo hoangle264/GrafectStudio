@@ -155,7 +155,7 @@ public sealed class KvStudioLoadTests : IDisposable
         var kv = Kv(("Same", "LD MR0\nOUT MR1"), ("Old", "LD MR2\nOUT MR3"), ("Hand", "LD MR4\nAND MR9\nOUT MR5"), ("Mine", "LD MR6\nOUT MR7"));
         var plan = Loader(kv).Prepare("Line1", [
             File_("Same", "LD MR0\nOUT MR1"), File_("Old", "LD MR20\nOUT MR3", "LD MR2\nOUT MR3"),
-            File_("Hand", "LD MR40\nOUT MR5", "LD MR4\nOUT MR5"), File_("Mine", "LD MR60\nOUT MR7"), File_("Fresh", "LD MR8\nOUT MR9")], Quiet);
+            File_("Hand", "LD MR40\nOUT MR5", "LD MR4\nOUT MR5"), File_("Mine", "LD MR60\nOUT MR7"), File_("Fresh", "LD MR8\nOUT MR9")], true, Quiet);
 
         Assert.Equal([KvModuleState.Same, KvModuleState.Unchanged, KvModuleState.Edited, KvModuleState.NoBaseline, KvModuleState.New], plan.Modules.Select(m => m.State));
         Assert.Equal(new KvDifference(2, null, "AND MR9"), plan.Modules[2].Differences[0]);
@@ -164,11 +164,27 @@ public sealed class KvStudioLoadTests : IDisposable
     }
 
     [Fact]
+    public void WithoutBackup_NothingIsCopiedAndTheProjectFolderIsNotNeeded()
+    {
+        var kv = Kv(("A", "LD MR0"));
+        var loader = Loader(kv);
+        var plan = loader.Prepare("Line1", [File_("A", "LD MR10")], false, Quiet);
+        Assert.Null(plan.Backup);
+        Assert.False(Directory.Exists(Path.Combine(root, "Line1_backup")));
+        var result = loader.Write(plan.Id, ["A"], Quiet);
+        Assert.Null(result.Backup);
+        Assert.True(result.Modules[0].Verified);
+
+        var unknownFolder = new FakeKvStudio(null);
+        Assert.Equal(KvModuleState.New, Loader(unknownFolder).Prepare("Line1", [File_("A", "LD MR10")], false, Quiet).Modules[0].State);
+    }
+
+    [Fact]
     public void Write_AddsAndReplacesTheChosenModulesAndReadsThemBack()
     {
         var kv = Kv(("A", "LD MR0\nOUT MR1"), ("B", "LD MR2\nOUT MR3"), ("Same", "LD MR8"));
         var loader = Loader(kv);
-        var plan = loader.Prepare("Line1", [File_("A", "LD MR10\nOUT MR1"), File_("B", "LD MR20\nOUT MR3"), File_("New", "LD MR30\nOUT MR3"), File_("Same", "LD MR8")], Quiet);
+        var plan = loader.Prepare("Line1", [File_("A", "LD MR10\nOUT MR1"), File_("B", "LD MR20\nOUT MR3"), File_("New", "LD MR30\nOUT MR3"), File_("Same", "LD MR8")], true, Quiet);
         var result = loader.Write(plan.Id, ["A", "New"], Quiet);
 
         Assert.Equal(["save", "replace A", "add New"], kv.Calls);
@@ -185,7 +201,7 @@ public sealed class KvStudioLoadTests : IDisposable
     {
         var kv = Kv(("A", "LD MR0"), ("B", "LD MR2"));
         var loader = Loader(kv);
-        var plan = loader.Prepare("Line1", [File_("A", "ANDX MR10"), File_("B", "LD MR20")], Quiet);
+        var plan = loader.Prepare("Line1", [File_("A", "ANDX MR10"), File_("B", "LD MR20")], true, Quiet);
         var result = loader.Write(plan.Id, ["A", "B"], Quiet);
         Assert.Equal([KvLoadAction.Failed, KvLoadAction.NotReached], result.Modules.Select(m => m.Action));
         Assert.Equal("Nonexistent instruction.", result.Modules[0].Error);
@@ -200,7 +216,7 @@ public sealed class KvStudioLoadTests : IDisposable
         // The text went into the wrong module.
         kv.AfterReplace = k => { k.Modules["B"] = k.Modules["A"]; k.Modules["A"] = Module("A", "LD MR0"); };
         var loader = Loader(kv);
-        var plan = loader.Prepare("Line1", [File_("A", "LD MR10")], Quiet);
+        var plan = loader.Prepare("Line1", [File_("A", "LD MR10")], true, Quiet);
         var result = loader.Write(plan.Id, ["A"], Quiet);
         Assert.False(result.Modules[0].Verified);
         Assert.Equal(new KvDifference(1, "LD MR10", "LD MR0"), Assert.Single(result.Modules[0].Differences));
@@ -212,7 +228,7 @@ public sealed class KvStudioLoadTests : IDisposable
     {
         var kv = Kv(("A", "LD @start"));
         var loader = Loader(kv);
-        var plan = loader.Prepare("Line1", [File_("A", "LD @begin", "LD @start"), File_("New", "LD MR0")], Quiet);
+        var plan = loader.Prepare("Line1", [File_("A", "LD @begin", "LD @start"), File_("New", "LD MR0")], true, Quiet);
         Assert.Equal("Conversion error", plan.ExportError);
         Assert.Equal([KvModuleState.Unknown, KvModuleState.New], plan.Modules.Select(m => m.State));
         var result = loader.Write(plan.Id, ["A", "New"], Quiet);
@@ -225,7 +241,7 @@ public sealed class KvStudioLoadTests : IDisposable
     {
         void Refused(FakeKvStudio kv, string reason, params KvLoadFile[] files)
         {
-            Assert.Contains(reason, Assert.Throws<KvFailure>(() => Loader(kv).Prepare("Line1", files, Quiet)).Message);
+            Assert.Contains(reason, Assert.Throws<KvFailure>(() => Loader(kv).Prepare("Line1", files, true, Quiet)).Message);
             Assert.DoesNotContain(kv.Calls, call => call != "save");
         }
         var file = File_("A", "LD MR0");
@@ -242,7 +258,7 @@ public sealed class KvStudioLoadTests : IDisposable
         // Edited between the two steps: the comparison the user saw is out of date.
         var edited = Kv(("A", "LD MR1"));
         var loader = Loader(edited);
-        var plan = loader.Prepare("Line1", [file], Quiet);
+        var plan = loader.Prepare("Line1", [file], true, Quiet);
         edited.Dirty = true;
         Assert.Contains("vừa được sửa", Assert.Throws<KvFailure>(() => loader.Write(plan.Id, ["A"], Quiet)).Message);
         Assert.DoesNotContain("replace A", edited.Calls);
@@ -257,7 +273,7 @@ public sealed class KvStudioLoadTests : IDisposable
         var kv = Kv(("A", "LD MR0"));
         var shown = 0;
         var service = new KvLoadService(new EventAggregator(), json => { sent.Add(JsonDocument.Parse(json).RootElement.Clone()); return Task.CompletedTask; },
-            () => [kv.Title], Loader(kv), work => work(), () => shown++);
+            () => [kv.Title], Loader(kv), work => work(), () => shown++, _ => { });
 
         await service.HandleAsync(new KvStudioPayload { Action = "check" });
         Assert.Equal("Line1", sent.Last().GetProperty("projects")[0].GetProperty("project").GetString());
@@ -274,6 +290,36 @@ public sealed class KvStudioLoadTests : IDisposable
     }
 
     [Fact]
+    public async Task Service_OpensOnlyTheBackupOfTheLastCheck()
+    {
+        var sent = new List<JsonElement>();
+        var opened = new List<string>();
+        var kv = Kv(("A", "LD MR0"));
+        var service = new KvLoadService(new EventAggregator(), json => { sent.Add(JsonDocument.Parse(json).RootElement.Clone()); return Task.CompletedTask; },
+            () => [kv.Title], Loader(kv), work => work(), () => { }, opened.Add);
+        var open = new KvStudioPayload { Action = "openBackup" };
+        KvStudioPayload Prepare(bool backup) => new() { Action = "prepare", Project = "Line1", Files = [File_("A", "LD MR10")], Backup = backup };
+
+        await service.HandleAsync(open);
+        Assert.Equal("notice", sent.Last().GetProperty("kind").GetString());
+
+        await service.HandleAsync(Prepare(true));
+        var backup = sent.Last().GetProperty("plan").GetProperty("backup").GetString()!;
+        await service.HandleAsync(open);
+        Assert.Equal([backup], opened);
+
+        Directory.Delete(backup, recursive: true);
+        await service.HandleAsync(open);
+        Assert.Contains(backup, sent.Last().GetProperty("message").GetString());
+
+        await service.HandleAsync(Prepare(false));
+        Assert.Equal(JsonValueKind.Null, sent.Last().GetProperty("plan").GetProperty("backup").ValueKind);
+        await service.HandleAsync(open);
+        Assert.Equal("notice", sent.Last().GetProperty("kind").GetString());
+        Assert.Single(opened);
+    }
+
+    [Fact]
     public void Router_ReadsTheRequest()
     {
         var events = new EventAggregator();
@@ -283,5 +329,9 @@ public sealed class KvStudioLoadTests : IDisposable
         Assert.Equal(("prepare", "Line1"), (got!.Action, got.Project));
         Assert.Equal([new KvLoadFile("A.mnm", "LD MR0", null), new KvLoadFile("B.mnm", "x", "y")], got.Files);
         Assert.Equal(["A"], got.Modules);
+        // The safe side unless the page says otherwise.
+        Assert.True(got.Backup);
+        new WebMessageRouter(events).Route("""{"type":"KV_STUDIO","payload":{"action":"prepare","backup":false}}""");
+        Assert.False(got.Backup);
     }
 }
