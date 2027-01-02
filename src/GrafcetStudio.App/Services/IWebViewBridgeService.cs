@@ -32,5 +32,7 @@ public interface IWebViewBridgeService
     Task SendDeviceLibrarySavedAsync(string json);
     /// <summary>PLC Monitor status or values (receivePlcMonitor, docs/DESIGN_PLC_MONITOR.md).</summary>
     Task SendPlcMonitorAsync(string json);
+    /// <summary>Progress, plan or result of loading modules into KV STUDIO (receiveKvStudio, docs/DESIGN_KV_LOAD.md).</summary>
+    Task SendKvStudioAsync(string json);
 }
 

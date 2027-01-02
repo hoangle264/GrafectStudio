@@ -28,6 +28,7 @@ public sealed class WebMessageRouter
             ["AI_PERMISSIONS"] = p => Publish<AiPermissionsRequestedEvent, AiPermissionsPayload>(AiPermissions(p)),
             ["MCP_SETTINGS"] = p => Publish<McpSettingsRequestedEvent, McpSettingsPayload>(new McpSettingsPayload { Action = Str(p, "action") }),
             ["PLC_MONITOR"] = p => Publish<PlcMonitorRequestedEvent, PlcMonitorPayload>(PlcMonitor(p)),
+            ["KV_STUDIO"] = p => Publish<KvStudioRequestedEvent, KvStudioPayload>(KvStudio(p)),
             ["MCP_TOOL_RESULT"] = p => Publish<McpToolResultEvent, McpToolResultPayload>(McpToolResult(p)),
             ["EXPORT_CODE"] = p => Publish<ExportCodeRequestedEvent, ExportCodePayload>(ExportCode(p)),
             ["BROWSE_CODEGEN_PATH"] = p => Publish<BrowseCodegenPathRequestedEvent, BrowseCodegenPathPayload>(new BrowseCodegenPathPayload { Target = Str(p, "target") }),
@@ -105,6 +106,20 @@ public sealed class WebMessageRouter
             : new List<string>(),
         Thumbprint = Str(p, "thumbprint")
     };
+
+    private static KvStudioPayload KvStudio(JsonElement p) => new()
+    {
+        Action = Str(p, "action"),
+        Project = Str(p, "project"),
+        Files = Items(p, "files")
+            .Select(f => new KvStudio.KvLoadFile(Str(f, "path"), Str(f, "content"), Str(f, "loaded") is { Length: > 0 } loaded ? loaded : null)).ToList(),
+        Id = Str(p, "id"),
+        Modules = Items(p, "modules").Where(m => m.ValueKind == JsonValueKind.String).Select(m => m.GetString()!).ToList()
+    };
+
+    private static IEnumerable<JsonElement> Items(JsonElement p, string name) =>
+        p.ValueKind == JsonValueKind.Object && p.TryGetProperty(name, out var list) && list.ValueKind == JsonValueKind.Array
+            ? list.EnumerateArray() : Enumerable.Empty<JsonElement>();
 
     private static ExportCodePayload ExportCode(JsonElement p) => new()
     {

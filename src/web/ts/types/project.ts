@@ -49,6 +49,8 @@ namespace GrafcetStudioProject {
     loadedBaseline?: LoadedBaseline;
     /** Which generated files the Result step exports (codegen/export-select.ts). */
     codegenExport?: CodegenExportSettings;
+    /** Project in KV STUDIO the code was last loaded into (codegen/kv-load-ui.ts): another one is asked about first. */
+    kvStudioProject?: string;
     /** Screens drawn in the "Monitoring" tab (docs/DESIGN_MONITOR_SCREEN.md). */
     monitorScreens?: MonitorScreen[];
     /** Points sheet of the workbook, taken over on Sync: names and positions for the monitoring screens only. */

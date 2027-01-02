@@ -114,6 +114,8 @@ src/web/js/editor/flow-overview-ui.js
 src/web/js/codegen/output-diff.js
 src/web/js/codegen/output-ladder.js
 src/web/js/codegen/export-select.js
+src/web/js/codegen/kv-load.js
+src/web/js/codegen/kv-load-ui.js
 src/web/js/ai/mcp-read.js
 src/web/js/ai/monitor-screen-ops.js
 src/web/js/editor/mcp-monitor.js

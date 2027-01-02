@@ -154,6 +154,7 @@ function cgBuildWizard(panel: HTMLElement): void {
         <button class="cg-link-btn cg-hidden-notes" onclick="cgShowHiddenNotes()" title="Hiện lại các cảnh báo đã ẩn" hidden></button>
         <span id="cg-stat" class="cg-stat"></span>
         <button class="btn" onclick="openTemplateEditor()" title="Open the Template Editor tab (this tab stays open)">Template Editor</button>
+        <button class="btn" id="cg-kv-load" onclick="kvLoadStart()" title="Thêm hoặc thay các module đang tích trong project đang mở ở KV STUDIO. Có sao lưu và hỏi trước khi ghi; không Transfer xuống PLC">Nạp vào KV STUDIO</button>
         <button class="btn" id="cg-mark-loaded" onclick="cgMarkLoaded()" title="Lưu các file đang tích làm mốc: lần sau chỉ hiện các rung thay đổi so với bản này">Đánh dấu đã nạp</button>
         <button class="btn" id="cg-copy-all" onclick="cgCopyAllFiles()">Copy all</button>
         <button class="btn a" id="cg-download-zip" onclick="cgDownloadAllFiles()">Download ZIP</button>
@@ -354,10 +355,12 @@ function cgUpdateExportButtons(): void {
   if (label) label.textContent = `${count}/${total} file`;
   const zip = document.getElementById('cg-download-zip') as HTMLButtonElement | null;
   if (zip) zip.textContent = total > 1 ? `Download ZIP (${count})` : 'Download ZIP';
-  ['cg-download-zip', 'cg-copy-all', 'cg-mark-loaded'].forEach(id => {
+  ['cg-download-zip', 'cg-copy-all', 'cg-mark-loaded', 'cg-kv-load'].forEach(id => {
     const button = document.getElementById(id) as HTMLButtonElement | null;
     if (button) button.disabled = total > 0 && count === 0;
   });
+  const load = document.getElementById('cg-kv-load');
+  if (load) load.hidden = !GrafcetStudioKvLoad.api.loadable(cgAllFiles()).length;
 }
 
 function cgToggleExportFile(index: number, selected: boolean): void {
@@ -652,11 +655,16 @@ async function cgMarkLoaded(): Promise<void> {
     `Lưu ${marked.length} file đang tích làm mốc "đã nạp"?\nLần sau, phần thay đổi sẽ so với bản này. Mốc cũ của các file này sẽ bị thay.`,
     'Đánh dấu');
   if (!ok) return;
-  project.loadedBaseline = GrafcetStudioOutputDiff.api.markLoaded(project.loadedBaseline, marked, new Date().toISOString());
-  if (typeof plcMonitorRememberLoaded === 'function') plcMonitorRememberLoaded(marked);
-  saveProject();
+  cgStoreLoaded(marked);
   toast('Đã đánh dấu đã nạp');
-  cgRenderGeneratedFiles(files);
+}
+
+/** These files are what the PLC program has now; the Result step is drawn again against them. */
+function cgStoreLoaded(files: MdCodegenFile[]): void {
+  project.loadedBaseline = GrafcetStudioOutputDiff.api.markLoaded(project.loadedBaseline, files, new Date().toISOString());
+  if (typeof plcMonitorRememberLoaded === 'function') plcMonitorRememberLoaded(files);
+  saveProject();
+  cgRenderGeneratedFiles(cgAllFiles());
 }
 
 function cgCopySelectedFile(): void {

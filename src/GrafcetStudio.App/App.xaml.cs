@@ -2,6 +2,7 @@ using GrafcetStudio.App.DeviceLibrary;
 using GrafcetStudio.App.Generators;
 using GrafcetStudio.App.Generators.Siemens;
 using GrafcetStudio.App.Services.Ai;
+using GrafcetStudio.App.Services.KvStudio;
 using GrafcetStudio.App.Services.Mcp;
 using GrafcetStudio.App.Services.PlcMonitor;
 using GrafcetStudio.App.Services.Siemens;
@@ -62,6 +63,7 @@ public partial class App : PrismApplication
         containerRegistry.RegisterSingleton<AiPermissionOrchestrator>();
         containerRegistry.RegisterSingleton<McpOrchestrator>();
         RegisterPlcMonitor(containerRegistry);
+        RegisterKvStudio(containerRegistry);
 
         Container.Resolve<CodeGenerationOrchestrator>().Init();
         Container.Resolve<FileIOOrchestrator>().Init();
@@ -69,6 +71,7 @@ public partial class App : PrismApplication
         Container.Resolve<SiemensTiaPushOrchestrator>().Init();
         Container.Resolve<AiPermissionOrchestrator>().Init();
         Container.Resolve<PlcMonitorService>().Init();
+        Container.Resolve<KvLoadService>().Init();
         var mcp = Container.Resolve<McpOrchestrator>();
         mcp.Init();
         _ = mcp.StartFromConfigAsync();
@@ -88,6 +91,19 @@ public partial class App : PrismApplication
             trust,
             PlcMonitorService.PostTo(new System.Windows.Threading.DispatcherSynchronizationContext(Dispatcher)),
             PlcMonitorService.DefaultFlushInterval));
+    }
+
+    /// <summary>Loads generated modules into the project open in KV STUDIO (docs/DESIGN_KV_LOAD.md).</summary>
+    private void RegisterKvStudio(IContainerRegistry containerRegistry)
+    {
+        var bridge = Container.Resolve<IWebViewBridgeService>();
+        containerRegistry.RegisterInstance(new KvLoadService(
+            Container.Resolve<IEventAggregator>(),
+            json => bridge.SendKvStudioAsync(json),
+            KvStudioSession.OpenProjects,
+            new KvStudioLoader(KvStudioSession.Open, () => DateTime.Now, Path.Combine(Path.GetTempPath(), "GrafcetStudio", "kv")),
+            PlcMonitorService.PostTo(new System.Windows.Threading.DispatcherSynchronizationContext(Dispatcher)),
+            () => MainWindow?.Activate()));
     }
 
     private static void RegisterSiemensTiaServices(IContainerRegistry containerRegistry)
