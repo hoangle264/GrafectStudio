@@ -3,7 +3,11 @@ using System.Text.RegularExpressions;
 namespace GrafcetStudio.App.Services.KvStudio;
 
 /// <summary>A reason the load stopped, worded for the user.</summary>
-public sealed class KvFailure(string message) : Exception(message);
+/// <param name="moduleBroken">A module was left half replaced: the project must not be saved by the app.</param>
+public sealed class KvFailure(string message, bool moduleBroken = false) : Exception(message)
+{
+    public bool ModuleBroken { get; } = moduleBroken;
+}
 
 /// <summary>
 /// The KV STUDIO main window title, e.g. "KV STUDIO -[Editor: KV-8000] - [Test]": the mode and PLC model, then the
@@ -58,6 +62,9 @@ public interface IKvStudioSession : IDisposable
     /// <summary>File → Mnemonics list → Read: adds a module that is not in the project yet.</summary>
     void AddModule(string module, string file);
 
-    /// <summary>Opens the module, selects all its rungs and replaces them through Edit → Edit list.</summary>
+    /// <summary>
+    /// Replaces every rung of the module, also those below its ENDH, which <see cref="Export"/> does not show. When
+    /// KV STUDIO refuses the text the module is as before, or the failure says it is not (<see cref="KvFailure.ModuleBroken"/>).
+    /// </summary>
     void ReplaceModule(string module, string body);
 }

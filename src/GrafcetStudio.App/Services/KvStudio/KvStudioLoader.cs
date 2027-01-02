@@ -36,7 +36,8 @@ public sealed record KvLoadedModule(string Module, string Path, KvLoadAction Act
 /// <param name="Backup">The copy made before writing; null when the user chose to go without.</param>
 /// <param name="ExportError">Why the result could not be read back (the conversion has errors); null when it was.</param>
 /// <param name="OthersChanged">Modules that were not loaded (or failed) but are different now: never expected.</param>
-public sealed record KvLoadResult(string Project, string? Backup, IReadOnlyList<KvLoadedModule> Modules, string? ExportError, IReadOnlyList<string> OthersChanged);
+/// <param name="Unsaved">A module was left half replaced: nothing was read back, and the app did not save the project.</param>
+public sealed record KvLoadResult(string Project, string? Backup, IReadOnlyList<KvLoadedModule> Modules, string? ExportError, IReadOnlyList<string> OthersChanged, bool Unsaved = false);
 
 /// <summary>
 /// Loads generated modules into the open KV STUDIO project in two steps, so the user decides in between:
@@ -92,6 +93,7 @@ public sealed class KvStudioLoader(Func<string?, IKvStudioSession> open, Func<Da
 
         var results = new List<KvLoadedModule>();
         var failed = false;
+        var broken = false;
         var todo = plan.Modules.Where(m => m.State != KvModuleState.Same && chosen.Contains(m.Module)).ToList();
         foreach (var module in plan.Modules)
         {
@@ -116,10 +118,14 @@ public sealed class KvStudioLoader(Func<string?, IKvStudioSession> open, Func<Da
             catch (KvFailure ex)
             {
                 failed = true;
+                broken = ex.ModuleBroken;
                 results.Add(new KvLoadedModule(module.Module, module.Path, KvLoadAction.Failed, false, [], ex.Message));
             }
         }
         if (results.All(r => r.Action is KvLoadAction.Skipped)) return new KvLoadResult(plan.Project, plan.Backup, results, null, []);
+
+        // Reading back saves the project first: a module that is half replaced must not end up in the file.
+        if (broken) return new KvLoadResult(plan.Project, plan.Backup, results, null, [], Unsaved: true);
 
         progress("Đang đọc lại từ KV STUDIO để kiểm tra…");
         var (after, error) = Export(kv);
